@@ -146,6 +146,45 @@ EVPN 或其他控制系统可以提前提供这些映射；配置静态项也是
 
 普通隧道转发还需要避免把从 Overlay 收到的 BUM 再无边界地送回 Overlay。接入侧环路、多归属重复交付和隧道复制各有控制机制，不能只靠外层 TTL 限制它们的影响。
 
+### 5.3 把首包到稳定通信放到一张状态表中
+
+设 A=`10.10.10.11/MAC-A` 接在 Leaf1，B=`10.10.10.22/MAC-B` 接在 Leaf2，两者属于同一 L2VNI。先采用启用数据面学习、允许广播复制的 Flood-and-Learn 模型；承载路由和 VNI 成员已经就绪。
+
+下面是教学状态，不是某台设备的实测输出。“没有”只指本次需要的那条记录，不代表整张表为空。
+
+| 时刻与事件 | A 的邻居表 | Leaf1 的客户 FDB | Leaf2 的客户 FDB |
+| --- | --- | --- | --- |
+| t0，双方尚未通信 | 没有 B-IP 对应 MAC | 尚无本次主机学习记录 | 尚无本次主机学习记录 |
+| t1，A 发 ARP Request | 等待 B-IP 的解析结果 | 从入端口学习 MAC-A 在本地 | 解封装后可学习 MAC-A 位于 Leaf1 |
+| t2，B 发 ARP Reply | 收到后建立 B-IP→MAC-B | 学到 MAC-B 位于 Leaf2 | 从本地接入口学习 MAC-B |
+| t3，A 发送业务单播 | 用 MAC-B 构造帧 | MAC-B→远端 Leaf2 VTEP | MAC-B→本地 B 接入口 |
+
+t1 的 ARP 广播需要依赖已经存在的复制关系。不能用“收到 B 的回复后就能知道远端”来解释第一份广播怎样到达 B：它之前就需要静态远端、组播或其他成员发现机制。
+
+这里还存在两次不同的地址解析：A 解析 B 的客户 MAC；Leaf1 解析当前 Underlay 下一跳的 MAC。前者服务于内层帧，后者服务于外层当前一跳，它们不是同一份 ARP。
+
+### 5.4 邻居老化与 FDB 老化不是同一事件
+
+在 t3 之后，假设 A 仍缓存着 B-IP→MAC-B，但 Leaf1 的动态 MAC-B 位置已经老化。A 会继续发送目的 MAC 为 B 的单播帧；Leaf1 却把它视为未知单播，而不是要求 A 自动重做 ARP。
+
+若该 VNI 允许未知单播复制，帧可能经过泛洪到达 B；若策略禁止复制，业务可能失败。反过来，Leaf1 仍保存 MAC-B 位置、A 的邻居项需要重新确认时，已知单播能力也不能代替主机的邻居发现过程。
+
+```text
+主机邻居状态：目的 IP 对应哪个 MAC，绑定是否仍可用？
+VTEP FDB 状态：这个 MAC 在哪个接入口或远端 VTEP？
+Underlay 状态：怎样把外层包送到那个 VTEP？
+```
+
+动态 FDB、静态 FDB、控制面安装和硬件学习表项不一定共用一个老化规则。Linux Bridge 的老化设置及外部学习机制有明确边界，见 [Bridge 文档](https://docs.kernel.org/networking/bridge.html)与 [switchdev 表项生命周期](https://www.kernel.org/doc/html/latest/networking/switchdev.html)。
+
+### 5.5 主机迁移改变位置，不一定改变地址
+
+若 B 从 Leaf2 移到 Leaf3，保持原 IP/MAC，A 的邻居绑定仍可能正确，但 Leaf1 保存的 `MAC-B→Leaf2` 已经过期。此时故障在“位置”，不一定在“地址解析”。
+
+Flood-and-Learn 可以通过新位置发出的帧更新学习；若 B 长时间静默，旧位置可能持续存在到相应刷新、删除或老化事件。EVPN 则用控制面携带移动与撤销信息，具体见 [MAC 移动](./04-BGP-EVPN控制面与路由类型.md)。
+
+不能只把所有缓存时间调短：更短的老化可能增加泛洪、控制更新和暂时缺项。需要先分清谁拥有该表项、什么事件更新它，以及无记录时的交付策略。
+
 ## 6. MTU
 
 “VXLAN 多 50 字节”需要先固定比较口径。假设内外层都没有 VLAN 标签，IPv4 无选项，不计 FCS、前导码和帧间隙：
@@ -301,6 +340,21 @@ FDB：内层 MAC 对应本地端口还是远端 VTEP
 接口计数：封装、解封装、Drop、MTU
 ```
 
+### 8.1 逻辑表项与实际执行位置
+
+在纯 Linux 软件转发中，Bridge/VXLAN 状态可以由内核参与处理；在硬件交换机或卸载模型中，控制进程、内核对象、驱动与 ASIC/NIC 之间还存在编程与同步关系。
+
+```text
+状态来源：本地学习、静态配置或 EVPN
+→ 逻辑转发对象
+→ 软件数据面，或通过驱动安装到硬件
+→ 报文实际命中与交付
+```
+
+因此，“控制面记录已存在”“软件显示 FDB 已存在”“硬件已成功安装”“业务包实际命中”是四种证据。硬件卸载也不等于应用绕过全部策略；哪些查找、封装和计数在硬件执行，需要看具体流水线。
+
+Linux switchdev 将 Bridge 等逻辑对象与设备转发路径关联，但它不是所有商用交换机内部架构的统一实现图。应按设备模型判断同步与老化责任，而不是假设所有表始终同时更新。
+
 ## 9. 常见误区
 
 - VXLAN 自动学习全网 MAC：映射需要学习、静态配置或控制面等来源，创建隧道本身不生成远端主机清单。
@@ -335,9 +389,19 @@ FDB：内层 MAC 对应本地端口还是远端 VTEP
 
 不是。还要验证映射、远端接受、路径与业务策略；基础 VXLAN 也不等于加密或认证。
 
+**A 的 ARP 还在，Leaf 的远端 MAC 位置老化，为什么仍可能断流？**
+
+A 只知道目的 MAC，不知道该 MAC 位于哪个 VTEP。Leaf 的位置项缺失后会进入未知单播处理；若相关复制被禁止，就不能靠 A 的邻居缓存恢复交付。
+
+**B 保持 IP/MAC 迁移后，首先应该变化哪类状态？**
+
+需要更新 B 的接入位置及相应路由/转发表依赖。A 的 IP→MAC 绑定可以不变，不能把所有迁移问题都归为主机 ARP 错误。
+
 ## 11. 参考资料 {/* #参考资料 */}
 
 - [RFC 7348: Virtual eXtensible Local Area Network](https://www.rfc-editor.org/rfc/rfc7348)
 - [Linux Kernel VXLAN Documentation](https://docs.kernel.org/networking/vxlan.html)
+- [Linux Bridge 的状态与老化](https://docs.kernel.org/networking/bridge.html)
+- [Linux switchdev 的硬件转发与 FDB 生命周期](https://www.kernel.org/doc/html/latest/networking/switchdev.html)
 
 [下一篇：BGP EVPN 控制面 →](./04-BGP-EVPN控制面与路由类型.md)
