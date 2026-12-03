@@ -16,6 +16,8 @@ Time-Slicing 通过 Device Plugin 共享配置，把一张物理 GPU 注册成�
 
 ## 1. 学习目标
 
+本文是 `ClusterPolicy + Device Plugin` 配置路径，资料核验于 2026-12-03，不用于 `GPUCluster + DRA`。DRA 共享 Claim 和容量共享采用不同对象与门控，不能把本 ConfigMap 直接套入。[分配路径区别](../dra/03-NVIDIA-DRA驱动GPU分配与ComputeDomain.md)。在线切换前先停止新分配并按业务约束清空受影响节点；修改副本数不是对已有模型无损扩缩容。
+
 创建 ConfigMap；配置全局/节点级策略；使用 `.shared` 资源名；验证 Capacity；多 Pod 共享验证；恢复整卡；识别风险。
 
 ## 2. 前置检查
@@ -39,6 +41,10 @@ metadata:
   name: time-slicing-config
   namespace: gpu-operator
 data:
+  exclusive: |-
+    version: v1
+    flags:
+      migStrategy: none
   any: |-
     version: v1
     flags:
@@ -140,7 +146,13 @@ kubectl exec gpu-shared-test-1 -- nvidia-smi
 
 ## 8. 节点级差异化配置
 
-ConfigMap 可含多段（如 `t4-shared` replicas=4、`a10-shared` replicas=2）。ClusterPolicy 只引用 ConfigMap **不设 default**，再按节点打标：
+ConfigMap 可含多段（如 `t4-shared` replicas=4、`a10-shared` replicas=2），先把完整配置段加入同一个 ConfigMap。未选择共享的节点应回退到明确的 `exclusive`，不要依赖未设置 default 时的隐式选择：
+
+```bash
+kubectl patch clusterpolicy cluster-policy --type merge -p '{"spec":{"devicePlugin":{"config":{"name":"time-slicing-config","default":"exclusive"}}}}'
+```
+
+再按节点打标：
 
 ```bash
 kubectl label node gpu-t4-01 nvidia.com/device-plugin.config=t4-shared --overwrite
@@ -157,6 +169,8 @@ kubectl taint node gpu-t4-01 gpu.example.com/mode=shared:NoSchedule
 共享业务：`nodeSelector` + 对应 Toleration + `nvidia.com/gpu.shared: 1`，避免独占模型误入。
 
 ## 10. 恢复整卡模式
+
+以下撤销的是整个 ClusterPolicy 的共享配置，可能影响所有引用节点，不只是示例节点。先盘点影响范围并清空相应工作负载；若只恢复一台节点，可将其选择改为保留的 `exclusive` 配置段，不要删除其他节点仍依赖的 ConfigMap。
 
 ```bash
 kubectl label node gpu-t4-01 nvidia.com/device-plugin.config-

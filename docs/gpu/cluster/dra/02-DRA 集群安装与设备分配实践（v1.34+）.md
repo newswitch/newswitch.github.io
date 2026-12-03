@@ -2,186 +2,177 @@
 title: "DRA 集群安装与设备分配实践（v1.34+）"
 sidebar_label: "02. DRA 集群安装与设备分配实践（v1.34+）"
 sidebar_position: 2
-description: "版本说明：官方任务 在集群中安装 DRA 要求 Kubernetes 服务器版本 不低于 v1.34（以你打开的文档页为准）。DRA 核心在 v1.35 起标为 stable；v1.36 仍有多项 Beta/Alpha。清单中的 apiVersion（如 resource.k8s.io/v1）……"
-tags: ["Kubernetes", "DRA", "ResourceClaim", "DeviceClass", "GPU", "学习路线"]
+description: "以 Kubernetes 1.37 的 v1 API 说明驱动前提、完整 Claim/Template/Pod 引用、分层排查与回收，避免过时 API 和浮动镜像。"
+tags: [Kubernetes, DRA, ResourceClaim, CDI, GPU]
 date: 2026-07-22 19:45:00
 categories: 云原生
 ---
 
 # DRA 集群安装与设备分配实践（v1.34+）
 
-> **版本说明**：官方任务 [在集群中安装 DRA](https://kubernetes.io/zh-cn/docs/tasks/configure-pod-container/assign-resources/set-up-dra-cluster/) 要求 Kubernetes 服务器版本 **不低于 v1.34**（以你打开的文档页为准）。DRA 核心在 **v1.35** 起标为 stable；**v1.36** 仍有多项 Beta/Alpha。清单中的 `apiVersion`（如 `resource.k8s.io/v1`）须与集群已注册的 API 一致。本文面向学习实验，**生产 GPU 请先确认厂商 DRA 驱动成熟度**。
+本文用 Kubernetes `1.37` 的 `resource.k8s.io/v1` 说明配置关系，核验于 2026-12-03。标题保留历史范围；不能据此把当前 YAML 和全部功能照搬到 1.34。先读[核心对象](./01-Kubernetes%20DRA%20概念与核心%20API（v1.35+）.md)，厂商驱动部署另见[NVIDIA DRA Driver](./03-NVIDIA-DRA驱动GPU分配与ComputeDomain.md)。
 
-前置：[第 61 篇 概念](./01-Kubernetes%20DRA%20概念与核心%20API（v1.35+）.md)。工作负载分配步骤整理自 [使用 DRA 分配设备](https://kubernetes.io/zh-cn/docs/tasks/configure-pod-container/assign-resources/allocate-devices-dra/)。
+下面命令是学习与验证步骤，不是只装完 Kubernetes 就能直接使用 GPU 的通用脚本。先选一套正式驱动、镜像、设备和 CDI 运行时组合，再替换示例值。
 
-## 1. 管理员：启用 DRA 并验证
-
-1. 先挂接设备，再装驱动；**先完成控制面 DRA 配置，再装驱动**，减少驱动问题。
-2. DRA 主体已稳定，但 Alpha/Beta 能力需按文档打开对应 API 组 / 特性门控。旧驱动可能仍要：
-   - `resource.k8s.io/v1beta1`（约 1.30 时代）
-   - `resource.k8s.io/v1beta2`（约 1.32）
-   - 部分 Alpha：`resource.k8s.io/v1alpha3`
-3. 确认 **kube-apiserver、kube-controller-manager、kube-scheduler、kubelet** 未误关 `DynamicResourceAllocation`（若 Pod 的 `resourceClaims` 被忽略，优先查此项）。
-
-验证：
+## 1. API、驱动与库存是三个前提
 
 ```bash
 kubectl version
+kubectl api-resources --api-group=resource.k8s.io
 kubectl get deviceclasses
-# 配置正确但尚无 Class 时：No resources found
-# 若报 server doesn't have a resource type "deviceclasses" → API/门控未就绪
+kubectl get resourceslices -o yaml
 ```
 
-排查：重配并重启 apiserver；检查各组件特性门控。
+| 结果 | 含义 |
+| --- | --- |
+| API 类型不存在 | 检查服务器版本、API Discovery、访问权限及集群发行版，而非立刻改控制面参数 |
+| 有类型，没有 Class | 核心 API 存在，但类别入口尚未配置 |
+| 有 Class，没有 Slice | 尚无匹配库存，查 DRA 驱动发现/发布与节点状态 |
+| 库存齐全但不分配 | 查 CEL、容量、约束、可达节点与已有分配 |
 
-## 2. 安装 DRA 设备驱动
+1.37 的核心 DRA 已锁定，不需要恢复早期文档中一组旧 Beta API 或通过关闭主开关来排障。子功能是否启用应按目标版本逐个核对，不盲目重启 apiserver。
 
-按设备厂商文档安装 **兼容 DRA** 的驱动（GPU 示例可关注社区/厂商的 DRA GPU 驱动，非本篇范围）。
+驱动需要发布真实库存，并在节点完成 Prepare/Unprepare。CDI 兼容运行时必须能读取正确设备规范。安装 NVIDIA 内核驱动、Device Plugin 或 GPU Operator，不分别等同于已经安装了目标 DRA 路径。
 
-验证库存：
+## 2. 创建类别
 
-```bash
-kubectl get resourceslices
-```
-
-期望看到类似：
-
-```text
-NAME                             NODE     DRIVER                POOL    AGE
-...-node-1-...                   node-1   driver.example.com    pool-1  7s
-```
-
-若无 Slice：查驱动 Pod 日志中关于发布 ResourceSlice 的错误。
-
-## 3. 创建 DeviceClass（CEL 筛选）
-
-ResourceSlice 含容量与属性；DeviceClass 用 CEL 帮用户「点菜」。
-
-查看驱动文档或 Slice 内容，确认可用属性后：
+假设真实驱动的名称为 `driver.example.com`，管理员创建以下 DeviceClass。该域名仅为占位，实际要与 Slice 的 `spec.driver` 一致：
 
 ```yaml
 apiVersion: resource.k8s.io/v1
 kind: DeviceClass
 metadata:
-  name: example-device-class
+  name: example-accelerator
 spec:
   selectors:
     - cel:
-        expression: device.driver == "driver.example.com"
+        expression: 'device.driver == "driver.example.com"'
 ```
 
-```bash
-kubectl apply -f deviceclass.yaml
-kubectl get deviceclasses
-```
+不要让用户随意改类别去选平台未授权的设备；类别、厂商配置和 Slice 写权限都属于设备安全边界。
 
-可按型号、MIG profile、NUMA 等属性拆成多个 Class（如 `gpu-h100`、`gpu-a100-shared`）。
+## 3. 每个 Pod 生成独立 Claim
 
-## 4. 工作负载：ResourceClaimTemplate（每 Pod 独立设备）
-
-适合并行 Job、每副本一块相似配置的卡。
+先保存为 `claim-template.yaml`：
 
 ```yaml
 apiVersion: resource.k8s.io/v1
 kind: ResourceClaimTemplate
 metadata:
-  name: separate-gpu-claim
+  name: accelerator-one
   namespace: default
 spec:
   spec:
     devices:
       requests:
-        - name: req-0
+        - name: accelerator
           exactly:
-            deviceClassName: example-device-class
-            # 可选：再加 CEL selectors 收紧属性
+            deviceClassName: example-accelerator
+            allocationMode: ExactCount
+            count: 1
 ```
 
-创建：
-
-```bash
-kubectl apply -f resourceclaimtemplate.yaml
-```
-
-官方示例还会演示按颜色/尺寸等属性过滤；真实 GPU 以驱动属性名为准。
-
-## 5. 工作负载：共享 ResourceClaim（多 Pod/多容器共用）
-
-若希望多个 Pod 或同 Pod 多容器访问 **同一** 已分配设备：手动创建 ResourceClaim，并在多个消费者里引用 `resourceClaimName`（不要用 Template 生成后再硬引用——生命周期绑在原 Pod 上）。
-
-## 6. 在 Pod 中引用申领
-
-在 `pod.spec.resourceClaims` 列出 Claim 或 Template，再在容器 `resources.claims` 按名称使用：
+再保存 `dra-pod.yaml`。`registry.example.com/accelerator-check:REPLACE_WITH_PINNED_TAG` 必须替换为与设备和运行时兼容的受控镜像，镜像中要有 `/bin/sh`；这只验证交付，不执行设备计算：
 
 ```yaml
 apiVersion: v1
 kind: Pod
 metadata:
   name: dra-demo
+  namespace: default
 spec:
+  restartPolicy: Never
   resourceClaims:
-    - name: separate-gpu-claim
-      resourceClaimTemplateName: separate-gpu-claim
-    # 或：
-    # - name: shared-gpu-claim
-    #   resourceClaimName: shared-gpu-claim
+    - name: accelerator
+      resourceClaimTemplateName: accelerator-one
   containers:
     - name: app
-      image: your-cuda-app:latest
+      image: registry.example.com/accelerator-check:REPLACE_WITH_PINNED_TAG
+      command: ["/bin/sh", "-c", "sleep 600"]
       resources:
         claims:
-          - name: separate-gpu-claim
+          - name: accelerator
 ```
 
-要点：
-
-- 每个 `resourceClaims` 条目必须 **恰好** 指定 `resourceClaimName` **或** `resourceClaimTemplateName` 之一
-- 若报错 `must specify one of: resourceClaimName, resourceClaimTemplateName`，除清单错误外，还可能是 **旧版变更 Webhook**（为 &lt;1.32 API 构建）——需管理员排查
-
-部署后检查：
+模板名用于 `resourceClaimTemplateName`；容器的 `claims[].name` 匹配 Pod 内的别名，不是直接写模板或生成后的对象名。请求内容位于 `spec.spec.devices.requests[].exactly`，漏掉 `devices` 或沿用旧字段位置会失败。
 
 ```bash
-kubectl get resourceclaims
-kubectl describe resourceclaim <name>   # 看分配结果、status
-kubectl describe pod dra-demo
+kubectl apply --dry-run=server -f claim-template.yaml
+kubectl apply --dry-run=server -f dra-pod.yaml
+kubectl apply -f claim-template.yaml
+kubectl apply -f dra-pod.yaml
+kubectl get resourceclaims -n default -o yaml
+kubectl describe pod dra-demo -n default
 ```
 
-**设备准备与释放**：Pod 调度到节点后，kubelet 调用 DRA 驱动完成 Prepare（常配合 CDI 把设备暴露进容器）；Pod 删除后 Unprepare，Template 生成的 Claim 由控制器回收。失败时看 kubelet / 驱动日志与 Claim 状态，而不是只看 `nvidia.com/gpu` Allocatable。
+服务端 dry-run 检查 Schema 和准入，不证明设备足够、镜像可拉取或 Prepare 成功。Pod Pending 时，模板生成 Claim 尚未分配可能是调度阶段的正常状态，要结合 Events 看原因。[官方分配任务](https://kubernetes.io/docs/tasks/configure-pod-container/assign-resources/allocate-devices-dra/)。
 
-## 7. 清理
+## 4. 手工 Claim 与共享
+
+若希望多个消费者复用同一分配，可手工创建：
+
+```yaml
+apiVersion: resource.k8s.io/v1
+kind: ResourceClaim
+metadata:
+  name: accelerator-shared
+  namespace: default
+spec:
+  devices:
+    requests:
+      - name: accelerator
+        exactly:
+          deviceClassName: example-accelerator
+          allocationMode: ExactCount
+          count: 1
+```
+
+Pod 改为引用 `resourceClaimName: accelerator-shared`，不要同时填 Template 字段。Pod 与 Claim 在同命名空间，容器仍通过 Pod 的别名引用。共享本机设备时，多个 Pod 还要落在能够访问该分配的节点；共享同一个 Claim 不会把设备复制到其他节点。
+
+这不是每租户独立配额；后者需要独立 Claim、可消费容量与支持它的驱动。不要把模板生成并由另一个 Pod 持有生命周期的 Claim 随意当作长期共享对象。
+
+## 5. 按阶段定位故障
+
+| 阶段 | 证据 | 常见问题 |
+| --- | --- | --- |
+| 提交 | API 返回、准入结果、最终 Pod | 旧字段被拒绝，Webhook 不认识新 Claim 字段，修改未按预期发生 |
+| 发现 | Slice 的 driver、pool、节点、代次和设备属性 | 版本错配、RBAC、驱动未发现设备 |
+| 分配 | Claim `status.allocation`、Pod Events | CEL 不匹配、库存被占、拓扑和数量无法同时满足 |
+| 准备 | kubelet/DRA 节点插件日志 | Prepare 失败、驱动客户端或 CDI 文件问题 |
+| 启动 | 运行时日志、容器挂载和设备枚举 | CDI 未启用、权限、镜像/驱动不兼容 |
+| 计算 | 最小算子、通信和模型日志 | 管理命令成功但执行失败、Rank 缺失、容量不足 |
+
+先看最终对象而非只看提交前 YAML；启用请求转换 Webhook 时尤其如此。不要手工编辑 Claim 的分配结果来“修好”调度，也不要因为节点 gRPC 探针成功就宣布设备和模型健康。
+
+## 6. 回收与恢复边界
+
+测试结束先删除消费者：
 
 ```bash
-kubectl delete pod dra-demo
-kubectl delete resourceclaimtemplate separate-gpu-claim
-# 手动 Claim 需自行 delete
-kubectl delete deviceclass example-device-class   # 确认无引用后再删
+kubectl delete pod dra-demo -n default --wait=true
+kubectl get resourceclaims -n default -o yaml
 ```
 
-## 8. 与本系列 GPU 栈的关系
+观察节点 Unprepare 与 Claim 回收，再按实际名称清理不用的手工 Claim、模板和类别。删除模板不等于同步终止已有设备使用者；节点失联时也不能把控制面对象消失当作设备已空闲。
 
-| 现状 | 建议 |
-|------|------|
-| 生产整卡调度 | 继续 Device Plugin + Operator +（Volcano/Kueue） |
-| 要按属性选卡 / 共享 / 切分 | 评估 DRA + 厂商驱动 |
-| 学习路径 | 本机 kind/实验集群跟官方任务；对照 v1.36 新特性表 |
-| Volcano | 统一调度文档提到 predicates 可开 DRA；版本与门控需对齐 |
+生产迁移前确认同一物理库存的唯一分配所有者。不要同节点叠加独立 Device Plugin、HAMi 与 DRA 驱动，让三套账本各自发布整张卡。
 
-迁移策略：可用扩展资源桥接（见第 61 篇），单节点勿混用同一资源名的 Plugin 与 DRA。
+## 7. 练习与答案
 
-## 9. 小结检查表
+**问题：有 DeviceClass，没有 ResourceSlice，能否靠多写几次 Claim 解决？**
 
-- [ ] `kubectl version` ≥ 文档要求（如 1.34+）
-- [ ] `kubectl get deviceclasses` 不报未知类型
-- [ ] `kubectl get resourceslices` 有驱动数据
-- [ ] DeviceClass CEL 与 Slice 属性匹配
-- [ ] Pod `resourceClaims` + 容器 `resources.claims` 成对
-- [ ] Claim status 显示已分配；容器内可见设备
+答案：不能。应修复库存发现和发布，再检查类别是否能匹配。
 
-## 10. 参考与致谢 {/* #参考与致谢 */}
+**问题：Pod 的别名为 accelerator，模板名为 accelerator-one，容器该写哪个？**
 
-- [在集群中安装 DRA](https://kubernetes.io/zh-cn/docs/tasks/configure-pod-container/assign-resources/set-up-dra-cluster/)
-- [使用 DRA 为工作负载分配设备](https://kubernetes.io/zh-cn/docs/tasks/configure-pod-container/assign-resources/allocate-devices-dra/)
-- [动态资源分配（概念）](https://kubernetes.io/zh-cn/docs/concepts/scheduling-eviction/dynamic-resource-allocation/)
-- [Kubernetes v1.36 DRA 更新](https://kubernetes.io/zh-cn/blog/2026/05/07/kubernetes-v1-36-dra-136-updates/)
+答案：容器写 `accelerator`，由 Pod 把别名连接到模板。它们不是相同命名层次。
 
-本文按官方任务页整理实验路径，并强制标注版本边界。
+**问题：一个节点上的整卡 Claim 可否让另一节点的 Pod 直接使用？**
+
+答案：不能据此推导。设备分配的可达节点必须满足；远程 GPU 是另外的数据路径与运行时实现。
+
+## 8. 参考资料
+
+- [分配设备](https://kubernetes.io/docs/tasks/configure-pod-container/assign-resources/allocate-devices-dra/)
+- [DRA API 对象](https://kubernetes.io/docs/concepts/resource-management/dynamic-resource-allocation/dra-api/)
+- [CDI](https://github.com/cncf-tags/container-device-interface)

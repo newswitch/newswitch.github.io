@@ -49,6 +49,19 @@ tags: [GPU, NPU, 裸金属容器, 虚拟机, MIG, 共享内存, 资源隔离]
 
 NVIDIA MIG 在支持设备上提供特定的计算与内存系统分区能力，但不是全部 NVIDIA 显卡的通用开关。昇腾也有不同虚拟化方案；产品名带“虚拟”并不能替代具体支持矩阵。参见 [MIG 原理与支持范围](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/introduction.html)。
 
+### 3.1 NVIDIA vGPU 与容器共享不同
+
+| 方式 | 设备交付 | 必须核对 |
+| --- | --- | --- |
+| PCIe 整设备直通 | 设备由对应 Guest 驱动使用 | IOMMU、驱动绑定、Guest 支持、复位和迁移边界 |
+| NVIDIA vGPU | 按产品支持的虚拟 GPU 交付给 Guest | vGPU Manager、Guest Driver、Profile、Hypervisor、硬件及许可 |
+| 容器 HAMi-Core | 容器共享 Host 设备，软件调用路径执行配额 | 库、权限、运行时与框架兼容，不是独立 Guest 内核 |
+| MIG | 硬件实例资源 | 上层是容器或特定受支持虚拟化路径，仍需配套 |
+
+KubeVirt 是在 Kubernetes 上管理虚拟机的控制与运行平台，不是新的 GPU 硬切分技术。其设备直通、vGPU 和新 DRA 接入有各自支持条件；不能因为 VM 能启动就承诺带 GPU 工作负载可热迁移。
+
+资料核验于 2026-12-03。NVIDIA DRA 的 `PassthroughSupport` 在本文核验的 v0.5.1 中仍为 Alpha，不能把它与已有 KubeVirt/Device Plugin 路径的支持状态混用。[GPU Operator 与 KubeVirt](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-operator-kubevirt.html)、[NVIDIA vGPU 产品文档](https://docs.nvidia.com/vgpu/latest/grid-vgpu-user-guide/index.html)、[NVIDIA DRA](../cluster/dra/03-NVIDIA-DRA驱动GPU分配与ComputeDomain.md)。
+
 ## 4. 四种内存预算必须单独看
 
 ### 4.1 Host RAM

@@ -14,7 +14,9 @@ categories: 云原生
 
 普通模式下一 Pod 通常占用整张物理 GPU（`nvidia.com/gpu: 1`）。大模型训练/推理很合适；小模型、开发测试、多租户场景下，一张高性能卡可能吃不饱。
 
-**MIG（Multi-Instance GPU）** 把支持 MIG 的物理 GPU 切成多个相互隔离的实例，各有独立计算、显存、缓存和部分硬件引擎，可作为独立设备交给容器。概念对比见：[整卡 / Time-Slicing / MPS / MIG](./07-GPU%20整卡独占、Time-Slicing、MPS%20与%20MIG%20对比.md)。
+**MIG（Multi-Instance GPU）** 在支持型号上划分 GI/CI 资源。不同 GI 有相应内存系统边界，同一 GI 内的多个 CI 仍共享父 GI 内存，不能笼统写成“每个实例都有独立 HBM”。概念对比见：[整卡 / Time-Slicing / MPS / MIG](./07-GPU%20整卡独占、Time-Slicing、MPS%20与%20MIG%20对比.md)。
+
+本篇命令属于 `ClusterPolicy + MIG Manager + Device Plugin` 的预配置布局路径，资料核验于 2026-12-03。HAMi Flexible MIG 与 NVIDIA DRA Driver 的动态 MIG 属于另外的控制实现，不共用同一组布局控制命令。
 
 ## 1. 学习目标
 
@@ -151,8 +153,12 @@ nvidia-smi -L   # 或在 Driver Pod 内执行
 
 ## 11. 恢复整卡
 
+先确认同卡消费者已经退出，且业务数据与 PDB 条件满足；仅 cordon 不会终止已有任务。
+
 ```bash
 kubectl cordon "$NODE"
+kubectl get pods -A --field-selector spec.nodeName="$NODE" -o wide
+kubectl drain "$NODE" --ignore-daemonsets --timeout=30m
 kubectl label node "$NODE" nvidia.com/mig.config=all-disabled --overwrite
 # 观察 mig.config.state，确认 nvidia-smi 与 Capacity 恢复后
 kubectl uncordon "$NODE"
@@ -201,6 +207,18 @@ GI 划定显存与相关硬件资源边界，CI 在 GI 内进一步组织计算�
 Kubernetes、Slurm 或手工管理工具应明确由谁负责布局；不要让两套控制器同时修正同一张卡。Slurm 的 GRES 发现与 Kubernetes 扩展资源注册是两个独立账本，同一物理 GPU 不应在两边被重复独占分配。
 
 ## 16. 隔离与性能边界
+
+### 16.1 动态创建并不只有一种实现
+
+| 管理方式 | 谁负责布局 | 必须核对 |
+| --- | --- | --- |
+| Operator 预配置 | MIG Manager 根据节点期望布局协调 | 停客户端、模式切换、插件发现与健康 |
+| NVIDIA DRA DynamicMIG | 对应 DRA 驱动按 Claim 管理 | 本文核验的 v0.5.1 为 Alpha、默认关闭及其互斥条件 |
+| HAMi Flexible MIG | 对应 HAMi 分配与实例管理 | HAMi 版本支持、Profile/布局、CDI、回滚和实例回收 |
+
+一方的 Stable 标签不适用于另一方。三条路径都不能保证正在运行的模型透明改变设备内存，也不能让两个控制器同时管理一张物理卡。[NVIDIA DRA](../dra/03-NVIDIA-DRA驱动GPU分配与ComputeDomain.md)、[HAMi 支持表](https://project-hami.io/docs/userguide/device-supported)。
+
+### 16.2 通信与资源争用
 
 MIG 提供硬件资源隔离，但节点 CPU、NIC、存储和电源仍可能共享。某实例 GPU 计算稳定，不代表其请求 P99 不受共享数据加载或网络拥塞影响。跨实例通信、P2P、监控计数器和某些 API 的支持范围要按 GPU 代际与驱动核对，不能从整卡模式推断。
 

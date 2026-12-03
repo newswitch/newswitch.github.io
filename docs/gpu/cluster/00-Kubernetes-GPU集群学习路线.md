@@ -14,6 +14,8 @@ categories: 云原生
 
 设备发现之后，可沿 [GPU 与 NPU 资源池化](./pooling/00-GPU-NPU资源池化学习路线.md)理解物理设备、逻辑份额、实例与进程之间的映射，再分别学习 NVIDIA 共享模式、昇腾 vNPU/vCANN-RT 与拓扑放置。统一纳管不等于统一显存或跨厂商混合执行。
 
+分配方案演进可继续阅读 [NVIDIA DRA Driver 与 ComputeDomain](./dra/03-NVIDIA-DRA驱动GPU分配与ComputeDomain.md)、[HAMi Ascend 三种切分模式](./pooling/03-HAMi-Ascend模板软切分与ENPU.md)与 [Remote GPU/Lupine](./pooling/04-远程GPU-Lupine与本地资源池边界.md)。分别区分 API、厂商实现、执行限制和远程调用，不把它们都称为同一种虚拟化。
+
 **系列名称**：Kubernetes GPU 集群从入门到生产实践
 **副标题**：从 GPU 基础、Kubernetes 资源管理，到大模型部署、GPU 调度、监控告警和生产排障
 **核心目标**：从「会部署 GPU 服务」升级为「能规划、建设、调度、监控、优化和排障生产级 Kubernetes GPU 集群」
@@ -628,13 +630,13 @@ GPU 集群最关键的是：能部署、能观察、能制造故障、能定位�
 
 ### 5.12 DRA 高级资源管理（可选，放最后） {/* #第十二阶段dra-高级资源管理可选放最后 */}
 
-> API 持续演进。概念页：**v1.35 [stable]**；安装任务常要求 **≥ v1.34**；[v1.36 博文](https://kubernetes.io/zh-cn/blog/2026/05/07/kubernetes-v1-36-dra-136-updates/) 含多项 Beta/Alpha。阅读：[动态资源分配](https://kubernetes.io/zh-cn/docs/concepts/scheduling-eviction/dynamic-resource-allocation/)、[分配设备](https://kubernetes.io/zh-cn/docs/tasks/configure-pod-container/assign-resources/allocate-devices-dra/)、[安装 DRA](https://kubernetes.io/zh-cn/docs/tasks/configure-pod-container/assign-resources/set-up-dra-cluster/)。
+> 2026-12-03 核验：本专题使用 Kubernetes 1.37 的 v1 API。DRA 在 1.34 宣布 GA，1.35 后核心主开关锁定；共享容量、切分及厂商驱动特性仍独立核对成熟度。完整说明见[核心对象与支持状态](./dra/01-Kubernetes%20DRA%20概念与核心%20API（v1.35+）.md)。旧标题表示文章范围，不代表所有子功能的最低版本。
 
 #### 5.12.1 61.《[Kubernetes DRA 概念与核心 API（v1.35+）](./dra/01-Kubernetes%20DRA%20概念与核心%20API（v1.35+）.md)》 {/* #61kubernetes-dra-概念与核心-apiv135 */}
 
 - DeviceClass / ResourceClaim / ResourceClaimTemplate / ResourceSlice
 - CEL 属性筛选、准备与释放、相对 Device Plugin
-- v1.36 演进摘要
+- v1.37 成熟度、容量消费与厂商实现边界
 
 #### 5.12.2 62.《[DRA 集群安装与设备分配实践（v1.34+）](./dra/02-DRA%20集群安装与设备分配实践（v1.34+）.md)》 {/* #62dra-集群安装与设备分配实践v134 */}
 

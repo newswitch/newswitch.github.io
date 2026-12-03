@@ -16,7 +16,13 @@ categories: 云原生
 
 **GPU Operator** 的目标，就是在 Kubernetes 里把这些步骤自动化：驱动安装、Container Toolkit、Device Plugin、监控等一并管起来。
 
-> 目前主要面向 **NVIDIA GPU**；其他厂商多数仍需手动安装相关组件。
+> 本文讨论 NVIDIA GPU Operator。其他厂商有自己的 Operator、插件与运行时，不能把本项目的组件名和管理对象直接套用。
+
+资料核验于 2026-12-03。下文原有 Installer、Driver 535、CUDA 11/12 和 Docker 输出用于说明历史 `ClusterPolicy + Device Plugin` 路径，不作为当前新建环境的版本组合。容器交付须按实际 containerd/CRI-O、CDI 和目标驱动配套核对。
+
+新版 Operator 的 NVIDIA DRA 集成使用 `GPUCluster` 管理设备分配组件，不是把旧 `ClusterPolicy` 的全部能力自动平移过去。本文核验的集成不支持两类对象同集群共存；`GPUCluster` 也不直接管理内核驱动，应使用受支持的预装驱动或 `NVIDIADriver` 路径。
+
+因此，下文的 Device Plugin、MIG Manager、Toolkit Installer 依赖关系应按其路径理解，不能用来推断 DRA 的全部部署顺序。详见[NVIDIA DRA Driver 与 ComputeDomain](../dra/03-NVIDIA-DRA驱动GPU分配与ComputeDomain.md)。
 
 ## 1. 组件一览
 
@@ -174,12 +180,14 @@ helm repo add nvidia https://helm.ngc.nvidia.com/nvidia \
 # 默认配置安装（由 Operator 管理驱动）
 helm install --wait --generate-name \
   -n gpu-operator --create-namespace \
-  nvidia/gpu-operator
+  nvidia/gpu-operator \
+  --version <PINNED_OPERATOR_CHART_VERSION>
 
 # 若节点已手动安装驱动，关闭 Operator 内驱动安装
 helm install --wait --generate-name \
   -n gpu-operator --create-namespace \
   nvidia/gpu-operator \
+  --version <PINNED_OPERATOR_CHART_VERSION> \
   --set driver.enabled=false
 ```
 

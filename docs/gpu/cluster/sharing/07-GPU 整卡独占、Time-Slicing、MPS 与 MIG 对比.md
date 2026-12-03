@@ -14,6 +14,8 @@ categories: 云原生
 
 整卡、Time-Slicing、CUDA MPS 和 MIG 解决的不是同一个问题：有的分配设备，有的复用进程执行，有的实施配额，有的划分硬件资源。下面先沿执行路径解释，再比较隔离与业务容量。
 
+资料核验于 2026-12-03。Device Plugin 与 DRA 是设备分配接口，不能作为第五种硬件隔离模式。HAMi-Core、HAMi Flexible MIG、NVIDIA DRA DynamicMIG 等实现也须各自核对版本，不因名字相近而继承同样成熟度。
+
 ## 1. 先区分访问权、配额与硬件分区
 
 | 层次 | 问题 | 示例 |
@@ -140,6 +142,14 @@ MIG 上还可叠加 Time-Slicing，得到“一个硬件实例被多人共享”
 对不可信租户，应独立评估权限、设备访问和故障传播；不要用“生产多租户”四个字替代威胁模型。小模型也不一定适合共享：低延迟服务可能更容易被邻居长 Kernel 干扰。
 
 ## 7. 怎样验证共享收益
+
+### 7.1 分配接口演进不改变物理容量
+
+当前 NVIDIA DRA Driver 可分配整卡和已有 MIG 设备；独立 Claim 容量共享、MPS 接入、动态 MIG 等有独立状态与限制。Kubernetes 的 DRA API 稳定不等于这些厂商功能全部 GA。[厂商驱动与 ComputeDomain](../dra/03-NVIDIA-DRA驱动GPU分配与ComputeDomain.md)。
+
+HAMi-Core 用软件路径执行配额，HAMi-DRA 改变申请和记账，HAMi Flexible MIG 管理硬件实例生命周期。这三个角色不能统一写成“软件把 GPU 随意硬切分”。完整路径见 [HAMi 原理](./10-HAMi%20vGPU%20原理与实践.md)。
+
+### 7.2 比较业务容量
 
 固定模型、精度、上下文、并发和 SLO，分别测试单独运行、同卡两任务、达到目标密度三个阶段。记录每个任务的延迟/错误与总 Goodput，同时观察设备内存峰值、功率、计算和内存访问繁忙程度。
 

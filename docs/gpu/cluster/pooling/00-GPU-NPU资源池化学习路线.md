@@ -28,6 +28,8 @@ tags: [GPU, NPU, 资源池, Kubernetes, MIG, vNPU]
 
 ## 2. 从物理设备到模型服务分成六层
 
+2026-12-03 补充的远程 GPU 路径属于额外客户端/服务端实现，不推翻“普通集群纳管不会自动远程挂卡”的边界。新软件能力还需分别核对正式组件、默认开关、支持镜像、硬件和故障模型。
+
 ```mermaid
 flowchart TD
     A["物理设备与互联域"] --> B["驱动与运行时能力"]
@@ -51,6 +53,9 @@ flowchart TD
 | 4 | [GPU 集群拓扑感知调度](../scheduling/12-GPU%20集群拓扑感知调度.md) | 有足够设备为什么仍然放不下或运行慢 |
 | 5 | [GB200/GB300 NVL72 机架级架构](../../servers/nvidia-dgx/03-GB200-GB300-NVL72机架级架构.md) | 操作系统节点、调度节点与高速互联域为什么可能不同 |
 | 6 | [DRA 核心对象](../dra/01-Kubernetes%20DRA%20概念与核心%20API（v1.35+）.md) | 更丰富的设备属性怎样进入资源申领与分配 |
+| 7 | [NVIDIA DRA Driver 与 ComputeDomain](../dra/03-NVIDIA-DRA驱动GPU分配与ComputeDomain.md) | 厂商分配、管理对象与多节点 NVLink 的支持边界 |
+| 8 | [HAMi Ascend 三种模式](./03-HAMi-Ascend模板软切分与ENPU.md) | 模板、hami-core、ENPU 怎样接入，哪些配套不能混用 |
+| 9 | [Remote GPU / Lupine](./04-远程GPU-Lupine与本地资源池边界.md) | 远程设备调用与模型 API、本地设备池有什么区别 |
 
 设备交付细节分别见 [NVIDIA Device Plugin](../device-management/02-NVIDIA-Device-Plugin部署与配置.md)、[Ascend Device Plugin](../../../ai-systems/inference/vllm-ascend/06-Ascend-Device-Plugin资源发现与Pod设备注入.md)、[昇腾容器注入](../../driver-runtime/08-昇腾容器运行时设备注入与权限边界.md)。学习 DRA 时固定集群小版本、API 和驱动版本，不将新版本的共享能力套到所有旧集群。
 

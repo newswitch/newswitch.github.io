@@ -14,6 +14,8 @@ tags: [昇腾, NPU, vNPU, CANN, vCANN-RT, MindCluster]
 
 本文的产品与功能约束对应 2026 年 11 月 6 日查阅的 MindCluster 官方文档。具体部署应固定发行版本及其配套 HDK、CANN、容器运行时和调度组件；不从 A2 的能力推导全部 A3/A5 产品。
 
+2026-12-03 的接入补充：HAMi 已分别介绍 `template`、`hami-core`、`enpu` 三种昇腾模式。它们不会改变本文的硬件/运行时层次，但会改变调度、注入和支持条件。完整比较见[HAMi Ascend 模板切分、软切分与 ENPU](./03-HAMi-Ascend模板软切分与ENPU.md)。下文的 Volcano、单容器设备数等约束，均指对应的 MindCluster 路径，不扩展为所有实现的永久限制。
+
 ## 1. 先确认一张“卡”代表什么
 
 板卡、物理处理器、Die、驱动设备、虚拟设备和进程逻辑设备不是同一层。某种产品的一个模块可能包含多个计算单元；容器所见设备数也不等于机箱板卡数量。
@@ -98,7 +100,7 @@ flowchart TD
 
 ## 5. 支持约束决定方案能否用于 vLLM
 
-查阅的 vCANN-RT 特性文档限定推理任务、一个容器挂载一个 NPU，并要求按支持流程串行下发软切分任务。Atlas A3 路径还涉及单 Die 模式；软切分物理设备不能直接按同一方式直通虚拟机。Kubernetes 软切分调度另外依赖 Ascend for Volcano，不是启用一个环境变量就可由任意调度器接管。
+本文原有 MindCluster vCANN-RT 特性文档限定推理任务、一个容器挂载一个 NPU，并要求按支持流程串行下发任务；A3 还涉及对应 Die 模式。其 Kubernetes 调度依赖配套 Ascend for Volcano。HAMi ENPU 使用另一套接入链路，也有单物理 DIE、策略一致性与运行时矩阵等约束；不能把旧路径的“仅支持 Volcano”套到全部 vCANN-RT 集成，也不能反向宣称所有新模式都支持任意调度器和多卡。
 
 因此，对于现有 `--tensor-parallel-size 2` 的 vLLM-Ascend 实例，不能把“两个软切分份额”直接替换“两张物理设备”。先核对单容器/Pod 能力、框架的设备枚举、HCCL、图模式、模板和目标版本支持。某些方案的单设备软切分约束，就已经与原部署形态冲突。
 
