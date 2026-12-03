@@ -31,6 +31,9 @@ tags: [Elasticsearch, REST API, Query DSL, 命令参考]
 
 示例面向自建 Elasticsearch 9.x，文档基线为 2026 年 11 月查阅的 9.5.6 稳定发行系列，采用常见 REST API。运行前用 `GET /` 保存实际版本，再检查该版本的支持情况；本模块不要求为学习而升级现有生产集群。[Elastic 发行说明](https://www.elastic.co/docs/release-notes)。
 
+当前维护入口已到 9.5.7。下文固定输出用于解释 API，不表示推荐停留在旧补丁；生产修订还要看当前补丁的安全与行为变化。
+[当前正式版本](https://www.elastic.co/downloads/elasticsearch)。
+
 Kibana Console、Bash curl 和 SDK 是三种请求入口，不能混用它们的语法。Serverless、托管服务和不同权限账号可用的管理 API 也可能不同。请求返回 403 时先检查权限和服务边界，不通过关闭安全功能解决。
 
 ## 3. 固定实验数据，才能解释结果

@@ -12,6 +12,11 @@ NiFi 把数据接入、转换、路由与发送组织成可观察的流程。界
 
 本系列以 **Apache NiFi 2.12.0** 为基线，核对日期 **2026-11-14**，使用 **Java 21**。主要讲 Traditional Execution Engine；Stateless Process Group 单独说明，不把两者的队列持久性混用。组件是否包含在安装包中，还需核对该发行物的 NAR 清单。
 
+当前正式发行已到 **2.13.0（2026-11-26）**；下文 2.12 的固定示例仍用于解释机制，新安装应独立核对补丁、JDK 和 NAR。
+独立 NiFi Registry 已被项目弃用，并计划在 NiFi 3.0 移除，NiFi 2 提供 Git-based Flow Registry Clients 作为迁移方向。
+这是流程版本存储的变化，不是 FlowFile Repository 自动迁往 Git。
+[正式下载与 Registry 状态](https://nifi.apache.org/download/)。
+
 ## 1. 先建立四个概念
 
 | 概念 | 可以怎样理解 | 常见误解 |

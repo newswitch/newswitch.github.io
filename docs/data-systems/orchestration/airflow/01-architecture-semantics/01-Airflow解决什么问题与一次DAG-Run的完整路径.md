@@ -35,7 +35,8 @@ Timetable判断数据区间已结束
 → Executor接收执行请求
 → Local进程/Celery Worker/Kubernetes Pod运行Task
 → Task心跳、日志和结果
-→ Metadata DB更新success/failed/up_for_retry等状态
+→ Task SDK通过Execution API汇报运行状态
+→ 控制面更新Metadata DB中的实例状态
 → Scheduler推进下游并完成DagRun
 ```
 

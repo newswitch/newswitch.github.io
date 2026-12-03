@@ -16,6 +16,10 @@ tags: [Milvus, Backup, Upgrade, Security, Multi-tenancy]
 
 ## 2. 升级 {/* #升级 */}
 
+以 3.0.7 为当前入口时，先用其 SDK 配套表固定客户端，再独立确认 Backup、Chart、Operator 与依赖。
+服务端发布说明并没有让所有旧备份工件自动变成 3.x 可恢复格式。3.0 Snapshot 的读取视图、逻辑导出与跨故障域备份应分别验收。
+[服务端与 SDK 表](https://github.com/milvus-io/milvus/releases/tag/v3.0.7)。
+
 核对 Server、SDK、Chart/Operator、etcd、Woodpecker/消息、对象存储和 Backup 工具兼容。先 staging 回放，再按组件支持顺序滚动；观察 DDL、写入、查询、load/index 和依赖。
 
 回滚要确认 metadata/对象格式兼容；否则使用升级前备份恢复旧集群并切流。
@@ -42,6 +46,13 @@ Milvus 备份必须覆盖当前版本要求的 collection 数据、元数据、�
 - 升级需验证哪些依赖版本？
 - 迁移怎样捕获回填期间的新写？
 - 逻辑租户过滤为什么还需资源隔离？
+
+### 6.1 参考答案
+
+1. Bucket 不能独自保证元数据、日志位置与对象属于同一可恢复点，也不包含全部权限和应用依赖。
+2. Server、SDK、Chart/Operator、etcd、WAL、对象存储及备份工具分别核对，版本数字不要求全部相同。
+3. 用受支持的日志/事件同步或有明确一致点的双写衔接回填，处理更新、删除和乱序，最终冻结或隔离写入后校验。
+4. 过滤条件不限制查询 CPU、内存、加载和后台任务，仍需授权、配额、Resource Group 与适当故障域隔离。
 
 ## 7. 参考资料 {/* #参考资料 */}
 

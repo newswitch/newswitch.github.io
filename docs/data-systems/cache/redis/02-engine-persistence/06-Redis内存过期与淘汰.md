@@ -144,6 +144,25 @@ LRM 不是数据新鲜度协议：Redis 不知道后端数据库是否已经更�
 
 对于不可随意丢弃的任务、幂等记录、会话等数据，先明确丢失后果与恢复设计，再决定是否允许淘汰。noeviction 可以避免主动淘汰，却把容量压力转为应用需要处理的写错误。
 
+### 3.9 Redis 8.12 的键级淘汰保护
+
+8.12 起，`BLESS SET key NO-EVICT` 可以把已存在的键排除出淘汰候选；它不是第十一种 `maxmemory-policy`。
+排序策略仍决定未受保护候选的选择方式。保护也不是业务数据永不删除、永不丢失或自动获得持久化的保证。
+[命令语义](https://redis.io/docs/latest/commands/bless-set/)。
+
+新版本还改变了此场景的超限边界：保护过多键导致无法充分淘汰时，官方说明允许内存记账超过 `maxmemory`，
+直至写入会越过其 **1.25 倍**才开始返回相应 OOM。这个容忍值不是进程 RSS 或容器的安全上限，也不表示旧版本具有同样行为。
+例如 `maxmemory=8 GiB`，相应边界约为 10 GiB，但分配器、缓冲和 COW 仍可能让实际 RSS 更高。
+[键保护与超限规则](https://redis.io/docs/latest/develop/reference/eviction/#protecting-keys-from-eviction)。
+
+诊断时同时看 `INFO stats` 的 `blessed_keys`、未保护的候选集、拒写与宿主机内存。
+保护标记不随普通 `DUMP` 输出携带，因此基于 `DUMP/RESTORE` 的迁移不能假设自动保留；恢复后应单独核对保护状态。
+不要在生产内存已经吃紧时临时保护所有键，它可能把“持续淘汰”转换成更大的内存压力和拒写。
+
+**自检：给关键键设置 NO-EVICT 后，还需要独立实例和备份吗？**
+
+需要。候选排除没有隔离 CPU、内存和故障域，也不处理机器损坏、误删和恢复。
+
 ## 4. 大 Key 删除 {/* #大-key-删除 */}
 
 淘汰通常以键为单位，不是从每个大集合里平均删一点。LRU/LFU 也不是“优先删除最大键”的算法。一个不合适的数据模型，不能仅靠换策略修复。
@@ -168,7 +187,7 @@ LRM 不是数据新鲜度协议：Redis 不知道后端数据库是否已经更�
 docker run -d --rm --name redis-evict-lab \
   --label purpose=redis-eviction-lab \
   --memory=128m --cpus=1 \
-  -p 127.0.0.1:16379:6379 redis:8.6.0 \
+  -p 127.0.0.1:16379:6379 redis:8.12.0 \
   redis-server --maxmemory 64mb --maxmemory-policy allkeys-lru \
   --save '' --appendonly no
 ```

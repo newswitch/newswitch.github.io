@@ -38,6 +38,16 @@ Clone 依赖 donor 可用和网络，不等于跨账号、不可变、长期保�
 
 备份工件应绑定服务器版本、UUID、GTID、开始/结束、工具版本、增量父链、校验和和密钥。恢复时若缺任一增量或密钥，整条链可能不可用。
 
+### 3.1 备份工具必须识别目标数据格式
+
+本系列使用 MySQL 8.4 LTS。Enterprise Backup、Percona XtraBackup 与其他工具有自己的支持范围，
+不能从工具名称中的“8”推断它能读取任意 MySQL 8.4 或 9.7 的页、Redo 和数据字典。
+应分别确认备份源、执行备份的工具、执行 Prepare 的工具和恢复端四者的精确版本。
+[MySQL Enterprise Backup 8.4 支持范围](https://dev.mysql.com/doc/mysql-enterprise-backup/8.4/en/)。
+
+物理恢复不是跨大版本升级接口。即使备份可以完整恢复到原系列，进入另一条 LTS 仍需受支持的升级或逻辑迁移路径。
+成功完成 Backup 也不能跳过 Prepare 和隔离恢复；加密页还需要相应 Keyring、密钥和权限，而不仅是备份目录。
+
 ## 4. 大库资源模型
 
 ```text

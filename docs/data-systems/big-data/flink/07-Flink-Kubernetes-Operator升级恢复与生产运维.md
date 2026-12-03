@@ -12,6 +12,13 @@ Reporter 类型映射、反压、Watermark 与 Checkpoint 告警见[核心监控
 
 Flink Kubernetes Operator 通过 CR 描述期望状态并持续 reconcile Flink 集群/作业。Operator 管生命周期，Flink checkpoint/savepoint 管业务状态，Kubernetes API/CR status 管调谐状态；三者不能混为一个备份。
 
+当前公开下载坐标为 Flink **2.3.0**、Operator **1.16** 与 CDC **3.7**，它们是独立产品版本，不是可任意组合的三件套。
+升级应用时，还要固定 CRD、Operator 支持的 Runtime、Connector、序列化器及状态恢复路径。
+[各组件正式发行](https://flink.apache.org/downloads/)。
+
+先确认作业能以原并行度和状态恢复，再评估新功能、扩缩与 Savepoint 演进。
+只让新 JobManager Ready，不能证明状态兼容；Operator 自动重启循环也可能持续消耗恢复 I/O 而不产生业务进度。
+
 ## 1. 控制路径
 
 ```mermaid

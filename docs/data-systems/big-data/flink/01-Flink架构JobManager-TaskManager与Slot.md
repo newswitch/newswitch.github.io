@@ -12,6 +12,13 @@ Flink 面向有状态流处理，也支持批执行。JobManager 协调作业、
 
 ## 1. 组件
 
+当前新功能入口为 **Flink 2.3.0**，**1.20.5** 属于仍单列的 LTS 路线。
+JobManager/TaskManager 基础模型不因大版本数字变化而失效，但应用 API、状态、Connector 和 Operator 必须按实际组合选择。
+[正式发行与 Connector 表](https://flink.apache.org/downloads/)。
+
+例如同一下载页分别列出适配 2.2/2.3 的 Kafka Connector 5.1.0，以及适配 2.1/2.2 的 JDBC Connector 4.1.0。
+不能因为两个包都来自 Flink 项目，就把同一组 JAR 无条件搬到 2.3。依赖能下载、类能加载与能恢复旧状态是三个条件。
+
 ```mermaid
 flowchart LR
   C["Client"] --> JM["JobManager"]

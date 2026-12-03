@@ -23,6 +23,11 @@ Database Commit
 
 ## 1. P0：CDC 路径与状态
 
+当前正式入口为 **3.7.1.Final**，3.8 仍是开发线。3.7 的公开测试表列出 PostgreSQL 14～18，
+不能因为 PostgreSQL 19 已正式发布，就把它写成此 Connector 已验证的目标。
+Java、Kafka Connect、数据库、Driver 与具体 Connector 应逐项核对，而不是使用一套统一版本号。
+[3.7 发行与测试矩阵](https://debezium.io/releases/3.7/)。
+
 1. [Debezium 解决什么问题与一条变更事件的完整路径](./01-Debezium解决什么问题与一条变更事件的完整路径.md)
 2. [Kafka Connect Worker、Connector、Task、REST API 与生命周期](./02-Kafka-Connect-Worker-Connector-Task-REST-API与生命周期.md)
 3. [Initial、Schema-only、Never、When-needed 与 Incremental Snapshot](./03-Initial-Schema-only-Never-When-needed与Incremental-Snapshot.md)

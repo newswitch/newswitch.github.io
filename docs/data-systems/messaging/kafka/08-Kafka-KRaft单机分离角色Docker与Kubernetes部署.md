@@ -12,6 +12,11 @@ Kafka 4.x 使用 KRaft 管理集群元数据。节点可承担 controller、brok
 
 ## 1. 拓扑选择
 
+当前部署入口为 Kafka **4.4.0**。以下配置区分 Controller 和 Broker；动态 Quorum 的引导地址不是静态投票成员列表。
+`controller.quorum.bootstrap.servers` 只提供发现入口，不能靠复制同一行配置就为每台新 Controller 建立合法身份。
+Format 还会写入 Cluster ID、Node ID 与目录身份，错误格式化已有数据目录可能使它脱离原集群。
+[4.4 升级入口](https://kafka.apache.org/44/getting-started/upgrade/)。
+
 ```text
 开发：1 combined node
 

@@ -65,6 +65,24 @@ Catalog 保存/解析表标识、当前 metadata 指针和相关属性，实现�
 
 先问：是否多引擎共享、是否有并发写、是否需更新删除、历史回溯、schema/partition 演进、对象存储、治理与团队能力。若只是单应用小数据 append，复杂湖仓可能不值得。
 
+### 7.1 新表能力与引擎配套分别选择
+
+表格式项目也有自己的发行版本，不能把所有组件的最大版本号拼成一个湖仓环境：
+
+| 项目入口 | 需要另外确认的坐标 |
+| --- | --- |
+| Iceberg 1.12.0 | Table Format Version、Spark/Scala 或 Flink Runtime、Catalog 与全部读写引擎 |
+| Hudi 1.2.1 | Table Version、Spark/Flink Bundle、索引与 Table Service、查询连接器 |
+| Paimon 2.1.1 | Java/PyPaimon、引擎集成、表选项、状态与读写兼容 |
+
+发行入口见 [Iceberg](https://iceberg.apache.org/releases/)、[Hudi](https://hudi.apache.org/releases/download/)、
+[Paimon](https://github.com/apache/paimon/releases/tag/release-2.1.1)。相同 Parquet 文件不意味着表元数据和提交协议互换。
+
+例如 Hudi 1.2 系列增加 VECTOR、VARIANT、BLOB 和 Lance 集成，但向量类型不等于所有 Reader 自动获得相同的索引或搜索路径。
+1.2.1 还保持 Table Version 9，却改变部分连接器工件及 Writer 心跳容忍值；表版本没变不代表运行行为没变。
+默认心跳容忍次数从 2 增到 10，会延长判定失联 Writer 的窗口，应与写入恢复、锁和清理策略一起看。
+[Hudi 1.2 变化](https://hudi.apache.org/releases/release-1.2/)。
+
 ## 8. 掌握验收
 
 - 画出存储、文件、表格式、Catalog 和引擎；

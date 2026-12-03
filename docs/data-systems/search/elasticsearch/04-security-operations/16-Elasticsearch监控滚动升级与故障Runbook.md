@@ -12,6 +12,10 @@ tags: [Elasticsearch, Monitoring, Upgrade, Runbook]
 
 ## 1. 监控层次 {/* #监控层次 */}
 
+当前目标入口为 9.5.7。从 8.x 进入 9.x 时，先按官方路径到 8.19 并处理兼容问题，不能把任意旧节点直接换成 9.x。
+升级开始后不支持节点二进制降级；回退依赖升级前快照与可恢复的旧环境，不是把镜像 Tag 改回去。
+[升级准备与恢复边界](https://www.elastic.co/docs/deploy-manage/upgrade/prepare-to-upgrade)。
+
 ```text
 client: latency/errors/retries/result size
 cluster: health/state tasks/master stability
@@ -65,6 +69,13 @@ Elasticsearch 通常不支持原地降级。回滚依赖停止推进、兼容节
 - CPU 低但查询慢可在哪些队列/I/O？
 - 滚动升级为何每步等待恢复？
 - 为什么旧镜像不是可靠降级方案？
+
+### 6.1 参考答案
+
+1. 先确定分配被哪些条件阻止；强制分配可能接受旧副本或丢数据，不能替代数据状态判断。
+2. 可能等待线程池、分片、远端节点、磁盘和恢复任务，需逐层关联请求时间线。
+3. 等副本恢复和集群重新具备冗余，才能承受下一台离线；仅看节点进程启动不够。
+4. 升级会改变数据与元数据兼容，官方不支持节点降级；回退应依靠升级前快照和受支持恢复目标。
 
 ## 7. 参考资料 {/* #参考资料 */}
 

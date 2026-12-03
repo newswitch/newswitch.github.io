@@ -27,6 +27,10 @@ Row Change → Undo → Redo → Binlog → Commit → Flush / Replication
 
 本系列以 **MySQL 8.4 LTS** 为主线。实验应使用当前仍受支持、已经修复安全与稳定性问题的 8.4.x 补丁版本，不固定在最初的 8.4.0。
 
+截至 2026-12-03，8.4 发布表已列出 **8.4.13.1** 安全更新；较新的 LTS 系列为 **9.7**。
+保留 8.4 教程不表示停留在旧补丁，也不表示“9.x 全是 Innovation”。新 LTS 的升级、认证和工具配套要另行核对。
+[8.4 补丁记录](https://dev.mysql.com/doc/relnotes/mysql/8.4/en/news-8-4-13-1.html)、[LTS 与 Innovation 规则](https://dev.mysql.com/doc/refman/9.7/en/mysql-releases.html)。
+
 版本使用规则：
 
 1. 文章讲 8.4 LTS 中稳定的架构和行为；

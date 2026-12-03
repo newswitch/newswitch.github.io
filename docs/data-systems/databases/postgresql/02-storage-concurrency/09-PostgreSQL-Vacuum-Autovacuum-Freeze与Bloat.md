@@ -34,6 +34,20 @@ UPDATE / DELETE
 
 `VACUUM FULL` 不是日常 Autovacuum 的替代品。生产选择 Rewrite 前必须测业务锁等待、磁盘、WAL、复制延迟与回退。
 
+### 1.1 PostgreSQL 19 的 REPACK 与维护变化
+
+以下是 **19 的新增能力**，不是 18 示例中可以直接使用的语法。内建 `REPACK` 通过重写表回收文件空间，
+`CONCURRENTLY` 形式允许普通读写继续；它与第三方 `pg_repack` 扩展不是同一个命令入口。
+并发形式仍有约束、阶段锁、临时空间和 WAL 成本，不能理解成免费整理。
+[REPACK 命令](https://www.postgresql.org/docs/19/sql-repack.html)。
+
+普通 VACUUM 负责可复用空间、可见性与冻结，REPACK 负责重写后的紧凑布局，两者不能互相替代。
+例如文件很大但业务持续写入时，先识别长事务、复制槽和回收阻塞，再判断重写是否值得；只整理文件而不解决阻塞，膨胀还会出现。
+
+19 也改进了 Autovacuum 的任务优先级和索引并行维护，但“存在并行能力”不表示每张表默认获得无限并行进程。
+仍要结合 Worker、I/O、WAL 与前台延迟预算观察实际行为。
+[19 发行变化](https://www.postgresql.org/docs/19/release-19.html)。
+
 ## 2. Autovacuum {/* #autovacuum */}
 
 UPDATE/DELETE 触发 Vacuum 的核心近似式：
@@ -189,6 +203,15 @@ VACUUM (VERBOSE, ANALYZE) public.target_table;
 - 为何大表需更小 scale factor？
 - `n_dead_tup` 很低为什么仍可能有严重 Bloat？
 - XID 紧急时为什么通常不先做 `VACUUM FULL`？
+
+### 9.1 参考答案
+
+1. 普通 Vacuum 主要让 Relation 内空间重新可用，并不总能将文件尾部以外的空洞归还操作系统。
+2. 仍有效的旧快照可能需要旧 Tuple，回收必须遵守可见性边界，不能只凭版本已更新就删除。
+3. Freeze 限制老事务号对可见性判断的影响，防止事务号回卷导致正确性与可用性风险。
+4. 大表乘较大的 scale factor 会产生很高触发阈值；应按变化量与维护吞吐选择，而非一律越小越好。
+5. 统计可能滞后，已回收但尚留在文件中的空闲空间也不等于当前 Dead Tuple 数，索引膨胀还要另查。
+6. FULL 重写、强锁、空间与 WAL 成本高；优先处理阻塞并推进必要冻结，不能用昂贵重写替代应急判断。
 
 ## 10. 参考资料 {/* #参考资料 */}
 

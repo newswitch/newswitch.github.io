@@ -10,6 +10,10 @@ tags: [Airflow, DAG, Scheduler, Executor, KubernetesExecutor]
 
 Airflow 是批处理和数据工作流编排平台，不是流式计算引擎。DAG 描述任务依赖，DAG Processor 解析并序列化定义，Scheduler 根据 Metadata DB 状态创建 DAG Run、判断 Task Instance 依赖，再通过 Executor 把任务交给本地进程、Celery Worker 或 Kubernetes Pod。
 
+当前正式入口为 **Airflow 3.4.0**。Core、Task SDK、Provider、Python Constraints 和 Chart 分别核对。
+新增 Task Loops 与 XCom 存储迁移会影响实例身份和回退，不能只把 2.x 的镜像名称改成 3.x。
+[3.4.0 正式变化](https://airflow.apache.org/docs/apache-airflow/3.4.0/release_notes.html)。
+
 ```text
 DAG Bundle
 → DAG Processor解析与序列化
@@ -17,7 +21,8 @@ DAG Bundle
 → Scheduler创建DagRun并选择可运行TaskInstance
 → Executor
 → Worker/Task Pod执行
-→ Metadata DB更新状态
+→ Task SDK/Execution API汇报状态
+→ 控制面更新Metadata DB
 → API Server/UI与运维人员查看
 ```
 

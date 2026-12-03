@@ -38,6 +38,19 @@ none
 
 合理设置 `retries`、指数退避、超时和不可重试错误。认证失败、Schema 不兼容通常不应无限重试。
 
+### 3.1 Airflow 3.4 的循环与尝试身份
+
+Task Loops 允许装饰后的 Task Group 按运行期结果迭代；每次迭代顺序推进，内部 Task 仍可并行。
+条件循环至少执行一次，`until` 为真才停止，`max_iterations` 限定上界；达到上界仍不满足停止条件会显露为失败，不能无限重跑。
+[3.4 Loops](https://airflow.apache.org/docs/apache-airflow/3.4.0/authoring-and-scheduling/loops.html)。
+
+它不是在 DAG 定义里添加有向环，也不是把普通 Retry 当成新迭代。排查时需区分 DagRun、Task、迭代和尝试，
+否则同名 Task 的多次结果可能被误认为一次执行。外部写入的幂等标识也应按业务意图区分“重试同一操作”和“下一轮新操作”。
+
+**自检：某轮提交外部写入后超时，自动 Retry 能防止重复吗？**
+
+不能。循环和重试都只组织执行，外部系统仍需幂等键或可查询的提交状态。
+
 ## 4. XCom 边界
 
 XCom 用于小型控制信息，如对象路径、行数、分区和 Job ID，不是传输 DataFrame 或模型文件。大对象放对象存储/数据库，XCom 只存引用。否则 Metadata DB 膨胀、UI 变慢、序列化和安全风险都会增加。

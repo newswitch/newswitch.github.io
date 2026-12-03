@@ -12,6 +12,14 @@ tags: [Iceberg, Spark, Flink, Trino, 多引擎]
 
 ## 1. 统一边界
 
+当前 Iceberg 正式入口为 **1.12.0**。发布页按 Spark/Scala 和 Flink 分别提供 Runtime，
+例如明确列有 Spark 4.1/Scala 2.13 与 Flink 2.3 的工件；不能把其中一个 Runtime 交给任意 4.x/2.x 引擎。
+即使 Spark 4.3 已正式发布，湖仓实验仍可固定发布表已列明的 Spark 4.1 组合。
+[1.12.0 工件列表](https://iceberg.apache.org/releases/)。
+
+Iceberg 软件包版本、Table Format Version 与引擎版本是三个坐标。升级包不等于允许立刻开启全部新表格式功能：
+必须先确认所有读写引擎能正确处理新的类型、Delete 表达与元数据，再推进表能力；否则部分引擎可能能发现表却读错或拒绝读取。
+
 所有引擎统一：Catalog URI/warehouse、表规范版本、对象存储 endpoint/认证、时区、decimal/timestamp、默认文件格式/codec、分区策略和表属性。配置由平台模板生成，禁止每个作业复制一份漂移配置。
 
 ## 2. Flink 实时写

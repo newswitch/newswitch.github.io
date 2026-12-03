@@ -12,6 +12,13 @@ Spark 是分布式计算引擎，不负责长期保存权威数据。一个 Appl
 
 ## 1. 组件
 
+当前正式功能入口已到 **Spark 4.3.0**。独立 Spark 示例可按该系列选择；依赖湖仓 Runtime 时，
+仍需退回由对应 Connector 明确支持的 Spark/Scala/JDK 组合，不能用较新引擎强行加载较旧 ABI 的包。
+[4.3.0 正式发行](https://spark.apache.org/releases/spark-release-4-3-0.html)。
+
+RDD、DataFrame 和 Driver/Executor 仍是阅读普通作业的基础。4.3 的 Real-Time Mode 已扩展到部分有状态流查询，
+不表示所有 SQL 或批处理自动变成同一低延迟执行路径；见状态与 Checkpoint 章节。
+
 ```mermaid
 flowchart LR
   U["spark-submit / Client"] --> CM["Cluster Manager"]

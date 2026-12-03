@@ -12,6 +12,13 @@ Consumer Group 让多个实例分担 partition。同一 group 中一个 partitio
 
 本文讨论 Apache Kafka 4.1 Java 普通消费组，使用 subscribe 加入组，不把 Share Group 等其他消费模型混进同一规则。默认协议为 classic；新 consumer 协议的分配与超时配置会另行区分。示例位点与输出用于教学，实际客户端和 broker 版本必须一起确认。
 
+当前 4.4 文档中，Java Consumer 的 `group.protocol` 仍默认 `classic`；不能因为 Broker 已支持新协调器，
+就认为现有组都改用了 `consumer`。新协议下心跳和会话时间由相应服务端配置控制，旧客户端心跳参数不能原样套用。
+[4.4 Consumer 配置](https://kafka.apache.org/44/configuration/consumer-configs/)。
+
+普通 Consumer 的分区分配与提交位点模型，不应外推到 Share Consumer 的逐条确认和共享消费语义。
+排查时先固定客户端 API、组类型和有效协议，再解释 Lag、重平衡及 ACK；它们不是把同一个 `group.id` 参数改名就能互换的实现。
+
 ## 1. 拉取与分配
 
 Consumer 获取集群元数据、加入 group、取得 partition assignment，再按 offset 发起 fetch。Group coordinator 管理成员、generation/epoch 和已提交 offset；不同组独立维护进度。

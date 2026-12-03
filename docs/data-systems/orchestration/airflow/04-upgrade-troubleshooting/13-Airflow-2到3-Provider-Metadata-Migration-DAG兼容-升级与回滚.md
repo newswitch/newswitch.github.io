@@ -33,6 +33,11 @@ Airflow 升级不是替换一个镜像。Core、Provider、Python 依赖、DAG �
 
 ## 3. 回滚边界
 
+3.4.0 增加 `xcom_v2` 存储，新产生的 XCom 在向旧版降级时需要搬回旧结构。
+这可能比正向升级慢；无法安全映射的数据会让降级停止。MySQL 上还可能因 DDL 不能整体回滚而留下部分迁移状态。
+因此数据库备份、迁移状态和升级后新数据都必须纳入回退设计，而不是只保留旧镜像。
+[3.4.0 迁移限制](https://airflow.apache.org/docs/apache-airflow/3.4.0/release_notes.html)。
+
 回滚分三类：应用镜像回滚、DAG/Provider 回滚、数据库恢复。若 DB Schema 不向后兼容，必须恢复升级前数据库备份，这意味着 RPO 窗口内新状态会丢失；外部任务可能已成功，需要人工对账。
 
 预先定义停止条件：Import Error 超阈值、Scheduler Lag 失控、状态无法回写、关键 DAG 行为变化或 DB 性能异常。不要等所有 DAG 都失败才回滚。

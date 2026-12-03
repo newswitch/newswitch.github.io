@@ -23,6 +23,23 @@ flowchart LR
 
 默认常见模式以 trigger 切成 micro-batch；每批确定 offset 范围，执行增量计划并提交。具体触发类型和支持能力随版本核对。
 
+### 1.1 Spark 4.3 的 Real-Time Mode
+
+4.3 将 Real-Time Mode 扩展到聚合、去重及 `transformWithState` 等受支持的有状态查询。
+在该模式下，长运行 Batch 内可以持续产生输出，Batch Duration 主要限定 Checkpoint/进度提交间隔，
+不能再套用“结果延迟必然等于 Batch Duration”的微批直觉。
+[4.3 执行模式](https://spark.apache.org/docs/4.3.0/streaming/real-time-mode.html)。
+
+例如结果可能已经到达下游，但最近一次进度提交仍落后；故障恢复的重放边界仍由 Checkpoint 和 Sink 契约决定。
+部分批级工作、空闲分区上的 Watermark 推进与 Timer 还受批边界影响，不应把输入驱动输出变快理解成所有时间语义都消失了。
+
+相容 Checkpoint 在模式间恢复还要求相应 RocksDB State Store 与 Checkpoint Format V2 等条件。
+切换前验证算子、Source/Sink、状态和升级支持；它不是旧 Continuous Processing 模式的简单改名，也不对任意外部 Sink 自动提供 Exactly-Once。
+
+**自检：把 Duration 从秒改成分钟，会让每条结果都必须等待几分钟吗？**
+
+不能一概而论。微批与 Real-Time Mode 的 Duration 含义不同，必须同时观察执行模式、输出、状态提交和故障重放。
+
 ## 2. Output Mode
 
 - Append：只输出未来不再更新的结果；

@@ -10,6 +10,9 @@ tags: [Debezium, Snapshot, CDC, Incremental Snapshot]
 
 CDC 启动时必须回答两个问题：历史存量从哪里来，快照期间发生的新事务会不会丢。Debezium 的快照不是简单的 `SELECT *`，而是先取得一个可恢复的日志位置和一致性视图，再读取表数据，最后从该位置继续流式消费。
 
+当前枚举以 **Debezium 3.7 MySQL Connector** 为准；标题中的 Schema-only/Never 同时保留旧名称的迁移背景，
+不表示它们都是当前合法选项。其他数据库 Connector 的枚举与恢复前提仍要独立读取。
+
 ## 1. 一次初始快照
 
 ```text
@@ -28,12 +31,21 @@ CDC 启动时必须回答两个问题：历史存量从哪里来，快照期间�
 | 目标 | 常见模式 | 关键条件 |
 | --- | --- | --- |
 | 首次接入，既要存量又要增量 | `initial` | 日志保留覆盖快照时长 |
-| 只捕获启动后的变化 | `never` / `no_data` | 下游已有可信基线 |
-| 只初始化结构 | `schema_only` / `no_data` | 具体名称随连接器版本变化 |
+| 不扫描存量行，建立结构后读取日志 | `no_data` | 日志起点与下游已有基线必须能衔接，不等于自动补齐历史数据 |
+| 旧配置使用 `schema_only` | 迁往 `no_data` | 3.7 MySQL 将旧名称列为弃用别名 |
+| 旧配置使用 `never` | 按目标版本改用支持的模式 | MySQL 新版本不再提供此旧枚举，不能与 `no_data` 并列推荐 |
 | Offset 指向的日志已不存在时补救 | `when_needed` | 必须评估重复与全量扫描压力 |
 | 正常流式期间新增表或补一段数据 | Incremental Snapshot | 连接器支持信号表/信号通道 |
 
 不要只复制博客里的配置名。升级前必须按当前 Debezium 版本的连接器文档核对 `snapshot.mode` 枚举，旧值可能已经弃用或改名。
+
+`recovery` 是重建 Schema History 的工具，不是重取丢失行数据的万能选项；停机后若发生了不兼容 Schema 变化，
+按当前结构重建历史可能无法解释旧日志。`when_needed` 则可能重新扫描存量，下游必须接受相应重复与覆盖语义。
+[3.7 MySQL Snapshot 模式](https://debezium.io/documentation/reference/3.7/connectors/mysql.html#mysql-property-snapshot-mode)。
+
+**自检：把 `initial` 改成 `no_data`，就能修复已经丢失的存量行吗？**
+
+不能。它省略存量 READ 事件，不能凭空补齐下游基线；需明确补表、增量快照或整体重建的目标，再衔接可用日志位置。
 
 ## 3. 增量快照为什么能在线执行
 

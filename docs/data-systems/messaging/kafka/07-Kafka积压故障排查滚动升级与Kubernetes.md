@@ -33,6 +33,11 @@ tags: [Kafka, 故障排查, 滚动升级, Kubernetes]
 
 ## 3. 滚动升级
 
+当前目标可按 4.4.0 选择，但不能把升级压缩成“逐台换镜像”。先核对受支持起点、KRaft 元数据与功能级别，
+再决定二进制、元数据能力和客户端各何时推进。启用新功能后，旧二进制能否回退需要重新判断。
+历史 ZooKeeper 集群还要先完成受支持的迁移，不能直接进入只支持 KRaft 的 4.x。
+[当前升级说明](https://kafka.apache.org/44/getting-started/upgrade/)。
+
 升级前：核对官方兼容/协议升级步骤，备份配置，检查无 offline partition、ISR 健康和磁盘余量，暂停大 reassignment，验证客户端兼容和回滚镜像。
 
 每次只滚动一个故障域内允许的 broker：迁移/确认 leader → 停止 → 升级 → 等注册、ISR 和流量稳定 → 再下一个。先升级二进制与协议切换常是分离步骤，具体以版本文档为准。Controller quorum 也要保持多数。

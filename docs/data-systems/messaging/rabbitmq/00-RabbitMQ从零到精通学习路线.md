@@ -10,6 +10,11 @@ tags: [RabbitMQ, AMQP, 消息队列, Quorum Queue, 学习路线]
 
 RabbitMQ 不是“把消息放进一个列表”这么简单。生产系统需要同时理解发布路由、消息持久性、消费者确认、流量控制、队列副本和故障恢复，否则很容易出现消息已经返回成功但没有落入队列、消费者内存被打满或节点恢复后消息丢失。
 
+当前正式入口为 **RabbitMQ 4.4.1**，Erlang/OTP 和 Operator/Chart 仍需按配套选择。
+4.x 的队列类型、元数据和 Feature Flags 不能按 3.x 镜像滚动规则直接推断；
+先确认可升级路径与现有稳定 Feature Flags，再滚动节点，全部完成后才处理新版本引入的标志。
+[4.4.1 正式发行](https://github.com/rabbitmq/rabbitmq-server/releases/tag/v4.4.1)、[升级规则](https://www.rabbitmq.com/docs/upgrade)。
+
 本路线统一使用下面的数据路径：
 
 ```text

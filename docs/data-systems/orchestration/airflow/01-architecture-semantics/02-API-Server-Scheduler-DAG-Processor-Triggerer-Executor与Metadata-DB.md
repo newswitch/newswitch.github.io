@@ -12,20 +12,22 @@ Airflow 是多个进程围绕 Metadata DB 协调的分布式控制系统。API S
 
 ## 1. 组件地图
 
-```text
-DAG Bundle ──→ DAG Processor ──serialized DAG──┐
-                                               │
-User/UI ──→ API Server ────────────────────────┤
-                                               ▼
-                                         Metadata DB
-                                               ▲
-Timetable/Dependencies ← Scheduler + Executor ─┤
-                                  │            │
-                                  ▼            │
-                       Worker/Task Pod ─────────┘
-
-Deferrable Task ↔ Triggerer ↔ Metadata DB
+```mermaid
+flowchart TD
+    D["DAG Bundle"] --> P["DAG Processor"]
+    P -->|"序列化定义"| DB["Metadata DB"]
+    U["用户 / UI"] --> A["API Server：管理接口"]
+    A --> DB
+    S["Scheduler / Executor"] <--> DB
+    S -->|"提交任务"| W["Worker / Task Pod"]
+    W -->|"Task SDK"| E["Execution API"]
+    E --> DB
+    T["Triggerer：等待条件"] <--> DB
 ```
+
+这是 Airflow 3 的职责图，不表示所有请求都串行经过每个节点。普通任务运行期通过 Execution API 访问 Airflow 状态，
+不应直接拿 Metadata DB 凭据查询或修改内部表；业务数据库连接是另一种用途。
+[公共接口与任务访问边界](https://airflow.apache.org/docs/apache-airflow/3.4.0/public-airflow-interface.html)。
 
 ## 2. DAG Processor
 
@@ -89,7 +91,7 @@ UI 页面慢可能来自 API Server、数据库查询或反向代理，不代表
 
 关键风险：
 
-- 连接数被 Scheduler/Worker/API 打满；
+- 连接数被 Scheduler、DAG Processor、API 等控制面组件打满；
 - TaskInstance/XCom/日志元数据膨胀；
 - 慢查询和缺失维护；
 - 数据库主故障或复制切换；
@@ -98,7 +100,7 @@ UI 页面慢可能来自 API Server、数据库查询或反向代理，不代表
 
 ## 8. Worker 与日志
 
-Worker 实际导入 Task 所需代码和 Provider，执行命令并更新状态。分布式环境必须确保 DAG Bundle 版本、Python 依赖、镜像和 Connection 一致。远程日志应在任务退出后仍可读取，并与 TaskInstance Try Number 对应。
+Worker 实际导入 Task 所需代码和 Provider，执行任务并通过 Task SDK/Execution API 汇报状态。分布式环境必须确保 DAG Bundle 版本、Python 依赖、镜像和 Connection 一致。远程日志应在任务退出后仍可读取，并与相应 Task Instance 和尝试身份对应。
 
 Worker 消失后，Scheduler 会根据心跳和状态判定失败/Zombie 并按重试策略处理，所以任务仍然必须幂等。
 
@@ -110,8 +112,8 @@ Worker 消失后，Scheduler 会根据心跳和状态判定失败/Zombie 并按�
 | Scheduler | 多副本 | 支持 HA 的 Metadata DB |
 | DAG Processor | 多实例/Bundle 分片，按版本能力 | DAG Bundle、DB |
 | Triggerer | 多副本 | DB、Trigger 容量 |
-| Celery Worker | Worker Pool | Broker、DB、DAG/依赖 |
-| Kubernetes Task | 每任务 Pod | Kubernetes API、镜像、存储 |
+| Celery Worker | Worker Pool | Broker、Execution API、DAG/依赖 |
+| Kubernetes Task | 每任务 Pod | Kubernetes API、Execution API、镜像、存储 |
 
 高可用不能只增加 Pod。Metadata DB、Secret、DAG Bundle、日志后端和 Broker 仍可能是单点。
 

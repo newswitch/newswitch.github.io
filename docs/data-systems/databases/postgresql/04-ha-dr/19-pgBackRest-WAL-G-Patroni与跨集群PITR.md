@@ -27,6 +27,11 @@ Base Backup 中的数据页可能来自不同时间。恢复时 PostgreSQL 依�
 
 ## 2. pgBackRest 与 WAL-G 怎样选择
 
+这里的配置以 PostgreSQL 18 为主线。19 的正式发布不自动扩展某个已安装工具的兼容范围：
+要分别核对页/控制文件版本、备份链格式、WAL、Extension 和恢复端。将 18 的物理备份恢复到 18 后再执行升级，
+与“直接让 19 进程使用 18 的 PGDATA”是不同路径；后者不能替代 `pg_upgrade` 或逻辑迁移。
+[PostgreSQL 升级规则](https://www.postgresql.org/support/versioning/#upgrading)。
+
 | 维度 | pgBackRest | WAL-G |
 | --- | --- | --- |
 | 主要定位 | PostgreSQL 专用的备份、归档和恢复套件 | 面向对象存储的多数据库归档恢复工具 |

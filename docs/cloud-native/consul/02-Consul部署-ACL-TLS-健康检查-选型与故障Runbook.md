@@ -28,6 +28,16 @@ TLS、Gossip Key 和 ACL Token 是三层不同安全机制，缺一不可。
 
 容量受注册服务/检查数、Catalog 写入率、DNS QPS、Watch/Blocking Query 和 Raft 磁盘延迟影响。压测注册风暴、节点重连和健康状态翻转。升级一次只处理一个 Server，保持 Quorum；再滚动 Client。任何阶段都检查 Leader、Peer、Autopilot 和查询。
 
+### 3.1 Consul 2.x 的版本与能力边界
+
+升级到 2.x 前，Enterprise 用户需按官方路径先在 **1.21.7+** 完成许可证迁移；旧许可证不一定能让新 Agent 启动。
+社区版与 Enterprise 也不能共享全部网格功能：2.0 的多端口服务发现与多端口 Mesh 路由是两回事，后者有 Enterprise 约束。
+[2.x 迁移说明](https://developer.hashicorp.com/consul/docs/upgrade/version-specific)。
+
+某些平台管理的 Gateway API CRD 场景还需迁移到 `consul.hashicorp.com` 资源类型。
+不要把这些类型与上游 `gateway.networking.k8s.io` 无条件互换，也不要仅因名称都叫 HTTPRoute 就跨控制器复制清单。
+先固定 Consul、Edition、Kubernetes/平台、网关 Controller 与 CRD 组合，再读对象状态和代理配置。
+
 ## 4. Runbook
 
 ```text

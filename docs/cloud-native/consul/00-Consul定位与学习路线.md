@@ -20,6 +20,11 @@ Service注册到Agent
 
 ## 1. 三篇文章怎么学
 
+当前正式发行已到 **2.1.1**。2.x 不是把 1.x 的版本号简单加一：发行编号转向 IBM 的 V.M.F 模型，
+Enterprise 许可证迁移、服务网格多端口能力和部分 Kubernetes 网关资源都有独立边界。
+本系列的 Agent、Gossip、Catalog 与 Raft 基础仍适用，部署差异见生产章节。
+[2.1.1 发行](https://github.com/hashicorp/consul/releases/tag/v2.1.1)、[版本特定升级说明](https://developer.hashicorp.com/consul/docs/upgrade/version-specific)。
+
 1. 本文先建立定位、术语和选型边界；
 2. [Agent、Server、Gossip、Raft、DNS 与一次服务发现路径](./01-Consul-Agent-Server-Gossip-Raft-DNS与一次服务发现路径.md)理解核心原理；
 3. [部署、ACL、TLS、健康检查、选型与故障 Runbook](./02-Consul部署-ACL-TLS-健康检查-选型与故障Runbook.md)完成生产落地。

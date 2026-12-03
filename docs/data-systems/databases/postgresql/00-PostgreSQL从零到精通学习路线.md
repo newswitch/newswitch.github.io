@@ -10,7 +10,13 @@ tags: [PostgreSQL, MVCC, WAL, SQL, 高可用, 学习路线]
 
 PostgreSQL 与 MySQL 都是关系数据库，但不能把 MySQL 经验逐项替换参数后直接照搬。PostgreSQL 的 Heap/Tuple、MVCC、WAL、Vacuum、Visibility Map、FSM、Planner、Extension、物理/逻辑复制和 Timeline 有自己完整的因果链。
 
-本路线以 **PostgreSQL 18** 稳定分支为主线，实验使用当前受支持的 18.x 补丁版；开发中的下一大版本只用于观察新特性，不作为生产基线。
+本路线保留 **PostgreSQL 18** 为学习主线，当前维护补丁为 **18.7**。**PostgreSQL 19.0 已于 2026-11-19 正式发布**，
+不再属于开发版本；18 仍在支持期，因此不为追随大版本而直接改写其全部示例。
+14 已于 2026-11-12 结束社区支持，存量环境应按自身发行商支持及迁移计划处理。
+[官方维护表](https://www.postgresql.org/support/versioning/)。
+
+19 增加 REPACK、逻辑复制及 I/O 改进。具体区别分别放在 Vacuum、复制和升级文章中；
+Server 正式发布不等于已有 Extension、备份工具、Patroni 和 CDC Connector 均已适配。
 
 ## 1. 三条核心路径
 
@@ -96,6 +102,18 @@ PostgreSQL 自身不提供完整的故障检测、fencing 和客户端路由系�
 - Replication Slot 为什么既防止日志过早删除，又可能撑满主库磁盘？
 - Failover 后旧 Primary 为什么必须 fencing？
 - Base Backup 成功为什么还不能证明 PITR 可用？
+
+### 4.1 参考答案
+
+1. 常规 PostgreSQL 使用每连接 Backend 的进程模型，连接池减少真实 Backend 数；它不是每条 SQL 再创建一个新进程。
+2. 旧 Tuple 保留在 Heap，等不再被有效快照等约束需要后，由 Vacuum 等路径回收供复用。
+3. 长事务可能维持旧可见性边界，阻止旧版本安全回收，使数据与索引维护负担继续增加。
+4. 恢复依靠已持久化 WAL 重放，把相应数据页推进到一致状态，不要求提交时每个数据页都已落盘。
+5. 它实际执行 SQL，写操作及函数副作用不会因为加了 EXPLAIN 就自动消失，还会引入测量开销。
+6. Receive、Flush 与 Replay 是不同进度；收到 WAL 不表示查询已可见其中的数据。
+7. Slot 为消费者保留所需 WAL；消费者停滞或失联时保留量可能持续增长，需监控并制定上限和恢复策略。
+8. 防止旧主恢复后继续接受写入，造成双写和数据分叉；路由切换本身不能可靠禁止旧主写入。
+9. 还需连续 WAL、Timeline、密钥、扩展、配置与兼容恢复环境，并实际恢复到指定时间点校验。
 
 ## 5. 实验拓扑
 
