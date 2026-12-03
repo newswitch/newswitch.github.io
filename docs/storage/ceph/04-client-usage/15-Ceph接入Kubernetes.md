@@ -165,7 +165,20 @@ Ceph 由独立 bare-metal/cephadm 或另一管理域提供，Kubernetes 只运�
 
 不要从 latest-release 页面复制清单，却部署一个旧版 Rook 镜像。
 
-### 6.2 节点 {/* #节点 */}
+### 6.2 Rook v1.21.3 的正式配套边界 {/* #611-rook-v1213-的正式配套边界 */}
+
+当前入口采用 **Rook v1.21.3**。同 tag 的前置文档支持 Kubernetes **1.32～1.37**；
+CephCluster 示例标明支持 Squid、Tentacle 与 Umbrella，但这个支持集合不代替 Ceph 自身的维护周期。
+本路线新建 Ceph 仍选 Tentacle 20.2.5，不因示例中的 20.2.4 标签就忽略后续补丁。
+
+Ceph 的新认证能力还受内核客户端约束：同版 Rook 示例对未使用 Linux 7.0+ 的 Kubernetes 节点保留 CSI `keyType: aes` 配置。
+不能只升级服务端后强制所有客户端使用新密钥类型；先确认 krbd、CephFS 内核客户端、用户态库和 CSI 分别支持什么。
+[前置条件](https://github.com/rook/rook/blob/v1.21.3/Documentation/Getting-Started/Prerequisites/prerequisites.md)、
+[同版 CephCluster 示例](https://github.com/rook/rook/blob/v1.21.3/deploy/examples/cluster.yaml)。
+
+`allowUnsupported: true` 只是绕过一部分版本检查，不是给任意组合增加支持能力。Operator、CRD、CSI 与 Ceph 的升级仍应分开规划。
+
+### 6.3 节点 {/* #节点 */}
 
 生产 host-based 示例通常要求至少三个 worker 节点，以承载 MON quorum 和副本故障域。还应评估：
 
@@ -177,7 +190,7 @@ Ceph 由独立 bare-metal/cephadm 或另一管理域提供，Kubernetes 只运�
 - taint/toleration
 - PodDisruptionBudget
 
-### 6.3 设备 {/* #设备 */}
+### 6.4 设备 {/* #设备 */}
 
 可使用的后端取决于版本，包括：
 

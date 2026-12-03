@@ -153,6 +153,22 @@ spdk_thread B → I/O Channel B → NVMe QPair B
 | I/O 完成后业务迟迟不响应 | Completion Thread 上有长任务或消息积压 |
 | 低负载功耗过高 | 持续 Polling，未评估 Interrupt/Adaptive 模式 |
 
+### 9.1 轮询是常见路径 不等于唯一完成方式
+
+SPDK v26.09 为 **RDMA Initiator** 增加中断模式，可通过 `spdk_nvme_qpair_get_fd()` 等待完成事件，
+不必对该队列持续忙轮询；这不等于所有 NVMe-oF Target、bdev 和应用自动进入中断模式。
+此版本还明确 UMR 不支持中断模式，应按功能组合检查。
+[固定版本变更](https://github.com/spdk/spdk/blob/v26.09/CHANGELOG.md)。
+
+```text
+轮询路径：CPU 主动反复检查完成队列
+事件路径：等待完成通知 → 唤醒并处理完成
+```
+
+事件可以减少低负载空转，但有通知和唤醒成本；繁忙轮询则可能降低发现完成的等待时间，却持续消耗 CPU。
+选择依据是端到端延迟、负载、功耗和具体支持，不是“用户态存储一定不能使用中断”。
+无论哪条路径，应用仍需推进相应线程与在途请求，异步提交不表示资源可以立即释放。
+
 ## 10. 课后练习与答案
 
 **问题 1：spdk_thread 是否对应一个 Linux pthread？**

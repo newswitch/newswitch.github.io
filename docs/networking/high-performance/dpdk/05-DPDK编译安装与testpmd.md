@@ -12,6 +12,9 @@ tags: [DPDK, Meson, Ninja, testpmd, vfio-pci, dpdk-devbind]
 
 > **版本基线**：命令以 `25.11 LTS` 为例。下载前在 DPDK 官方页面确认最新补丁版本和校验值，不使用未固定的 `main` 分支作为生产构建输入。
 
+当前正式功能线已到 26.11；本篇保留固定实验，不将其与新 EAL/PMD 参数混写。
+跨年度 ABI/API 迁移应重新构建应用及相关 PMD，新增 VFIO cdev 路径见[EAL 与 IOMMU](./02-EAL-HugePage-VFIO-IOMMU与NUMA.md)。
+
 ## 1. 实验拓扑
 
 ```text

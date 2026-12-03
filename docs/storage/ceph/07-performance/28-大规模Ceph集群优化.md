@@ -320,6 +320,11 @@ ceph osd pool set <pool> pg_autoscale_mode on
 
 ## 14. mon_target_pg_per_osd 不要照抄旧经验 {/* #montargetpgperosd-不要照抄旧经验 */}
 
+Umbrella 21.2.0 将默认 `mon_target_pg_per_osd` 从 100 调到 200、`mon_max_pg_per_osd` 从 250 调到 500。
+这是版本变化，不是要求现有集群立刻照抄的新经验值。升级后 Autoscaler 可能规划更多 PG，进而增加分裂、内存与恢复负担。
+应把有效配置、现有池、OSD 内存和升级期间 PG 调整行为一起核对。
+[21.2.0 默认值变化](https://docs.ceph.com/en/latest/releases/umbrella/)。
+
 官方文档和默认值会随版本、balancer 和算法演进。现代文档对大多数非极小集群给出的建议可能高于旧时代常见值，但高到一定程度会增加 peering 和内存压力。
 
 正确方法：

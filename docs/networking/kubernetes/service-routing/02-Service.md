@@ -137,17 +137,37 @@ spec:
 
 ## 4. Service 代理模式 {/* #service-代理模式 */}
 
-每个 Node 运行 `kube-proxy`，负责实现 Service 虚拟 IP（VIP）代理。
+常规集群由 kube-proxy 实现 Service VIP；Cilium 等也可以承担替代实现。本文按 Kubernetes 1.37 区分当前方案，
+不能通过是否存在 kube-proxy Pod 判断 Service 转发能力。
 
 ### 4.1 iptables 代理模式 {/* #iptables-代理模式 */}
 
-kube-proxy 监控 Service/Endpoints 变化，自动生成 iptables 规则，将流量重定向到后端 Pod。支持基于客户端 IP 的会话亲和性（`service.spec.sessionAffinity: ClientIP`）。
+kube-proxy 监控 Service 与 EndpointSlice 等对象，生成转发规则。连接建立后通常由连接跟踪复用 NAT 状态，
+不能把每个请求都理解为从头线性扫描全部规则。支持基于客户端 IP 的会话亲和性（`service.spec.sessionAffinity: ClientIP`）。
 
 ![iptables 代理模式下 Service 概览图](/images/k8s/service-discovery/service/services-iptables-overview.webp)
 
 ### 4.2 IPVS 代理模式 {/* #ipvs-代理模式 */}
 
-基于内核 IPVS，性能优于 iptables，支持多种负载均衡算法（轮询、最少连接、哈希等），适合大规模集群。
+IPVS 模式使用内核 IPVS，并结合 iptables 实现部分 Service 语义。它曾用于改进大规模性能，但不能据此认定永远优于其他方案。
+**Kubernetes 自 1.35 起弃用 kube-proxy 的 IPVS 模式**；存量仍需维护，新建方案不再以它作为通用优选。
+
+### 4.3 nftables 与 eBPF 替代实现
+
+| 方案 | 主要边界 |
+| --- | --- |
+| kube-proxy iptables | 维护既有规则路径，性能与版本、更新规模有关 |
+| kube-proxy nftables | 使用内核 nftables API；需要 Linux 5.13+ 及网络插件兼容 |
+| kube-proxy IPVS | 当前为弃用路径，保留用于理解存量集群 |
+| Cilium 等 eBPF 实现 | 由对应项目承担 Service 语义，按其支持矩阵与配置判断 |
+
+使用 `iptables-nft` 命令不等于启用 kube-proxy `nftables` 模式。迁移还要核对 NodePort 监听地址、localhost 访问、
+防火墙与连接状态，不能只改模式名或删除旧组件。[Service 代理说明](https://kubernetes.io/docs/reference/networking/virtual-ips/)。
+
+### 4.4 就近路由与仅本地路由
+
+`trafficDistribution` 表达节点/可用区偏好，`internalTrafficPolicy: Local` 则施加仅节点本地端点的约束。
+后者没有本地端点时不会自动回退。配置与回退边界见[拓扑感知路由](./03-拓扑感知路由.md)。
 
 ## 5. 多端口 Service {/* #多端口-service */}
 
@@ -186,14 +206,15 @@ Pod 启动时，kubelet 为每个 Service 注入环境变量（如 `REDIS_MASTER
 
 ### 7.2 DNS {/* #dns */}
 
-推荐方式。集群内 DNS 服务器为每个 Service 创建 DNS 记录，支持 A 记录和 SRV 记录。跨 Namespace 需使用全限定名（如 `my-service.my-ns`）。
+推荐方式。DNS 根据 Service 类型提供相应记录。跨 Namespace 可使用 `my-service.my-ns`，这是带 Namespace 的相对名称；
+完整域名形如 `my-service.my-ns.svc.cluster.local`，其中集群域名可以自定义。
 
 ## 8. Headless Service {/* #headless-service */}
 
 如无需负载均衡和 VIP，可将 `spec.clusterIP` 设为 `"None"`，实现 Headless Service。此时 DNS 直接返回所有后端 Pod 的 IP，适合自注册、状态同步等场景。
 
 - 有选择器：DNS 返回 Pod IP 列表
-- 无选择器：需手动创建 Endpoints
+- 无选择器：由自定义控制器或受控流程维护 EndpointSlice；新方案不依赖已弃用的旧 Endpoints API
 
 ## 9. 外部 IP 与 externalIPs {/* #外部-ip-与-externalips */}
 
@@ -218,11 +239,13 @@ spec:
 
 ## 10. 虚拟 IP 实现与冲突避免 {/* #虚拟-ip-实现与冲突避免 */}
 
-Kubernetes 为每个 Service 分配唯一 VIP，避免端口冲突。VIP 通过 iptables 或 IPVS 规则实现，客户端访问 VIP 时自动转发到后端 Pod。
+普通 ClusterIP Service 分配 VIP；Headless 与 ExternalName 是重要例外。VIP 转发可由 iptables、nftables、
+存量 IPVS 或替代数据面实现。VIP 不会自动生成物理网络到它的路由，也不等于独立代理进程。
 
 ## 11. API 对象与参考 {/* #api-对象与参考 */}
 
-Service 是 Kubernetes 顶级 REST 资源，详细字段见 [Service API 对象](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.28/#service-v1-core)。
+Service 字段与当前行为见[官方说明](https://kubernetes.io/docs/concepts/services-networking/service/)，
+不要用旧 v1.28 参考解释新增的流量分发字段。
 
 ## 12. 总结 {/* #总结 */}
 

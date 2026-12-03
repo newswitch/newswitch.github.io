@@ -128,6 +128,25 @@ find "$(readlink -f "/sys/bus/pci/devices/${PCI_BDF}/iommu_group")/devices" \
 
 VFIO No-IOMMU 缺少 DMA 隔离，错误设备或应用可能访问任意物理内存。只应在隔离实验环境中评估，不能把它当作生产常规配置。
 
+### 5.3 VFIO cdev 与 IOMMUFD 新路径
+
+DPDK 26.11 正式增加 VFIO cdev/IOMMUFD 支持，传统 Group 模式仍然存在。两者都是 VFIO 体系下的用户态设备访问，
+不能把 cdev 理解为“不用驱动”或“允许任意 DMA”。
+
+| 层次 | 传统接口 | 新接口关注点 |
+| --- | --- | --- |
+| 设备访问 | VFIO Group/Container 组织 | VFIO 设备字符接口 |
+| 地址空间 | 传统 VFIO IOMMU 容器映射 | IOMMUFD 管理 IOAS 与 IOVA 映射 |
+| 安全边界 | 设备组与 IOMMU 隔离 | 仍受硬件隔离、授权与映射生命周期约束 |
+| 应用支持 | 固定旧实验按对应版本执行 | 内核、VFIO、DPDK 与 PMD 必须一起支持 |
+
+IOMMUFD 通过文件描述符管理用户态 I/O 地址空间，不负责把跨 NUMA 的内存变成本地，也不会替应用管理所有 Buffer 生命周期。
+释放设备仍可能使用的 DMA Buffer，换成新接口后一样不安全。
+[DPDK 26.11](https://doc.dpdk.org/guides-26.11/rel_notes/release_26_11.html)、[内核 IOMMUFD](https://www.kernel.org/doc/html/latest/userspace-api/iommufd.html)。
+
+旧版本中操作 `/dev/vfio/<group>` 的实验不必强行改成不存在于该版本的新参数。
+采用新模式前先查看目标构建的 EAL 帮助和 PMD 文档，禁止通过关闭 IOMMU 或随意放宽设备权限来掩盖不兼容。
+
 ## 6. 为什么 UIO 不应作为现代默认方案
 
 旧资料常使用 `uio_pci_generic` 或 `igb_uio`。UIO 可以把 BAR 与中断暴露给用户态，但通常没有 VFIO/IOMMU 提供的 DMA 隔离能力。

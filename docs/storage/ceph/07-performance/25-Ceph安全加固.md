@@ -14,6 +14,11 @@ tags: [Ceph, 学习路线, 存储, 安全, CephX]
 
 Ceph 安全不是「开启 CephX」就结束了：身份、权限、网络、链路、磁盘、密钥、Dashboard、cephadm、监控和审计共同构成防线。本篇给出一套从盘点到整改再到事件响应的生产加固方法。
 
+版本边界：本路线部署主线为 Tentacle 20.2.5。Umbrella 21.2.0 的 CephX 增加 `AES256KRB5` 并调整默认密钥类型，
+涉及服务端、CSI 与内核客户端兼容，不能用旧配置原样推断新集群认证行为。
+新密钥类型不等于替代 msgr2 传输加密，也不会替代 caps 最小权限。
+[正式发行变化](https://docs.ceph.com/en/latest/releases/umbrella/)、[Rook 客户端约束](../04-client-usage/15-Ceph接入Kubernetes.md)。
+
 ## 1. 本文目标 {/* #本文目标 */}
 
 读完后，你应该能够：

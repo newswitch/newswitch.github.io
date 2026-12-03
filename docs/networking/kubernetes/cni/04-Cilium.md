@@ -8,7 +8,7 @@ tags: [Kubernetes, 网络, 学习路线]
 
 # 基于 eBPF 的网络 Cilium
 
-> Cilium 利用 eBPF 技术为 Kubernetes 提供高性能、可观测和安全的网络基础，是现代云原生网络与安全治理的核心方案。
+本文以 **Cilium v1.20.5 正式版**为当前入口，区分 CNI、Service 数据面、L7 代理和 Hubble。它们可以协作，但不是所有流量都依次经过的一条固定链。
 
 ## 1. Cilium 核心概念 {/* #cilium-核心概念 */}
 
@@ -20,8 +20,8 @@ Cilium 是为云原生环境设计的网络、可观测性和安全平台，基�
 
 eBPF 的主要特点：
 
-- 安全性：程序在虚拟机中运行，具备严格安全检查
-- 高性能：直接在内核空间执行，避免上下文切换
+- 安全性：程序加载时经过内核校验，仍受 Hook、Helper、权限与内核支持约束
+- 高性能：在适合的内核 Hook 执行，常可使用 JIT；收益取决于实际路径，不能理解成所有程序都在一个通用虚拟机中解释执行
 - 可编程性：支持复杂逻辑和状态维护
 - 实时性：可实时处理网络包和系统事件
 
@@ -58,11 +58,11 @@ Cilium 通过 eBPF 技术实现了高性能、身份驱动和应用层感知的�
 
 ### 3.2 应用层协议感知 {/* #应用层协议感知 */}
 
-Cilium 能理解和处理 L7 应用层协议，支持 HTTP、gRPC、Kafka 等：
+Cilium 可以结合代理处理受支持的 L7 协议和策略，但这不是 eBPF 对任意密文直接进行语义解析。
+HTTP 路径、方法等规则需要可见的明文协议和相应代理路径；TLS 加密内容在没有正确终止、解密与证书配置时不能被直接读取。
+gRPC 还涉及 HTTP/2 与具体实现支持；双向 TLS、透明加密和业务身份认证分别判断，不能视为启用 Cilium 后自动获得。
 
-- HTTP/HTTPS：基于方法、路径、头部的精细访问控制
-- gRPC：基于服务名和方法的访问控制，支持元数据过滤和双向 TLS
-- Kafka：Topic 级访问控制，基于身份授权和消息内容过滤
+不要把旧版 Kafka L7 功能列表当成当前版本的通用支持承诺。生产应逐项核对所选版本的策略类型、协议解析器、代理和可观测能力。
 
 ### 3.3 高性能网络处理 {/* #高性能网络处理 */}
 
@@ -77,9 +77,12 @@ Cilium 支持多种网络模型，适应不同基础设施和性能需求。
 
 ### 4.1 Overlay 网络模式 {/* #overlay-网络模式 */}
 
-- VXLAN：常用封装协议，支持多租户隔离
+- VXLAN：常用的跨节点封装方式，VNI 不等于完整的租户安全策略
 - Geneve：灵活封装，支持扩展元数据
-- WireGuard：加密 overlay 网络
+
+WireGuard 是独立的透明加密能力，不是与 VXLAN/Geneve 并列的 Pod 路由模式。
+Tunnel 模式叠加 WireGuard 时，可能先进行 VXLAN/Geneve 封装，再走 WireGuard 加密；需要一起核对 MTU、端口与开销。
+[透明加密路径](https://docs.cilium.io/en/stable/security/network/encryption-wireguard/)。
 
 适用于底层网络受限、跨云或混合云场景。
 
@@ -87,7 +90,7 @@ Cilium 支持多种网络模型，适应不同基础设施和性能需求。
 
 - BGP 集成：与数据中心路由器对接
 - 云网络集成：利用云平台原生路由
-- 性能最优：无封装开销
+- 不增加对应 Overlay 封装，但依赖 Underlay 路由、地址规划和安全边界，不能据此保证所有场景性能最优
 
 适用于高性能、可控网络环境。
 
@@ -119,40 +122,47 @@ Cilium 采用分布式组件架构，便于扩展和集成。
 
 ### 5.3 数据存储 {/* #数据存储 */}
 
-Cilium 使用 Kubernetes 的 etcd 存储身份映射、网络策略、服务与节点信息等。
+常见 Kubernetes 部署通过 API Server 和 CRD 协调身份、策略与节点状态；API Server 再负责其持久化，
+不表示每个 Cilium Agent 都直接连接 Kubernetes 的 etcd。独立 kvstore、ClusterMesh 等路径需要另外配置，不能与默认 API 数据路径混为一谈。
+
+### 5.4 Service 替代与代理分流
+
+```mermaid
+flowchart TD
+    A["应用建立连接 / 发包"] --> B["配置决定的 eBPF Service 与策略 Hook"]
+    B --> C["选定 Pod 后端与转发路径"]
+    B -->|"需要 L7 处理的流量"| P["所选代理路径"]
+    P --> C
+    C --> D["Native Routing 或 Overlay"]
+    D --> E["本地 / 远端后端"]
+    B -.-> H["Hubble 事件与指标"]
+    P -.-> H
+```
+
+图表示可选关系，不是保证每个连接都经过所有 Hook。完整 kube-proxy replacement 还依赖 socket-LB、内核和安装参数。
+没有 kube-proxy Pod 不代表 Service 没有负载均衡；也不能在未准备替代数据面时直接删除 kube-proxy。
+两套实现的 NAT/连接状态并不天然互通，迁移可能中断已有连接。
+[kube-proxy replacement](https://docs.cilium.io/en/stable/network/kubernetes/kubeproxy-free/)。
 
 ## 6. 命令行工具使用 {/* #命令行工具使用 */}
 
-Cilium 提供丰富的命令行工具，便于日常运维和调试。
+Cilium CLI 用于集群管理，Agent 容器中的 `cilium-dbg` 用于该节点数据面诊断；Hubble CLI 查询观测服务。
+旧资料把这些命令都写成 `cilium`，容易在新版本遇到子命令不存在或查询层次不对。
 
 ```bash
 # 查看集群状态
 cilium status
 
-# 管理网络端点
-cilium endpoint list
-cilium endpoint get <endpoint-id>
-
-# 网络策略管理
-cilium policy get
-cilium policy import <policy-file>
-cilium policy delete <policy-name>
-
-# 网络连通性测试
-cilium connectivity test
-
-# 监控网络流量
-cilium monitor
-cilium monitor --type=drop
-
-# 服务和负载均衡
-cilium service list
-cilium bpf lb list
-
-# 调试和故障排除
-cilium debuginfo
-cilium bpf tunnel list
+# 先找具体 Agent Pod，再只读查询该节点；替换实际 Pod 名
+kubectl -n kube-system get pods -l k8s-app=cilium -o wide
+kubectl -n kube-system exec <cilium-pod> -- cilium-dbg status --verbose
+kubectl -n kube-system exec <cilium-pod> -- cilium-dbg endpoint list
+kubectl -n kube-system exec <cilium-pod> -- cilium-dbg service list
+kubectl -n kube-system exec <cilium-pod> -- cilium-dbg bpf lb list
 ```
+
+`cilium connectivity test` 会创建测试工作负载并产生流量，不是只读检查；应在允许的测试范围执行。
+抓包、Monitor 与 Hubble 输出也可能包含业务元数据，应控制采集窗口和权限。
 
 ### 6.1 网络策略示例 {/* #网络策略示例 */}
 
@@ -193,14 +203,17 @@ spec:
 
 ### 7.1 部署建议 {/* #部署建议 */}
 
-- 推荐 Linux 内核 4.19+，启用 eBPF、XDP 等内核特性
+- v1.20.5 的基本要求为 Linux 5.10 或等效发行版回移能力，官方列有 RHEL 8.10 的 4.18 例外；不能把任意 4.18/4.19 内核视为兼容
 - 合理配置 Cilium Agent 资源和 eBPF map 大小
 - 选择合适的数据路径模式，优化 MTU，必要时启用 XDP
+
+基本内核要求不代表 XDP、BGP、加密或特定卸载全部可用，还需核对对应功能、驱动和 Kubernetes 支持矩阵。
+见[系统要求](https://docs.cilium.io/en/stable/operations/system_requirements/)。
 
 ### 7.2 监控与故障排除 {/* #监控与故障排除 */}
 
 - 监控网络延迟、吞吐、策略执行、eBPF 性能等关键指标
-- 使用 `cilium monitor` 追踪包丢弃和策略命中
+- 在正确 Agent 上使用 `cilium-dbg monitor`，或使用已配置的 Hubble 追踪丢弃与策略结果
 - 检查 eBPF 程序加载和网络策略配置
 - 利用 Hubble 分析流量和安全事件
 
@@ -217,9 +230,24 @@ Cilium 与 Kubernetes 及主流云原生工具深度集成。
 
 Cilium 通过 eBPF 技术为 Kubernetes 提供了高性能、可观测和安全的网络解决方案，支持细粒度安全控制和深度网络可视性。建议结合实际场景选择合适的部署模式和策略，充分发挥 Cilium 在云原生网络治理中的优势。
 
+### 9.1 练习与答案
+
+**问题：开启 eBPF 是否意味着 HTTP 请求都在内核中完成 L7 解析？**
+
+答案：不是。受支持的 L7 处理可能引入代理；密文也不会因为启用 eBPF 自动成为明文。
+
+**问题：WireGuard 与 VXLAN 是只能选一个的网络模式吗？**
+
+答案：不是。路由封装与透明加密是不同维度，可能叠加，需共同规划 MTU 与数据路径。
+
+**问题：怎样解释没有 kube-proxy 但 ClusterIP 仍能访问？**
+
+答案：先检查是否由 Cilium 等替代实现承担 Service 数据面；不能仅凭进程名称判断 VIP 转发能力。
+
 ## 10. 参考资料 {/* #参考文献 */}
 
 - [Cilium 官方网站 - cilium.io](https://cilium.io)
+- [Cilium v1.20.5 正式发布](https://github.com/cilium/cilium/releases/tag/v1.20.5)
 - [Cilium 文档 - docs.cilium.io](https://docs.cilium.io)
 - [eBPF 官方网站 - ebpf.io](https://ebpf.io)
 - [Hubble 项目 - github.com](https://github.com/cilium/hubble)

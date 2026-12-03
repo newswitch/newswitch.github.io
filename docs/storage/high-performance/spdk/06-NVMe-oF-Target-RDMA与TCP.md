@@ -32,6 +32,9 @@ SPDK nvmf_tgt
 
 ## 2. TCP 与 RDMA 如何选择
 
+角色边界：v26.09 新增的 RDMA 中断模式属于 Initiator 队列完成路径，不应直接套用到本篇 Target Poll Group。
+主机侧库、远端 Target、NIC 数据搬运与 CPU 完成处理分别判断，详见[Reactor 与完成方式](./02-Reactor-Thread-Poller与消息模型.md#91-轮询是常见路径-不等于唯一完成方式)。
+
 | 维度 | TCP | RDMA |
 |------|-----|------|
 | 网络要求 | 普通可达 IP 网络 | RDMA NIC、驱动和正确 Fabric |

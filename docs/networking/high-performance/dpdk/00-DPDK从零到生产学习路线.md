@@ -10,7 +10,10 @@ tags: [DPDK, PMD, VFIO, HugePage, NUMA, testpmd]
 
 DPDK（Data Plane Development Kit）是一组构建高速用户态数据面的库与驱动。它不会自动替代 TCP/IP、路由器或负载均衡器，而是提供高速收发包、内存、队列、CPU 和设备访问能力，具体协议与转发逻辑仍由应用实现。
 
-> **版本基线（2026-09）**：实践以 DPDK `25.11 LTS` 为基线；当前功能文档可参考 `26.07`。现代 Linux 环境优先使用 `vfio-pci + IOMMU`，Meson/Ninja 是当前构建方式。UIO 只用于理解历史和明确接受风险的受控环境。
+**版本基线（2026-12-03）：**固定实验仍保留 DPDK `25.11 LTS`，当前正式功能入口增加 `26.11`。
+新版本支持 VFIO cdev/IOMMUFD，不代表旧 Group 接口已不能使用，也不表示不再需要 IOMMU 隔离。
+设备访问模型见[EAL、VFIO 与 IOMMU](./02-EAL-HugePage-VFIO-IOMMU与NUMA.md)。Meson/Ninja 仍是构建主线；
+UIO 只用于理解历史或明确受控的特殊环境。[26.11 正式发行说明](https://doc.dpdk.org/guides-26.11/rel_notes/release_26_11.html)。
 
 ## 1. 文章顺序
 

@@ -10,6 +10,9 @@ categories: 云原生
 
 # Gateway API Inference Extension：稳定 API、请求链路与实现边界
 
+当前正式发布坐标为 [v1.6.2](https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/tag/v1.6.2)。
+下文保留 API 演进时间，用来区分稳定契约与实现；CRD、网关与 EPP 仍按完整支持组合选择，不能各自取最大版本号。
+
 Gateway API Inference Extension 解决的不是“怎样把 HTTP 请求转给一个 Service”，而是：**当同一个模型池里有多个推理实例时，怎样结合队列、KV Cache、模型适配器和请求特征选择更合适的实例。**
 
 > **版本基线（2026-09）**：`InferencePool` 自项目 v1.0.0 起进入稳定的 `inference.networking.k8s.io/v1`；`InferencePoolImport` 自 v1.1.0 起仍为 Alpha。项目正在把 API 与一致性测试迁入 Gateway API，把参考 EPP、插件与基准整合到 `llm-d-router`。部署前必须同时核对 Inference Extension、Gateway Controller 和 EPP 实现的版本说明。

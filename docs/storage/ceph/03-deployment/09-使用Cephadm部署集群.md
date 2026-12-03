@@ -73,6 +73,11 @@ flowchart TD
 
 部署前先选择仍在支持周期内、适合当前操作系统和容器运行时的 Ceph 稳定版本。
 
+本篇当前选择 **Tentacle 20.2.5**。Umbrella 21.2.0 也是正式系列，但其容器基于 Rocky Linux 10；
+x86 主机需具备 x86-64-v3 能力，cephadm 主机侧要求 Python 3.9+。仅更换镜像、保留旧 CPU 或旧 Python，可能在任何 OSD 启动之前就失败。
+这是容器用户态和主机执行能力的约束，不是“容器隔离了，所以宿主机版本完全无关”。
+[Umbrella 21.2.0 发布说明](https://docs.ceph.com/en/latest/releases/umbrella/)。
+
 不要在生产文档中写：
 
 ```text
@@ -277,6 +282,17 @@ cephadm bootstrap \
 ```
 
 `--mon-ip` 必须是其他 Ceph 节点和需要访问 MON 的客户端能够到达的地址。不要误填 BMC 管理地址、临时 DHCP 地址或只能本机访问的地址。
+
+前面的 Bootstrap 示例按所选 cephadm 的默认镜像运行。要保证确实部署 20.2.5，应显式固定镜像，例如：
+
+```bash
+cephadm --image quay.io/ceph/ceph:v20.2.5 bootstrap \
+  --mon-ip 10.10.10.11 \
+  --cluster-network 10.20.20.0/24
+```
+
+生产再将 Tag 固定为已验收 Digest。安装了某版 cephadm 不保证它最终拉取的 Daemon 镜像就是同一版本，
+Bootstrap 后仍要用 `ceph versions` 与镜像记录核对；不能在同一台节点重复执行多套 Bootstrap 示例。
 
 Bootstrap 主要会：
 
@@ -702,11 +718,11 @@ cephadm 部署流程可以概括为：
 
 ## 14. 参考资料 {/* #参考资料 */}
 
-- [Using Cephadm to Deploy a New Ceph Cluster](https://docs.ceph.com/en/latest/cephadm/install/)
-- [Host Management](https://docs.ceph.com/en/latest/cephadm/host-management/)
-- [Service Management](https://docs.ceph.com/en/latest/cephadm/services/)
-- [OSD Service](https://docs.ceph.com/en/latest/cephadm/services/osd/)
-- [Network Configuration Reference](https://docs.ceph.com/en/latest/rados/configuration/network-config-ref/)
+- [Tentacle Cephadm 安装](https://docs.ceph.com/en/tentacle/cephadm/install/)
+- [Tentacle Host Management](https://docs.ceph.com/en/tentacle/cephadm/host-management/)
+- [Tentacle Service Management](https://docs.ceph.com/en/tentacle/cephadm/services/)
+- [Tentacle OSD Service](https://docs.ceph.com/en/tentacle/cephadm/services/osd/)
+- [Tentacle Network Configuration](https://docs.ceph.com/en/tentacle/rados/configuration/network-config-ref/)
 - [Ceph Releases](https://docs.ceph.com/en/latest/releases/)
 
 → [第 10 篇：Cephadm 管理机制](./10-Cephadm管理机制.md)

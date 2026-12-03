@@ -12,11 +12,24 @@ UCX 的特色不只是把多种网卡封装成统一接口，还在于根据消�
 
 前置阅读 [UCX/UCC/SHARP 分层](./12-UCX-UCC-SHARP与集合通信卸载.md)和 [GPU 内存注册](./13-GPUDirect内存注册DMA-BUF与生命周期.md)。源码固定为 **UCX v1.20.1**，不把一个版本的旧协议分支推广成所有协议的实现。
 
+当前正式演进已到 **UCX v1.23.0**；下面固定 tag 的函数分析保持不变，新拓扑选择不能直接用旧源码行号解释。
+
 ## 1. 先分开操作、协议与 Transport
 
 Tag、Stream、RMA 等是应用可使用的操作语义；Eager、Rendezvous 是实现通信的协议策略；TCP、共享内存、RDMA 等提供底层传输能力。三者不是一一对应的层级名称。
 
 例如“大消息走 Rendezvous”不自动等于“通过 GPUDirect RDMA”。底层可能采用不同传输与内存访问方式，GPU Buffer 还可能发生中转。应读取实际选择和日志，而不是根据消息长度猜测整个路径。
+
+### 1.1 v1.23 的 GPU 与 NIC 拓扑选择
+
+v1.23.0 在受支持平台上增加拓扑感知 GPU-NIC 分配，并将其用于 RMA 与 Rendezvous Lane 选择；
+相关配置入口包括 `UCX_GPU_NIC_ASSIGNMENT_MODE`。发布说明还区分 DPU 设备与参与该分配的设备集合。
+这不表示凡是同 NUMA 的两台设备就必然存在 GPUDirect 路径，也不表示一个环境变量能替代 PCIe、内存注册与驱动支持。
+[v1.23.0 正式发布](https://github.com/openucx/ucx/releases/tag/v1.23.0)。
+
+应分别保存设备可见性、进程绑定、构建与有效配置，再观察实际选择的设备和协议。
+旧调优脚本若固定单网卡或关闭若干 Transport，升级后仍可能限制新选择器；“升级库”不等于“新路径已经生效”。
+HPC-X 等发行集合内部的 UCX 还需按配套版本使用，不能独立覆盖库文件来取得新功能。
 
 ## 2. Eager 与 Rendezvous 在交换什么成本
 

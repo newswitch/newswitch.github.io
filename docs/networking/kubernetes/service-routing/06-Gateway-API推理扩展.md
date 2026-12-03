@@ -12,7 +12,8 @@ tags: [Kubernetes, Gateway API, InferencePool, EPP, LLM, 推理路由]
 
 ## 1. 先确认当前版本边界
 
-截至 2026 年 9 月，阅读资料时应区分三个层次：
+截至 2026-12-03，项目正式发布入口为 [Inference Extension v1.6.2](https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/tag/v1.6.2)。
+它与 Gateway API v1.7.0 是独立版本坐标，不因此自动形成兼容组合。阅读时区分三个层次：
 
 | 层次 | 状态 | 含义 |
 | --- | --- | --- |

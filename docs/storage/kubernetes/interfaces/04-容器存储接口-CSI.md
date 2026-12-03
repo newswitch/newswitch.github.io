@@ -8,7 +8,8 @@ tags: [Kubernetes, 开放接口, 学习路线]
 
 # 容器存储接口（CSI）
 
-> CSI（Container Storage Interface）为 Kubernetes 提供了统一、标准化的存储扩展能力，是现代云原生存储生态的基础。
+本文按 Kubernetes 1.37 解释 CSI 的控制链与节点挂载链。CSI 规范版本、Kubernetes API、驱动、Sidecar 与存储服务端
+是不同版本坐标，不能从“支持 CSI”推断快照、克隆、扩容和动态属性全部可用。
 
 ## 1. 什么是 CSI {/* #什么是-csi */}
 
@@ -33,7 +34,7 @@ CSI 驱动程序通常包含以下组件：
 
 - **CSI Controller**：负责卷的生命周期管理（创建、删除、扩容等）
 - **External-provisioner**：监听 PVC 事件，触发卷的创建和删除
-- **External-attacher**：处理卷的挂载和卸载操作
+- **External-attacher**：协调 ControllerPublish/Unpublish 等 Attach 操作，不负责在 Pod 内执行文件系统挂载
 - **External-resizer**：处理卷的扩容操作
 
 ### 3.2 Node 组件 {/* #node-组件 */}
@@ -44,18 +45,24 @@ CSI 驱动程序通常包含以下组件：
 下图展示了 CSI 架构的核心组件及其交互关系：
 
 ```mermaid
-graph LR
-    SC[StorageClass] --> PVC[PersistentVolumeClaim]
-    PVC --> PROV[external-provisioner]
-    PROV --> CTRL[CSI Controller]
-    CTRL --> PV[PersistentVolume]
-    PV --> NODE[CSI Node]
-    NODE --> POD[Pod]
-    CTRL -->|Attach/Detach| NODE
-    NODE -->|Node-driver-registrar| Kubelet
+flowchart TD
+    PVC["PVC 与 StorageClass"] --> P["external-provisioner"]
+    P -->|"CreateVolume"| C["CSI Controller / 存储控制接口"]
+    P --> PV["PV、绑定与调度约束"]
+    PV --> A["需要 Attach 时：VolumeAttachment / external-attacher"]
+    A -->|"ControllerPublishVolume"| C
+    K["节点 kubelet"] -->|"NodeStage / NodePublish，按能力执行"| N["CSI Node Plugin"]
+    R["node-driver-registrar"] -->|"注册插件 Socket"| K
+    PV -.-> K
+    N --> M["节点或 Pod 卷挂载 / 块设备路径"]
+    APP["应用读写"] --> M
+    M --> B["文件系统、块设备或网络存储数据路径"]
 ```
 
 ![Kubernetes CSI 架构组件关系](/images/k8s/interfaces/csi/6d7bb10a7950ffc0a3c91bc6fa4fd15b.svg)
+
+组件概览不能代替调用顺序。不是所有驱动都需要 Attach 或独立 Stage；常规业务 I/O 也不通过
+external-provisioner、external-attacher 逐条中转。卷 Bound 只表示绑定关系，不表示节点已成功挂载。
 
 ## 4. CSI 持久化卷字段 {/* #csi-持久化卷字段 */}
 
@@ -76,6 +83,9 @@ Kubernetes 支持动态和静态两种卷配置方式，适应不同业务场景
 ### 5.1 动态配置 {/* #动态配置 */}
 
 通过 StorageClass 实现卷的动态创建。以下 YAML 示例展示了 StorageClass 和 PVC 的配置方法：
+
+`csi.example.com` 和下列 `type/replication/fsType` 参数都是驱动相关示意，安装 Kubernetes 不会自动获得这套驱动。
+生产使用厂商同版本清单；拓扑受限卷还需考虑 `WaitForFirstConsumer`，避免在确定 Pod 落点前创建到不可用区域。
 
 ```yaml
 apiVersion: storage.k8s.io/v1
@@ -186,11 +196,15 @@ Kubernetes 社区提供了多种 sidecar 容器，简化 CSI 驱动开发和运�
 
 ## 7. CSI 功能特性 {/* #csi-功能特性 */}
 
-CSI 支持丰富的存储功能，满足多样化业务需求。
+CSI 定义了多种可选能力，是否可用取决于驱动声明、Sidecar、控制器与后端实现。
 
 ### 7.1 卷快照 {/* #卷快照 */}
 
 CSI 支持卷快照功能，允许用户创建卷的时间点副本。以下 YAML 示例展示了 VolumeSnapshot 的用法：
+
+还需要安装匹配的快照 CRD、公共 snapshot-controller、驱动侧 external-snapshotter 与 VolumeSnapshotClass。
+仅创建 YAML 不会让不支持快照的驱动获得能力。快照通常不自动包含数据库事务一致性、异地副本和独立故障域，
+应与应用冻结/备份机制配合。[Snapshot 与 Restore](https://kubernetes-csi.github.io/docs/snapshot-restore-feature.html)。
 
 ```yaml
 apiVersion: snapshot.storage.k8s.io/v1
@@ -205,7 +219,7 @@ spec:
 
 ### 7.2 卷克隆 {/* #卷克隆 */}
 
-支持从现有 PVC 克隆新卷：
+在驱动支持、源卷满足条件且 Namespace、卷模式与容量约束允许时，可从现有 PVC 创建新卷：
 
 ```yaml
 apiVersion: v1
@@ -225,7 +239,8 @@ spec:
 
 ### 7.3 卷扩容 {/* #卷扩容 */}
 
-支持在线扩容已挂载的卷：
+仅在 StorageClass 允许扩容、驱动及后端支持相关 Controller/Node 扩容能力时，才能按相应模式扩容。
+修改 PVC 请求后还要观察后端容量和文件系统状态；不是所有驱动都能在线完成，也不支持靠此方式缩容。
 
 ```yaml
 # 修改 PVC 的存储请求大小
@@ -237,15 +252,28 @@ spec:
 
 ## 8. 故障排查 {/* #故障排查 */}
 
-CSI 相关问题可通过以下方式排查：
+### 8.1 当前能力与版本配套
 
-### 8.1 常见问题 {/* #常见问题 */}
+| 能力 | 必须分清的边界 |
+| --- | --- |
+| ReadWriteOnce | 单节点访问约束，不等于只允许一个 Pod |
+| ReadWriteOncePod | 集群范围单 Pod 语义，需要 CSI 与相应 Sidecar 支持 |
+| VolumeAttributesClass | 动态选择受支持的性能/服务属性类，不是随意修改 StorageClass 参数 |
+| VolumeSnapshot | 快照 API 与驱动能力，不等于数据库原生备份 |
+
+VolumeAttributesClass 自 1.34 进入 GA，使用它还需要驱动实现 `MODIFY_VOLUME`，并使用兼容的
+external-provisioner/external-resizer。对象自身 parameters 不可变，PVC 可以改选另一个属性类；它也不会把任意磁盘变成支持动态 IOPS 的云盘。
+[属性类支持表](https://kubernetes-csi.github.io/docs/volume-attributes-class.html)、[Kubernetes 属性类](https://kubernetes.io/docs/concepts/storage/volume-attributes-classes/)。
+
+CSI 相关问题应分别查 CreateVolume、Attach、NodeStage、NodePublish 与应用数据路径，而不只查一个 CSI Pod。
+
+### 8.2 常见问题 {/* #常见问题 */}
 
 - **驱动程序注册失败**：检查 node-driver-registrar 日志
 - **卷挂载失败**：查看 CSI driver 和 kubelet 日志
 - **动态配置失败**：检查 external-provisioner 和 StorageClass 配置
 
-### 8.2 调试命令 {/* #调试命令 */}
+### 8.3 调试命令 {/* #调试命令 */}
 
 以下命令有助于定位和排查 CSI 相关问题：
 
@@ -266,6 +294,20 @@ kubectl get storageclass
 ## 9. 总结 {/* #总结 */}
 
 CSI 作为 Kubernetes 存储扩展的标准接口，极大提升了存储生态的可扩展性和兼容性。通过合理设计和部署 CSI 驱动，结合社区 Sidecar 工具，可实现高效、稳定的云原生存储解决方案。
+
+### 9.1 练习与答案
+
+**问题：PVC 已 Bound，为什么 Pod 还可能挂载失败？**
+
+答案：绑定完成不等于 Attach、节点 Stage/Publish、认证、网络和文件系统均成功，应继续看后续阶段的事件与日志。
+
+**问题：RWO 能保证只运行一个数据库 Pod 吗？**
+
+答案：不能。RWO 是单节点语义，同节点可能有多个 Pod；需要单 Pod 语义时，按驱动与 Sidecar 支持选择 RWOP，并另外考虑应用故障恢复。
+
+**问题：升级 Kubernetes 就能修改所有卷的 IOPS 吗？**
+
+答案：不能。VolumeAttributesClass 只提供控制契约，实际修改还依赖驱动能力、兼容 Sidecar 和存储服务支持。
 
 ## 10. 参考资料 {/* #参考文献 */}
 

@@ -12,6 +12,9 @@ tags: [HPCX, MagnumIO, MPI, UCX, UCC, 通信]
 
 本篇以 NVIDIA **HPC-X 2.26** 手册为固定教学基线，不将它称为所有平台的最新版本或推荐版本。Magnum IO 是相关数据移动技术的组合视角，不是一条所有程序都必经的调用链；HPC-X 是其中理解 HPC 通信软件栈的重要入口，但不是 NCCL、UCX 或 RDMA 的同义词。
 
+上游 UCX 已有 v1.23.0 的拓扑选择演进，见[UCX 新路径与固定源码基线](./14-UCX协议选择Eager-Rendezvous与Progress源码.md)。
+上游版本与 HPC-X 发行集合中的版本是两个坐标，不能用 `LD_LIBRARY_PATH` 混入另一套 UCX，就宣称仍属于原 HPC-X 配套。
+
 ## 1. 发行集合与执行组件不是同一个层次
 
 HPC-X 将 MPI、SHMEM 及加速通信库等组成一个软件发行集合；其中 UCX 承担底层通信抽象，HCOLL 等承担集合通信能力。参见 [HPC-X 2.26 概览](https://networking-docs.nvidia.com/hpcxum/226)。

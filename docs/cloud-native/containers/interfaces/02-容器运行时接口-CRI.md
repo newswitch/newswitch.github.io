@@ -209,6 +209,10 @@ CRI **不适用于**：
 
 ## 7. 主流 CRI 实现 {/* #主流-cri-实现 */}
 
+本路线当前新建基线采用 Kubernetes 1.37.3 与 containerd 2.4.2，完整安装见
+[kubeadm 高可用部署](../../kubernetes/operations/cluster/06-kubeadm高可用集群部署实战.md)。
+CRI v1 是接口版本，不是 containerd 产品版本；现代 kubelet 需要 CRI v1，不能用旧 v1alpha2 兼容说法解释新节点注册。
+
 | 运行时         | 维护者         | 特点                         | 使用场景                |
 | -------------- | -------------- | ---------------------------- | ----------------------- |
 | containerd     | CNCF           | 轻量级、高性能、生产就绪      | 云原生环境、生产部署     |
@@ -243,6 +247,23 @@ spec:
   - name: app
     image: nginx
 ```
+
+### 7.3 containerd 2.x 的配置位置
+
+containerd 2.x 的 `version = 3` 配置中，CRI Runtime 与 Image 插件分开命名。下面是 runc 的局部 TOML，
+不是可覆盖生产完整文件的模板：
+
+```toml
+version = 3
+[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc.options]
+  SystemdCgroup = true
+```
+
+旧 1.x 文档使用 `io.containerd.grpc.v1.cri`。配置迁移不能只替换版本字段；应保留原镜像仓库、Runtime Handler、CDI、Snapshotter 与设备配置，
+根据目标运行时生成有效配置后比较。不要把 `containerd config default` 直接重定向覆盖已有生产文件。
+
+支持 `RuntimeConfig` RPC 的运行时可以向 kubelet提供 cgroup Driver 信息；它与内核 cgroup v1/v2 层级、CRI v1 协议是不同维度。
+`SystemdCgroup=true` 不会把宿主机自动切到 cgroup v2。[运行时与 cgroup 配置](https://kubernetes.io/docs/setup/production-environment/container-runtimes/)。
 
 ## 8. 最佳实践 {/* #最佳实践 */}
 

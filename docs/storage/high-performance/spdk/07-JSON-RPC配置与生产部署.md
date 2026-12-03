@@ -150,6 +150,16 @@ RuntimeDirectory：安全放置 RPC Socket
 
 ## 9. 变更与升级
 
+### 9.1 v26.09 的删除项示例
+
+固定的 26.01 实验配置不能直接当作所有新版本的 Schema。v26.09 已删除 `nvmf_create_transport`
+中的 `io_unit_size`、`num_shared_buffers`、`buf_cache_size` 等旧字段，缓冲池与缓存应改按相应 `iobuf_*` 接口配置。
+`bdev_nvme_set_multipath_policy` 也已删除，新入口在 attach/create 的配套选项中。
+[同版变更表](https://github.com/spdk/spdk/blob/v26.09/CHANGELOG.md)。
+
+RPC 方法存在、模块已编译、调用阶段正确和参数仍有效是四个条件。不要遇到 method/parameter 错误就直接修改磁盘或重置设备；
+先核对运行进程版本、`rpc.py` 来源与可用方法，再生成目标版本配置。保存的配置不应跨版本无条件重放。
+
 升级前对照 Release、CHANGELOG 和 `deprecation.md`，特别关注：
 
 - JSON-RPC 方法、参数和默认值；

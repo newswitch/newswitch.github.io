@@ -11,8 +11,9 @@ tags: [Kubernetes, Calico, CNI, BGP, VXLAN, eBPF, 网络排障]
 Calico 不是只能运行“无 Overlay 扁平网络”。它以三层路由和安全策略为核心，可以根据 Underlay
 能力选择无封装、IPIP、VXLAN 或 CrossSubnet，也可以使用 iptables/nftables/eBPF 数据平面。
 
-本文以 Calico Open Source 当前架构为主。组件、CRD 字段、数据平面和默认值会随版本变化，生产
-操作前必须确认安装方式、Calico 版本、内核和实际配置。
+本文当前入口固定 **Calico Open Source v3.33.1 正式版**。组件、CRD 字段和默认值会随版本变化，生产
+操作前必须确认安装方式、内核和配置。[正式发布](https://github.com/projectcalico/calico/releases/tag/v3.33.1)。
+Felix 的 iptables/nftables 数据面、kube-proxy 代理模式与 eBPF Service 替代是不同维度，不能由其中一层推断其他层已经切换。
 
 ## 1. 学习目标
 

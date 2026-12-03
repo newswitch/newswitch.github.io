@@ -59,6 +59,19 @@ find /sys/kernel/iommu_groups -maxdepth 2 -type l 2>/dev/null | head
 
 IOMMU fault 通常包含设备标识、IOVA 和访问类型。原因可能是驱动提前 unmap、长度/方向错误、设备继续 DMA、固件保留区或硬件故障。
 
+### 4.1 VFIO Group 与 IOMMUFD 是不同的管理入口
+
+传统 VFIO 用户态驱动常通过 Group/Container 管理设备与 DMA 映射。IOMMUFD 则通过 `/dev/iommu`
+文件描述符管理用户态 I/O 地址空间等对象，可与 VFIO cdev 设备入口配合。
+改变的是对象管理和授权接口，不是让设备绕过 IOMMU，也不是把 IOVA 改成 CPU 指针。
+[内核 IOMMUFD 文档](https://www.kernel.org/doc/html/latest/userspace-api/iommufd.html)。
+
+例如 DPDK 26.11 新增相应支持，但应用、内核配置、设备驱动和权限都必须满足条件；旧 Group 路径并未因此消失。
+DMA 隔离、映射生命周期和 NUMA 放置仍需分别判断，不能用新接口名称代替硬件隔离能力。
+详见 [DPDK 的 VFIO cdev 与 IOMMUFD](../../../networking/high-performance/dpdk/02-EAL-HugePage-VFIO-IOMMU与NUMA.md#53-vfio-cdev-与-iommufd-新路径)。
+
+本节是接口演进说明，不意味着前文固定 LTS 的每个发行版都默认具备相同用户态支持。
+
 ## 5. MMIO 不能普通解引用
 
 设备寄存器具有副作用、宽度和顺序要求。驱动应使用 `ioremap` 与 `readl/writel` 等访问器；编译器 `volatile` 不能替代架构访问和 IO barrier。

@@ -10,7 +10,10 @@ tags: [SPDK, NVMe, bdev, NVMe-oF, VFIO, HugePage]
 
 SPDK（Storage Performance Development Kit）提供构建高性能用户态存储应用的库和工具。它通过用户态驱动、轮询、异步 I/O、线程独占资源和消息传递减少系统调用、中断、锁与上下文切换开销。
 
-> **版本基线（2026-09）**：生产学习基线使用 `26.01 LTS`，同时说明 `26.05` 的新增与废弃项。SPDK 每年 1、5、9 月发布，1 月版本为 LTS；JSON-RPC、公共 API 和废弃参数必须按实际版本核对。
+**版本基线（2026-12-03）：**固定实验保留 `26.01 LTS`，当前正式演进入口为 `26.09`。
+新版本增加 RDMA Initiator 中断完成路径，并删除部分旧 NVMe-oF RPC 字段；不把新行为当成旧实验的默认值。
+分别见[执行与完成模型](./02-Reactor-Thread-Poller与消息模型.md)和[RPC 兼容](./07-JSON-RPC配置与生产部署.md)。
+[v26.09 正式发布](https://github.com/spdk/spdk/releases/tag/v26.09)。
 
 ## 1. 文章顺序
 

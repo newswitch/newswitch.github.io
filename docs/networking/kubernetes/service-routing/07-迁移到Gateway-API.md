@@ -8,6 +8,10 @@ tags: [Kubernetes, 服务发现, 学习路线]
 
 # 从 Ingress 迁移到 Gateway API
 
+当前 API 发布入口采用 v1.7.0，但迁移目标是 **CRD、Controller、代理与受支持特性的完整组合**，
+不是将 `kind: Ingress` 改名。Standard/Experimental、匹配 AND/OR、ReferenceGrant 与 Listener 许可的区别见
+[Gateway API](./05-Gateway-API.md)。社区 ingress-nginx 退役不表示 Ingress API 被删除，也不表示所有厂商控制器停止维护。
+
 > Gateway API 作为 Kubernetes 新一代流量管理标准，凭借更强的表现力、扩展性和角色分离能力，成为 Ingress 的理想升级路径。本文系统梳理迁移流程与注意事项，助力平滑过渡。
 
 ## 1. 迁移背景与价值 {/* #迁移背景与价值 */}

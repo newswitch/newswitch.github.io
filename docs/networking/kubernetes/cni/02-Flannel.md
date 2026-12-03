@@ -8,6 +8,10 @@ tags: [Kubernetes, 网络, 学习路线]
 
 # 扁平网络 Flannel
 
+下文 Kubernetes 1.24、CentOS 7 与 containerd 1.6 的输出是历史环境，用于解释经典数据路径，
+不是当前新建集群的版本组合。节点、Flannel 与 Kubernetes 应选择受支持配套；
+新部署基线见[kubeadm 高可用部署](../../../cloud-native/kubernetes/operations/cluster/06-kubeadm高可用集群部署实战.md)。
+
 > Flannel 作为 Kubernetes 最主流的网络插件之一，为集群提供了简单高效的扁平网络方案，是理解容器网络实现原理的基础。
 
 Flannel 是 Kubernetes 集群中广泛使用的网络插件，它为集群提供了简单而有效的网络解决方案。本文将通过实际案例详细介绍 Flannel 的工作原理和配置方式。
