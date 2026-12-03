@@ -8,6 +8,11 @@ tags: [vLLM, vLLM-Ascend, SGLang, MindIE, 推理框架, 选型]
 
 # vLLM、vLLM-Ascend、SGLang、MindIE 框架对比与选型
 
+当前入口分别采用 upstream vLLM v0.34.0、vLLM-Ascend v0.30.0 配套和 SGLang v0.5.23。
+下文 MindIE 的 LLM Manager/Text Generator 表格限定为旧 LLM/Server 路径，不能概括全部 3.x 组合。
+[MindIE Motor 3.x](./mindie/09-MindIE-3.x-Motor与Motor-CPP架构边界.md)还可以对接原生引擎，
+因此“Motor + vLLM-Ascend”是可组合的不同层，不是两个完全互斥的框架。
+
 这四个名称不能放在同一层简单比较：
 
 - **vLLM**：以开放源码和多平台扩展为基础的通用高性能推理引擎，生产中最常见的是 NVIDIA CUDA 路径；

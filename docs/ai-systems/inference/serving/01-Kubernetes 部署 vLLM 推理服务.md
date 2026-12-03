@@ -14,6 +14,9 @@ categories: 云原生
 
 **主示例固定为 vLLM `v0.31.0`、Linux NVIDIA CUDA 后端、单 GPU、TP=1。**模型使用公开的 `Qwen/Qwen2.5-0.5B-Instruct`，固定 revision 为 `7ae557604adf67be50417f59c2c2f167def9a775`。它用于学习部署链路，不代表业务模型的容量或性能。
 
+此处保留完整的 v0.31.0 部署快照；迁移到 v0.34.0 应一起核对新 Runner、KV 内存规划、参数和驱动依赖，
+不能只改 Deployment 的镜像 Tag。[v0.34 执行路径与参数迁移](../vllm/04-parameters/39-vLLM-v0.34执行路径与参数迁移.md)。
+
 前置：[GPU Pod 配置](../../../gpu/cluster/device-management/04-Kubernetes%20GPU%20Pod%20配置详解.md)、[GPU Operator](../../../gpu/cluster/device-management/05-NVIDIA%20GPU%20Operator%20架构与组件说明.md)。容量见 [显存规划](./02-vLLM%20GPU%20显存组成与容量规划.md)。本文 shell 命令按 Bash 编写，YAML 保存为代码块前标明的文件名。
 
 ## 1. 部署路径怎么选

@@ -8,6 +8,10 @@ tags: [FunASR, Python, Docker, Kubernetes, OpenAI API, WebSocket]
 
 # FunASR Python、Docker 与 Kubernetes 部署
 
+当前代码入口固定 **v1.4.29**。下文 OpenAI API 示例指
+[同 tag 的 server.py](https://github.com/modelscope/FunASR/blob/v1.4.29/examples/openai_api/server.py)，
+不是模型包安装后自动附带的统一生产守护进程；服务包装、流式 Runtime 与模型 Revision 仍需分别固定。
+
 FunASR有多种部署入口，它们解决的问题不同：Python API适合嵌入程序和验证模型，OpenAI兼容API适合HTTP音频文件转写，WebSocket/Runtime适合连续流式与两遍识别。生产部署应先确定业务协议，再选服务形态，不能先启动一个接口后再要求它自动具备所有能力。
 
 ## 1. 部署决策表

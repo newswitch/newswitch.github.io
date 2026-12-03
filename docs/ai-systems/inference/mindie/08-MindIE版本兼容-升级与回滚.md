@@ -39,6 +39,16 @@ ranktable_sha256: <hash-or-null>
 
 ## 2. 为什么不能跨版本复制配置
 
+### 2.1 先判断是否跨越组件架构
+
+3.x 的 Motor 与 Motor CPP 不是两个可以随意互换的名称。Motor CPP 3.1.0 说明其对接 MindIE LLM；
+Motor 3.2.0 则有对接原生推理引擎的独立路径。详见[组件与请求链路](./09-MindIE-3.x-Motor与Motor-CPP架构边界.md)。
+
+从旧 Server 迁移到 Motor 原生引擎路径时，发布单元必须额外记录 Motor、引擎及插件、引擎参数、Connector、
+Coordinator/Controller/NodeManager 和两侧 P/D 配置。只保存旧 `config.json` 与新镜像，不构成可回滚组合。
+
+### 2.2 同一组件内也要迁移 Schema
+
 不同版本可能发生：
 
 - 字段新增、删除、改名或作用域变化；

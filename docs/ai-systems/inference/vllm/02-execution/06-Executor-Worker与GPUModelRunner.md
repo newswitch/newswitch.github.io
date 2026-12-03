@@ -14,6 +14,11 @@ tags: [vLLM, V1, Executor, GPUModelRunner, 源码分析]
 
 > 源码基线：vLLM `v0.23.0`。不同执行后端的进程组织可能不同，但 Executor、Worker、ModelRunner 这三个职责边界是阅读主线。
 
+**当前实现：**v0.34.0 的 GPU 执行器只保留 Model Runner V2，入口是
+`vllm/v1/worker/gpu/model_runner.py`，仍位于 V1 引擎下面。
+下文 `InputBatch`、`ExecuteModelState` 和旧文件名属于 v0.23.0 的具体实现，不应假定新 Runner 使用相同对象。
+对照入口与控制/张量边界见[v0.34 执行路径与参数迁移](../04-parameters/39-vLLM-v0.34执行路径与参数迁移.md)。
+
 ## 1. 三层职责不要混淆
 
 | 层次 | 主要职责 | 典型输入 | 典型输出 |
@@ -302,6 +307,8 @@ execute_model() 返回值 == 最终 token
 
 固定版本源码：
 
+- [当前 GPU Model Runner（v0.34.0）](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/v1/worker/gpu/model_runner.py)
+
 - [multiproc_executor.py（v0.23.0）](https://github.com/vllm-project/vllm/blob/v0.23.0/vllm/v1/executor/multiproc_executor.py)
 - [gpu_worker.py（v0.23.0）](https://github.com/vllm-project/vllm/blob/v0.23.0/vllm/v1/worker/gpu_worker.py)
 - [gpu_model_runner.py（v0.23.0）](https://github.com/vllm-project/vllm/blob/v0.23.0/vllm/v1/worker/gpu_model_runner.py)
@@ -319,5 +326,14 @@ execute_model() 返回值 == 最终 token
 4. 为什么 CUDA Graph 未命中可能表现为低 GPU 利用率？
 5. 为什么 API 端口可用不等于推理副本 Ready？
 6. 怎样用 Timeline 区分上游饥饿、CPU 准备慢和 NCCL 等待？
+
+### 12.1 参考答案
+
+1. Executor 协调执行与 Rank；Worker 管设备和通信环境；Runner 准备设备输入并组织模型、采样和输出。
+2. TP 的执行依赖相关 Rank 共同参与。只由一个 Rank 返回结果，不表示其他 Rank 的计算或集合通信可以省略。
+3. 包括更新请求状态、构造 Token/位置/长度、准备 Block/Slot 映射与 Attention Metadata，并安排设备拷贝和同步。
+4. 未命中后可能回到更细粒度的提交路径，Host Launch 和准备间隙占比增大；还应排除本来就没有足够请求。
+5. API 存活不证明 EngineCore、所有 Rank、权重、KV 与预热全部就绪。
+6. 看任务何时提交、CPU 在执行还是等待、GPU Kernel 是否连续，以及是否存在单个慢 Rank 让其他 Rank 等集合通信。
 
 下一篇继续深入 GPU 内部边界：模型层如何调用 Attention Backend，Logits 又如何经过 Sampling 变成 token。

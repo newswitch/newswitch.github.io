@@ -8,6 +8,10 @@ tags: [SGLang, RadixAttention, 推理框架, CUDA, LLM]
 
 # SGLang 学习路线
 
+当前正式入口采用 **SGLang v0.5.23**，按同 tag 阅读参数和执行实现。
+基础 RadixCache 的逐行算例仍固定 v0.4.6；它不包含当前分层缓存与模型专用扩展。
+图执行与 Attention DP 的配置迁移见[生产参数参考](./02-SGLang生产参数参考.md)。
+
 SGLang 是面向大语言模型与多模态模型的高性能推理服务框架。理解 SGLang 不能只停留在“它也提供 OpenAI API”，而要看清它的进程管线、RadixAttention、调度器、KV 内存池、CUDA Graph、Kernel Backend 与并行策略如何协作。
 
 ## 1. 阅读顺序 {/* #阅读顺序 */}
@@ -83,4 +87,4 @@ TokenizerManager → SSE / JSON
 - [SGLang 官方文档](https://docs.sglang.io/)
 - [Server Arguments](https://docs.sglang.io/docs/advanced_features/server_arguments)
 - [Hyperparameter Tuning](https://docs.sglang.io/docs/advanced_features/hyperparameter_tuning)
-- [SGLang GitHub](https://github.com/sgl-project/sglang)
+- [SGLang v0.5.23 正式发布](https://github.com/sgl-project/sglang/releases/tag/v0.5.23)

@@ -8,6 +8,10 @@ tags: [vLLM-Ascend, 参数, Additional Config, ACLGraph, HCCL]
 
 # vLLM-Ascend 生产参数参考
 
+参数表用于解释配置族，不能把 upstream CUDA 的默认值当作 NPU 默认值。
+当前正式配套采用[v0.30.0 版本矩阵](./04-vLLM-Ascend版本兼容矩阵与镜像标签选择.md)；
+每个 Graph、内存和 Attention 参数仍需以该镜像的帮助及 Ascend 同版文档确认，不套用 upstream v0.34.0 的可扩展缓存默认行为。
+
 vLLM-Ascend 的参数不是一套独立 CLI，而是三层配置叠加：
 
 ```text

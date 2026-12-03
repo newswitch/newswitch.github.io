@@ -8,6 +8,10 @@ tags: [MindIE, MindIE LLM, ATB Models, Scheduler, Ascend 910B]
 
 # MindIE 整体架构与请求生命周期
 
+本文的 Server、LLM Manager、Text Generator 链路限定为 MindIE LLM/Server 基线，
+不是所有 3.x Motor 部署的通用进程树。Motor 对接原生引擎的链路见
+[Motor、Motor CPP 与原生引擎](./09-MindIE-3.x-Motor与Motor-CPP架构边界.md)。
+
 MindIE 经常与“昇腾推理软件”画上等号，但真实系统不止一个进程或一层库。要理解请求为什么慢、配置为什么冲突、模型为什么无法加载，必须先分清服务、调度、生成、模型和硬件运行时。
 
 本文以 MindIE 2.3.0 官方架构为基线，沿一个请求建立可以用于部署和故障排查的组件地图。官方未公开的内部实现细节不会被写成源码事实；这类问题通过配置、日志、指标、Dump 和 Timeline 验证。

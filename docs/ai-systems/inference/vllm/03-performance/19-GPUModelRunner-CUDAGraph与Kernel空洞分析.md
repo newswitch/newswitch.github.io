@@ -8,6 +8,10 @@ tags: [vLLM, GPUModelRunner, CUDA Graph, Nsight Systems, 性能分析]
 
 # GPUModelRunner、CUDA Graph 与 Kernel 空洞分析
 
+v0.34.0 的 GPU Runner 入口是 `vllm/v1/worker/gpu/model_runner.py`，不再使用旧
+`gpu_model_runner.py` 实现。采集 Timeline 时记录最终执行 Backend 与图模式，避免把旧 Runner 的函数名当作唯一定位线索。
+[当前执行路径](../04-parameters/39-vLLM-v0.34执行路径与参数迁移.md)也说明了 Graph 与缓存规划开关为何不能互相替代。
+
 当指标指向 GPU 执行层，下一步不是马上使用最重的 Kernel Profiler，而是先用时间线回答：
 
 ```text

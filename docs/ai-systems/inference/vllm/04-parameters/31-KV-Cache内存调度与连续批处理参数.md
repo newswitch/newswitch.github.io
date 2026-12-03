@@ -8,6 +8,11 @@ tags: [vLLM, KV Cache, Scheduler, Continuous Batching, PagedAttention]
 
 # vLLM v0.31 KV Cache、内存、调度与连续批处理参数
 
+本文是 **v0.31.0 参数快照**。v0.34.0 的通用默认 Block Size 为 64；支持的可扩展 KV 路径在预热后确定最终容量，
+未指定显存比例时解析到 1.0，而非可扩展路径仍默认 0.9。
+适用条件、固定字节预算与共享设备风险见[v0.34 参数迁移](./39-vLLM-v0.34执行路径与参数迁移.md)。
+下面显式指定 16 或 8 的 Block 算例是教学配置，不表示当前默认值。
+
 这一组参数最容易被误解，因为它同时出现“长度、块、序列、Token 和 Batch”：
 
 ~~~text

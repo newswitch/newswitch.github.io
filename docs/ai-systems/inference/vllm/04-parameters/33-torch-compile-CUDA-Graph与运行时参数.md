@@ -8,6 +8,10 @@ tags: [vLLM, torch.compile, CUDA Graph, Inductor, Sleep Mode]
 
 # vLLM v0.31 torch.compile、CUDA Graph 与运行时内存参数
 
+本文保留 v0.31.0 配置快照。v0.34.0 已移除旧 GPU Runner；关闭 Graph 与关闭可扩展 KV Cache 是不同的诊断变量，
+后者也不能恢复已移除的 Runner。新版本预热后的缓存容量确定过程见
+[v0.34 执行路径与参数迁移](./39-vLLM-v0.34执行路径与参数迁移.md)。
+
 vLLM 的“编译”不是一个开关，而是多层机制：
 
 ~~~text

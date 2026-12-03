@@ -12,6 +12,10 @@ tags: [vLLM, Scheduler, Continuous Batching, KV Cache, 性能实验]
 
 本文不提供一个适用于所有模型的“最佳值”，而是提供找出本业务安全区间的方法。
 
+跨版本对照还要固定实际缓存容量。v0.34.0 的支持路径会在预热后确定最终 KV，通用 Block Size 也变为 64；
+相同 `max_num_seqs` 不保证相同显存驻留能力。应先记录最终 Token 容量、Block Size 和 Backend，
+再比较调度参数，见[版本与内存迁移](../04-parameters/39-vLLM-v0.34执行路径与参数迁移.md)。
+
 ## 1. 三个预算
 
 Scheduler 每轮近似受三个预算约束：

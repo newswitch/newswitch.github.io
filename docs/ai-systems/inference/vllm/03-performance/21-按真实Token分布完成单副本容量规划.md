@@ -48,6 +48,10 @@ M_total
 
 各项应通过启动日志、稳定运行和峰值实验校准，不能只靠理论权重参数量。
 
+v0.34.0 支持可扩展缓存时，应采用预热后的最终 KV 容量，而不是预留的地址范围或中途 Block 数。
+升级比较同时保存 Block Size、布局、字节数与 Token 容量；[新内存规划](../04-parameters/39-vLLM-v0.34执行路径与参数迁移.md)
+不改变显存组成，但改变了容量确定时机和部分默认值。
+
 为什么要留安全余量：
 
 - 动态 Shape 激活峰值；
@@ -67,7 +71,7 @@ KV_bytes_per_token
 ≈ 2 × num_layers × num_kv_heads × head_dim × bytes_per_element
 ```
 
-其中 2 代表 K 和 V。TP、KV Cache Group、MLA、量化和具体布局会改变每卡实际值，所以理论公式用于预估，最终以 vLLM 初始化出的 Block 数和压测为准。
+其中 2 代表 K 和 V。TP、KV Cache Group、MLA、量化和具体布局会改变每卡实际值，所以理论公式用于预估，最终以实际布局、每块字节、最终 Block 容量和压测为准。
 
 单副本可容纳的总 KV token 近似：
 
@@ -83,20 +87,25 @@ Paged Block 还会有尾块内部碎片。请求长度不是 Block Size 整数�
 某时刻一条请求的 KV 驻留量近似：
 
 ```text
-resident_tokens
-= uncached_prompt_tokens_already_computed
+request_context_tokens
+= prompt_tokens_with_KV_already_available
 + generated_tokens_so_far
 + block_tail_rounding
 ```
 
-整个副本：
+这表示请求当前需要的上下文，**命中的前缀仍然占用物理 KV**，只是多个请求可以引用同一份。
+没有共享时，可近似累加每条请求按块取整的占用；存在 Prefix Cache 时，应按物理块去重：
 
 ```text
-total_resident_tokens
-= sum(active_request_resident_tokens)
+active_physical_blocks
+= union(blocks_referenced_by_each_active_request)
+
+active_KV_bytes
+= sum(bytes_of_each_unique_active_block)
 ```
 
-100 条 1K 上下文与 10 条 32K 上下文的请求数差十倍，KV 压力却可能相反。因此准入和容量必须以 token 预算为核心。
+还要区分正在引用的块与保留但可淘汰的历史缓存块。Prefix 命中会减少 Prefill 计算，不会把对应前缀的 HBM 成本变成零。
+100 条 1K 上下文与 10 条 32K 上下文的请求数差十倍，KV 压力却可能相反。因此准入和容量必须以 Token、共享状态与物理预算为核心。
 
 ## 5. 真实长度分布怎么取得
 

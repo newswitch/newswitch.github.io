@@ -8,6 +8,9 @@ tags: [SGLang, RadixAttention, Scheduler, ModelRunner, 源码分析]
 
 # SGLang 整体架构与请求生命周期
 
+组件主线对应 SGLang v0.5.23 的常规在线生成路径。多模态、分离式部署与平台后端会引入额外进程和数据通道；
+不能把下面的三单元管线理解为所有部署都恰好只有三个进程。
+
 这篇文章回答一个具体问题：
 
 > 用户向 SGLang 发送“请解释 KV Cache”以后，这句话经历了哪些进程、数据结构、队列、缓存和 Kernel，才成为流式文本？

@@ -41,10 +41,13 @@ HTTP / SSE 协议
 这些文章适合学习设计思想和历史实现，但不能把所有类名、默认值和执行流程直接套到
 当前 V1。
 
-V1 源码主线固定以 **vLLM v0.23.0** 为阅读基线，并在文章末尾链接对应 tag 的源码；
-参数专题固定以较新的稳定版 **vLLM v0.31.0** 为基线。两者用途不同：源码文章用于理解已经
-校验过的组件调用链，参数专题用于学习当前 Serve、Engine、请求、环境变量和 Benchmark。
-这可以避免把 `main` 分支、历史源码和生产参数混成一个版本。执行实验前仍要：
+当前正式版阅读入口采用 **vLLM v0.34.0**，先读
+[执行路径、KV 内存规划与参数迁移](./04-parameters/39-vLLM-v0.34执行路径与参数迁移.md)。其中 GPU Model Runner V2
+不等于 Engine V2；引擎仍属于 V1 体系，启动缓存规划与旧 Runner 已有实质变化。
+
+逐对象源码笔记继续固定 **v0.23.0**，参数专题保留 **v0.31.0** 快照，以便对照确定的代码和参数语义，
+不把旧源码链接机械改成新 tag。新部署的 Runner 路径、KV 默认值、删除项与初始化顺序以 v0.34.0 迁移篇为准。
+vLLM-Ascend 另用自己的正式配套矩阵，不能直接采用 upstream 最新版本。执行实验前仍要：
 
 ```bash
 vllm --version
@@ -99,7 +102,10 @@ vllm serve --help
 
 这篇文章不是重复部署步骤，而是将已有 V1 源码主线映射到昇腾 910B 执行面。阅读后应能判断一个问题属于共同的 API/EngineCore/Scheduler 层，还是属于 vLLM-Ascend、torch_npu、CANN、ACLGraph 或 HCCL 层。
 
-### 3.2 v0.31 参数深度解析
+### 3.2 当前版本与 v0.31 参数快照
+
+v0.34.0 用户先阅读[参数迁移](./04-parameters/39-vLLM-v0.34执行路径与参数迁移.md)，再按下面的组件专题理解参数原理。
+以下表格是 v0.31.0 的固定快照，不是 v0.34.0 的参数全集。
 
 先用总览建立参数地图，再按组件阅读。参数默认值和枚举仍以目标镜像中的
 `vllm serve --help=all` 为最终事实来源。
@@ -301,6 +307,8 @@ TP=2, DP=4
 
 ## 13. 官方资料
 
+- [vLLM v0.34.0 正式发布](https://github.com/vllm-project/vllm/releases/tag/v0.34.0)
+- [vLLM v0.34.0 Serve](https://docs.vllm.ai/en/v0.34.0/cli/serve/)
 - [vLLM v0.31.0 CLI](https://docs.vllm.ai/en/v0.31.0/cli/)
 - [vLLM v0.31.0 Serve](https://docs.vllm.ai/en/v0.31.0/cli/serve/)
 - [vLLM v0.31.0 Production Metrics](https://docs.vllm.ai/en/v0.31.0/usage/metrics/)

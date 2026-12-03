@@ -21,6 +21,10 @@ vllm serve Qwen/Qwen3-0.6B
 本文以 **vLLM v0.23.0** 为固定基线，主要讨论单机、V1、OpenAI 兼容服务。多 API Server、DP、
 多节点 TP/PP 会增加进程与握手，但核心准备阶段相同。
 
+**v0.34.0 差异：**支持可扩展 KV Cache 的路径会在编译、预热后确定最终物理缓存容量。下文的时序图和
+日志阶段表描述 v0.23.0，不能直接用于判断新版本的容量确定顺序；新路径见
+[v0.34 执行路径与 KV 内存规划](../04-parameters/39-vLLM-v0.34执行路径与参数迁移.md)。
+
 ## 1. 启动过程总览
 
 ```mermaid
@@ -248,12 +252,13 @@ Worker 的 `determine_available_memory()` 会运行 Profile，以估算模型执
 简化关系是：
 
 ```text
-KV 可用空间
-≈ 初始可用显存 × gpu_memory_utilization
+旧式比例预算下的 KV 可用空间
+≈ 设备总显存 × gpu_memory_utilization
 - 模型执行峰值非 KV 显存
 ```
 
-其中“非 KV 显存”不仅有权重，还可能包括：
+这是 v0.23.0 固定预算的简化模型；启动时还必须检查实际空闲显存是否足以满足实例预算，不能把其他进程已经占用的空间重复计入。
+v0.34.0 可扩展路径的最终容量应看预热后结果。这里的“非 KV 显存”不仅有权重，还可能包括：
 
 - Activation 峰值；
 - Attention Workspace；

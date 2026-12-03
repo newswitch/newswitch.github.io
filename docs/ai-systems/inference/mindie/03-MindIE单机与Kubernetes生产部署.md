@@ -22,6 +22,9 @@ tags: [MindIE, Kubernetes, Ascend 910B, 部署, 生产验收]
 
 本文以MindIE 2.3配置结构解释方法。字段名和支持范围必须以目标安装包同版本文档与随包样例为准。
 
+若目标是 Motor 3.2.0，先阅读[Motor、Motor CPP 与原生引擎](./09-MindIE-3.x-Motor与Motor-CPP架构边界.md)。
+它的配置、引擎拉起和角色管理不能仅用下文旧 Server Deployment 替换镜像完成迁移。
+
 ## 1. 先选择部署形态
 
 | 形态 | 用途 | 主要优点 | 主要限制 |

@@ -36,17 +36,21 @@ tags: [vLLM, 可观测性, 指标, V1, 源码分析]
 | --- | --- | --- | --- |
 | HTTP 请求数、错误、首包 | API Server/OpenAI Serving | 协议、连接、流式完成 | `entrypoints/openai/` |
 | Tokenization 延迟 | Input Processor/Tokenizer | 请求尚未进入 Engine | `v1/engine/async_llm.py` 与输入处理 |
-| Engine queue time | EngineCore/Scheduler | waiting 到首次 scheduled | `v1/core/engine_core.py`、`v1/core/sched/` |
+| Engine queue time | EngineCore/Scheduler | waiting 到首次 scheduled | `v1/engine/core.py`、`v1/core/sched/` |
 | running/waiting | Scheduler | 请求状态机 | `scheduler.py` |
 | Prefix 命中 token | KVCacheManager | 已计算前缀复用 | `kv_cache_manager.py` |
 | KV 使用率/抢占 | KVCacheManager/BlockPool | Block 分配、释放、重算 | `kv_cache_manager.py`、`block_pool.py` |
-| 每步 scheduled tokens | Scheduler → ModelRunner | Batch 形状和预算 | `scheduler.py`、`gpu_model_runner.py` |
+| 每步 scheduled tokens | Scheduler → ModelRunner | Batch 形状和预算 | `scheduler.py`；v0.34.0 使用 `v1/worker/gpu/model_runner.py` |
 | Model execute time | Executor/Worker/ModelRunner | CPU 准备、模型或同步 | `executor/`、`worker/` |
 | TTFT/TPOT/E2E | 多层组合 | 结果指标，不是单组件 | 按 Trace 分段 |
 | GPU/NCCL | Model/Attention/Parallel | Kernel、带宽、慢 rank | Attention Backend + Nsight |
 | 输出积压/断连 | OutputProcessor/API | Detokenize、SSE、取消 | `output_processor.py`、`detokenizer.py` |
 
 ## 3. 请求状态的守恒关系
+
+v0.23.0 的旧 Runner 文件是 `gpu_model_runner.py`；v0.34.0 使用 Model Runner V2。
+Grafana 面板和 Trace 名称不能代替版本匹配的源码入口。缓存指标的分母也应核对最终物理容量，
+不能把可扩展缓存的预留容量直接当成可分配 Block。[当前源码与 KV 初始化](../04-parameters/39-vLLM-v0.34执行路径与参数迁移.md)。
 
 对某一稳定时间窗，可做近似一致性检查：
 

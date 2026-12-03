@@ -8,6 +8,10 @@ tags: [SGLang, RadixAttention, Radix Cache, KV Cache, 源码]
 
 # RadixAttention 与 Radix Cache 源码原理
 
+基础树操作的逐行分析固定 **v0.4.6**；当前正式版本入口为 **v0.5.23**。
+新版仍有[基础 RadixCache](https://github.com/sgl-project/sglang/blob/v0.5.23/python/sglang/srt/mem_cache/radix_cache.py)，
+但缓存策略、模型状态与分层缓存不能全部归结为下文的基础 LRU 算例。旧链接保留用于复现该实现，不代表当前默认部署。
+
 RadixAttention不是新的Attention数学公式，而是一套跨请求管理和复用KV Cache的方法。它把Token前缀组织成压缩Radix Tree，使共享系统提示词、多轮对话和程序化Prompt能够复用已计算KV。
 
 ```text

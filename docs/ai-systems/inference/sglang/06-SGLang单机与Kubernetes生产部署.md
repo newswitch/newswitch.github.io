@@ -8,6 +8,10 @@ tags: [SGLang, Kubernetes, 部署, CUDA, 生产]
 
 # SGLang 单机与 Kubernetes 生产部署
 
+本文以 **v0.5.23 正式版**作为新配置入口。NVIDIA 发布镜像为 `lmsysorg/sglang:v0.5.23`，
+采用 CUDA 13 构建，部署前必须核对宿主机驱动、GPU 与所选模型支持，不能只替换旧 CUDA 镜像的 Tag。
+[同版发布与镜像说明](https://github.com/sgl-project/sglang/releases/tag/v0.5.23)。
+
 SGLang生产部署必须同时处理模型进程、Tokenizer/Scheduler/Detokenizer进程、GPU资源、共享内存、ZMQ/IPC、模型存储和HTTP流式连接。
 
 ## 1. 先做单机基线
@@ -17,7 +21,7 @@ python -m sglang.launch_server \
   --model-path /models/qwen \
   --host 127.0.0.1 \
   --port 30000 \
-  --tp 1 \
+  --tp-size 1 \
   --mem-fraction-static 0.80
 ```
 

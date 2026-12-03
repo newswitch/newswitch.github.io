@@ -8,6 +8,10 @@ tags: [vLLM, V1, EngineCore, Scheduler, GPU Worker, 源码分析]
 
 # vLLM V1 整体架构与组件职责
 
+**版本边界：**本文逐对象分析固定在 v0.23.0。v0.34.0 仍使用 V1 引擎，但 GPU 执行器已只保留 Model Runner V2，
+对应 `vllm/v1/worker/gpu/model_runner.py`。先结合[当前执行路径与迁移](../04-parameters/39-vLLM-v0.34执行路径与参数迁移.md)
+区分稳定的组件职责与已经变化的实现，不把下文旧 Runner 路径当作新版本入口。
+
 学习 vLLM 源码最容易犯的错误，是打开仓库后从第一个文件逐行阅读。vLLM 是一个多进程推理系统，
 如果不知道一个对象属于哪个进程、接收什么输入、产生什么输出，即使看懂了函数，也很难理解整套
 系统为什么这样设计。

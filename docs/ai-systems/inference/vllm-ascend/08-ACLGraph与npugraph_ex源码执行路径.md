@@ -8,6 +8,9 @@ tags: [ACLGraph, npugraph_ex, torch.compile, vLLM-Ascend, 源码]
 
 # ACLGraph 与 npugraphex 源码执行路径
 
+本文当前图模式入口以 **vLLM-Ascend v0.30.0** 为准。该版本文档同时区分 Model Runner V1/V2 的图路径；
+不能套用 upstream v0.34.0 已移除旧 GPU Runner 的结论，推定 Ascend 也采用相同生命周期。
+
 在vLLM-Ascend日志中，`torch.compile`、`npugraph_ex`、融合Pass和`ACLGraph`经常同时出现。它们不是四种互斥模式，而是处在不同阶段：
 
 ```text
@@ -61,7 +64,13 @@ NPU:                 op1 op2 op3 op4
 | `PIECEWISE` | 基础FX融合，通常不走npugraph_ex | 对切分片段使用ACLGraph |
 | `FULL` | 可使用npugraph_ex优化完整图 | ACLGraph完整捕获/回放 |
 | `FULL_DECODE_ONLY` | 重点优化Decode图 | Decode走完整图，其他路径按支持情况执行 |
-| `FULL_AND_PIECEWISE` | 按批次类型组合 | 混合批次与纯Decode可能走不同路径 |
+| `FULL_AND_PIECEWISE` | 默认组合；编译期采用 Piecewise 路径，不启用 npugraph_ex | 混合批次与纯Decode可能走不同路径 |
+
+### 3.1 XliteGraph 是另一条可选路径
+
+v0.30.0 还提供需要额外安装的 XliteGraph，适用模型和环境受限制，不是所有 A2/A3 部署的默认替代品。
+选择它时应分别核对 Token 预算、回退路径与模型支持；出现 Eager 或原生图执行，不一定表示图功能完全失效。
+见[同版 Graph Mode](https://docs.vllm.ai/projects/ascend/en/v0.30.0/user_guide/feature_guide/graph_mode.html)。
 
 字段名称继承upstream CUDA Graph抽象，但Ascend实际使用ACLGraph。最终有效模式还可能被平台能力、Attention Backend和模型特性调整。
 

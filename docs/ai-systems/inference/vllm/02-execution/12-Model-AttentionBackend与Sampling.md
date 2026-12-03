@@ -14,6 +14,9 @@ tags: [vLLM, V1, Attention, Sampling, 源码分析]
 
 > 源码基线：vLLM `v0.23.0`。具体模型类、Attention Backend 和 Kernel 会随硬件与版本变化，本文把稳定接口和可观测现象分开说明。
 
+v0.34.0 阅读 GPU Runner 时改用 `vllm/v1/worker/gpu/model_runner.py`；自定义 Logits Processor 也需要迁移接口。
+本文保留 v0.23.0 的执行细节，当前入口见[v0.34 执行路径与参数迁移](../04-parameters/39-vLLM-v0.34执行路径与参数迁移.md)。
+
 ## 1. 先看完整数据变换
 
 ```text
@@ -270,5 +273,14 @@ Target: 一次验证
 4. 为什么 TP 增大可能让单请求 TPOT 变差？
 5. Sampling 哪些功能会引入额外 CPU/GPU 开销？
 6. 怎样证明瓶颈在 Kernel，而不是 GPU Step 之间的空洞？
+
+### 12.1 参考答案
+
+1. 自回归下一 Token 仍要经过模型各层变换；KV 复用历史 K/V，不等于缓存了新 Token 的全部层计算。
+2. 模型实现组织层结构与张量关系；Backend 将 Attention 语义、缓存布局与目标设备 Kernel 连接起来。
+3. Slot Mapping 指明新增 K/V 写入位置；Block Table 描述请求历史 KV 的块映射，供 Attention 读取。
+4. 每卡计算减少可能不足以抵消新增通信与同步，尤其是小 Batch、拓扑不佳或慢 Rank 场景。
+5. 多候选、详细 Logprobs、约束采样、重复惩罚和额外结果搬运都可能增加成本，具体取决于执行实现。
+6. 先用 Timeline 证明关键路径主要由连续 Kernel 或通信占据，再分析对应时长和吞吐；若空洞占主导，应先定位 Host 供给与同步。
 
 下一篇回到 CPU 输出侧：采样 token 怎样变成增量文本、SSE 事件、Usage 和最终资源释放。

@@ -8,6 +8,10 @@ tags: [vLLM-Ascend, 昇腾, 910B, CANN, HCCL]
 
 # vLLM-Ascend 学习路线
 
+当前正式配套入口采用 **vLLM-Ascend v0.30.0 + upstream vLLM v0.30.0**，完整条件见
+[版本兼容矩阵](./04-vLLM-Ascend版本兼容矩阵与镜像标签选择.md)。upstream CUDA 路径已到 v0.34.0，
+不表示 Ascend 也应单独升级到它；旧 RC 故障记录保留原环境，不作为新部署基线。
+
 vLLM-Ascend 不是一套与 vLLM 毫无关系的新引擎，也不是把 `cuda` 替换为 `npu` 的兼容层。它通过 vLLM 的平台插件机制复用 API、请求状态、V1 EngineCore、Scheduler 和 KV Cache 管理主线，并实现昇腾侧的 Platform、Worker、ModelRunner、Attention、图执行、集合通信和算子。
 
 学习它的正确顺序是先理解共同控制面，再进入 NPU 执行面，最后用真实 910B 环境完成容量与故障实验。

@@ -16,6 +16,10 @@ MindIE 的主要服务参数位于：
 
 本文以 MindIE 2.3.0 官方文档为概念和字段基线。不同安装包的参数、默认值、模型支持和安全约束可能不同，部署时必须使用**目标安装包同版本文档和随包模板**，不要混用 MindIE 1.0、2.1 RC、2.2 RC 与 2.3 的参数表。
 
+这份参数表不适用于直接生成 Motor 3.2.0 的 `user_config.json`。
+新路径的 `engine_type`、原生引擎 `engine_config` 与旧 Server 配置的区别见
+[MindIE 3.x 架构边界](./09-MindIE-3.x-Motor与Motor-CPP架构边界.md)。
+
 ## 1. 配置树
 
 ```text

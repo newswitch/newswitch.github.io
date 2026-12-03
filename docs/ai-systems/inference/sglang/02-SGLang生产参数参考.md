@@ -12,6 +12,9 @@ SGLang 参数数量很多，因为它同时暴露模型加载、HTTP Server、�
 
 本文覆盖生产参数族和核心字段。精确默认值与枚举必须以目标环境为准：
 
+当前配置入口固定 **v0.5.23 正式版**。下表用于理解参数族，并非全部字段清单；较早版本的简称和旧开关可能仍被兼容解析，
+不代表它们仍是新配置的首选写法。
+
 ```bash
 python -m sglang.launch_server --help
 python -c "import sglang; print(sglang.__version__)"
@@ -155,7 +158,7 @@ M_total
 | `--max-total-tokens` | 内存池最多容纳的 Token 数 | 显式限制容量，主要用于控制/调试；错误值浪费或 OOM |
 | `--page-size` | KV Page 的 Token 数 | 小 Page 更细、内部碎片小，但 Metadata 更多 |
 | `--max-running-requests` | 运行请求上限 | 增加并发潜力，同时增加 KV 和尾延迟压力 |
-| `--max-queued-requests` | 等待队列上限 | 构成过载保护；不能替代网关限流 |
+| `--max-queued-requests` | 等待队列上限；v0.5.23 在 Disaggregation 模式下忽略此项 | 不能替代网关与路由层的有界准入 |
 | `--enable-memory-saver` | 内存节省模式（支持场景） | 可能改变加载/执行路径，需测性能 |
 | `--enable-weights-cpu-backup` | 权重 CPU 备份 | 增加主机内存，便于释放/恢复 GPU 等场景 |
 | `--enable-unified-memory` | 特定 Hybrid 模型统一内存池 | 有 Backend/Graph/PD/Spec 限制，不能通用开启 |
@@ -185,7 +188,7 @@ OOM 时首先降低 `mem_fraction_static` 并观察是哪一阶段失败。启�
 | 参数 | 含义 | 调大/调整后的效果 |
 |---|---|---|
 | `--chunked-prefill-size` | 单个 Prefill Chunk 最大 Token；`-1` 常表示禁用 | 小值减少长 Prompt 阻塞，但增加调度轮次 |
-| `--max-prefill-tokens` | 一轮 Prefill Token 总预算 | 提高 Prefill 吞吐潜力，也增加 Workspace/Decode 干扰 |
+| `--max-prefill-tokens` | Prefill Batch 的预算入口；v0.5.23 实际上界还与模型上下文长度取较大值 | 不应视为任何情况下都严格不超过的单轮硬上限 |
 | `--prefill-max-requests` | 一轮 Prefill 请求数上限 | 限制 Batch Shape 和瞬时资源 |
 | `--schedule-policy` | `fcfs`、`lpm`、`random`、`priority` 等 | LPM 强调缓存局部性，FCFS 强调顺序；必须测公平性 |
 | `--schedule-conservativeness` | 调度保守程度 | 增大可减少 Request Retract，但可能降低并发利用 |
@@ -224,15 +227,19 @@ OOM 时首先降低 `mem_fraction_static` 并观察是哪一阶段失败。启�
 
 | 参数 | 含义 | 主要约束 |
 |---|---|---|
-| `--tp-size` / `--tp` | Tensor Parallel | 权重分片与每层 NCCL 通信 |
-| `--dp-size` / `--dp` | Data Parallel | 多副本吞吐与路由 |
-| `--pp-size` / `--pp` | Pipeline Parallel | Stage 切分、Bubble 和负载不均 |
+| `--tp-size` | Tensor Parallel | 权重分片与每层 NCCL 通信 |
+| `--dp-size` | Data Parallel | 完整模型副本吞吐与路由 |
+| `--pp-size` | Pipeline Parallel | Stage 切分、Bubble 和负载不均 |
 | `--ep-size` / EP 参数 | Expert Parallel | MoE All-to-All 和专家负载不均 |
 | `--dcp-size` | Decode Context Parallel | 特定 MLA/长上下文场景，模型与 Backend 约束 |
-| `--enable-dp-attention` | Attention 使用 DP 组织 | 依模型/拓扑，改变权重和通信分工 |
+| `--attn-dp-size` | TP 组内的 Attention DP 分组数 | 不等于创建同样数量的完整模型副本 |
 | `--dp-size` + Router | 多 DP 实例路由 | 官方通常推荐配合 SGLang Model Gateway |
 
 ### 11.1 多节点 TP {/* #多节点-tp */}
+
+v0.5.23 已将旧 `--dp-size N --enable-dp-attention` 标为弃用写法，新配置使用 `--attn-dp-size N`。
+旧组合会被归一化为 Attention DP 维度，而不是保留 N 个完整副本。不要在迁移时同时保留原 `dp_size=N`，
+再以为只是添加了一个等价别名。[并行字段与兼容处理](https://github.com/sgl-project/sglang/blob/v0.5.23/python/sglang/srt/arg_groups/fields/parallel.py)。
 
 | 参数 | 作用 |
 |---|---|
@@ -247,13 +254,16 @@ OOM 时首先降低 `mem_fraction_static` 并观察是哪一阶段失败。启�
 
 | 参数 | 含义 | 影响 |
 |---|---|---|
-| `--disable-cuda-graph` | 完全关闭 CUDA Graph | 定位动态 Shape/捕获问题；通常增加 Launch 开销 |
-| `--cuda-graph-max-bs` | 捕获的最大 Batch Size | 调大覆盖更大 Batch，也增加启动/显存 |
-| `--cuda-graph-bs` | 显式 Capture Batch Size 列表 | 应匹配真实 Batch 分布 |
+| `--cuda-graph-backend-decode` / `--cuda-graph-backend-prefill` | 分别选择阶段的 `full`、`breakable` 或 `disabled` 路径 | 支持范围依模型与硬件，不是任意组合都可用 |
+| `--cuda-graph-max-bs-decode` / `--cuda-graph-max-bs-prefill` | 分别限制两个阶段的捕获 Batch Size | 调大增加覆盖，也可能增加启动和显存开销 |
+| `--cuda-graph-bs-decode` / `--cuda-graph-bs-prefill` | 分阶段的 Capture Batch Size 列表 | 应匹配该阶段真实 Batch 分布 |
+| `--cuda-graph-config` | JSON 形式的分阶段图配置 | 优先于单项便利参数与旧参数 |
 | `--disable-cuda-graph-padding` | 禁止 Padding 到已捕获 Shape | 减少无效计算，但更多 Shape 可能回退 Eager |
 | `--enable-profile-cuda-graph` | 对 Graph 捕获路径进行 Profile | 诊断窗口使用，注意开销 |
-| `--enable-piecewise-cuda-graph` | 分段图执行 | 支持更动态路径，兼容性看版本 |
-| `--enable-breakable-cuda-graph` | 可中断/拆分图路径 | 高级功能，必须按模型特性验证 |
+
+v0.5.23 中 `--disable-cuda-graph` 为弃用入口。需要同时关闭两个阶段时，应分别设置两个 Backend 为 `disabled`；
+只关闭 Prefill 不等于关闭 Decode。不要将旧全局开关、新单项参数和 JSON 配置重复叠加，随后只按命令行最后出现的位置猜测结果。
+[Graph 字段与优先级](https://github.com/sgl-project/sglang/blob/v0.5.23/python/sglang/srt/arg_groups/fields/exec_.py)。
 
 必须区分：启动捕获成功、请求实际命中 Graph、端到端性能提高，这是三件事。
 
@@ -422,4 +432,5 @@ Overlap 可减少 Kernel 间空洞，但增加并发状态和排障复杂度。�
 - [Hyperparameter Tuning](https://docs.sglang.io/docs/advanced_features/hyperparameter_tuning)
 - [Sampling Parameters](https://docs.sglang.io/docs/basic_usage/sampling_params)
 - [Production Metrics](https://docs.sglang.io/docs/references/production_metrics)
-- [ServerArgs 源码](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/server_args.py)
+- [ServerArgs v0.5.23](https://github.com/sgl-project/sglang/blob/v0.5.23/python/sglang/srt/server_args.py)
+- [分组参数与默认值 v0.5.23](https://github.com/sgl-project/sglang/tree/v0.5.23/python/sglang/srt/arg_groups/fields)

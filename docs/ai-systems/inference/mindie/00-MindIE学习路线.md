@@ -8,6 +8,10 @@ tags: [MindIE, 昇腾, 910B, ATB, CANN, 推理框架]
 
 # MindIE 学习路线
 
+本模块保留 **MindIE 2.3.0 LLM/Server** 的固定原理与字段基线，同时增加
+[MindIE 3.x Motor、Motor CPP 与原生引擎](./09-MindIE-3.x-Motor与Motor-CPP架构边界.md)。
+新阅读者先区分这两条路径：旧 `config.json` 不等于 Motor 的配置，Motor 还可以对接 vLLM-Ascend 等原生引擎。
+
 MindIE 是昇腾软件栈中的推理解决方案。学习它时需要先分清三个容易混淆的名称：
 
 - **MindIE Service/MindIE Server**：对外提供服务协议、网络、安全和管理能力；
@@ -28,7 +32,8 @@ MindIE 是昇腾软件栈中的推理解决方案。学习它时需要先分清�
 | 6 | [性能测试与容量规划](./06-MindIE性能测试与容量规划.md) | 怎样从真实Token分布得到单实例和N-1容量 |
 | 7 | [可观测性与生产故障 Runbook](./07-MindIE可观测性与生产故障Runbook.md) | 怎样关联Server、LLM Manager、ATB、CANN、HCCL和Kubernetes信号 |
 | 8 | [版本兼容、升级与回滚](./08-MindIE版本兼容-升级与回滚.md) | 怎样把CANN、MindIE、ATB Models、配置和模型作为完整发布单元 |
-| 9 | [四大推理框架对比与选型](/docs/ai-systems/inference/vLLM-vLLM-Ascend-SGLang-MindIE框架对比与选型) | MindIE 与 vLLM-Ascend 虽然都跑在昇腾上，为什么不是同一个框架 |
+| 9 | [Motor、Motor CPP 与原生引擎](./09-MindIE-3.x-Motor与Motor-CPP架构边界.md) | 3.x 如何组合服务化调度与原生引擎，旧配置为什么不能直接套用 |
+| 10 | [四大推理框架对比与选型](/docs/ai-systems/inference/vLLM-vLLM-Ascend-SGLang-MindIE框架对比与选型) | 区分推理引擎比较与集群服务组合 |
 
 ## 2. 核心组件地图 {/* #核心组件地图 */}
 

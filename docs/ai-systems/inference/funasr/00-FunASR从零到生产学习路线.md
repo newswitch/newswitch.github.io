@@ -8,6 +8,10 @@ tags: [FunASR, ASR, 语音识别, 流式识别, Kubernetes, AI Infra]
 
 # FunASR 从零到生产学习路线
 
+当前正式版本入口固定 **FunASR v1.4.29**；Python 包、OpenAI API 示例与 WebSocket Runtime 是不同交付入口，
+不能仅凭包版本推断服务协议。按固定 tag 阅读[发布说明](https://github.com/modelscope/FunASR/releases/tag/v1.4.29)
+与[OpenAI 示例](https://github.com/modelscope/FunASR/blob/v1.4.29/examples/openai_api/server.py)。
+
 FunASR是语音识别工具包和模型服务技术栈，不是大语言模型推理引擎。它面对的输入是音频波形，核心问题是语音活动检测、声学/语音识别、流式状态、标点恢复、时间戳、热词和文本规范化，而vLLM主要解决Token序列的批处理、KV Cache和自回归解码。
 
 学习FunASR时，不能只做到“命令启动成功”。还要能解释一段音频进入服务后经过了哪些组件、为什么在线结果会被两遍识别修正、如何测首个临时结果延迟和实时率，以及故障究竟发生在音频、协议、模型、设备还是服务层。

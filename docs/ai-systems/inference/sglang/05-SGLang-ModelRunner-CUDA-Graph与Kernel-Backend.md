@@ -8,6 +8,10 @@ tags: [SGLang, ModelRunner, CUDA Graph, Attention Backend, Kernel]
 
 # SGLang ModelRunner、CUDA Graph 与 Kernel Backend
 
+v0.5.23 已将 CUDA Graph 配置区分为 Prefill 与 Decode 两个阶段，分别选择 Backend 与捕获范围。
+下文 Graph 原理可复用，但不能把旧全局开关当作新版本唯一入口；当前配置见
+[Graph 参数](./02-SGLang生产参数参考.md#12-cuda-graph)。
+
 Scheduler决定“本轮做什么”，ModelRunner负责把这个决定变成设备Tensor和模型前向。它位于SGLang性能热路径：
 
 ```text

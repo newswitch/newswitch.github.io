@@ -50,6 +50,25 @@ quay.io/ascend/vllm-ascend:v0.22.1rc1-a3
 
 ## 2. 为什么不能只对齐两个包
 
+### 2.1 v0.30.0 正式配套示例
+
+截至 2026-12-03，本文选用 **vLLM-Ascend v0.30.0 正式版**作为当前配套入口，不使用 RC 或 main 代替正式版本。
+同版安装指南明确使用 upstream vLLM v0.30.0 与插件 v0.30.0；它们不能与本文其他 CUDA 文章中的 upstream v0.34.0 混装。
+
+| 项目 | v0.30.0 安装指南给出的配套信息 |
+| --- | --- |
+| Python | `>=3.10,<3.13`，还需满足选定发行包约束 |
+| A2 Ubuntu 镜像 | `quay.io/ascend/vllm-ascend:v0.30.0` |
+| A3 Ubuntu 镜像 | `quay.io/ascend/vllm-ascend:v0.30.0-a3` |
+| openEuler 变体 | 分别追加 `-openeuler`，不改变硬件归属 |
+| 手动安装的 CANN 基线 | 9.2.1，算子包按目标硬件选择 |
+
+来源：[v0.30.0 Installation](https://docs.vllm.ai/projects/ascend/en/v0.30.0/getting_started/installation.html)。
+预构建镜像已包含配套用户态栈，不需要在容器启动时再次在线升级 CANN、torch 或 torch-npu。
+宿主机驱动与固件仍须按设备和 CANN 的兼容要求单独核对，表中镜像名不代表任意麒麟内核都受支持。
+
+### 2.2 配套关系不等于版本号相同
+
 vLLM-Ascend 与 upstream vLLM 使用匹配版本号，但二者下面还有 PyTorch、torch-npu 和 CANN。例如某一条官方发布矩阵会明确给出：
 
 ```text
@@ -209,9 +228,18 @@ RC不是绝对不能使用，但需要明确承担的工作：
 4. 为什么必须把CANN、torch-npu和驱动加入版本矩阵？
 5. RC进入生产前至少需要哪些补偿控制？
 
+### 9.1 参考答案
+
+1. `rc1` 是首个候选发布，`a3` 是 A3 硬件构建变体，不是补丁级别。
+2. A2/910B 与 A3 的硬件和算子配套不同，不能按“数字更大”选择镜像。
+3. Tag 标识发布线，Digest 标识镜像内容；发布时固定后者以防漂移。
+4. 插件需经过 torch-npu/CANN 调用设备，驱动和固件还要支持对应运行时，任一层错配都可能启动失败或行为异常。
+5. 需要采用 RC 的明确原因、已知问题、精度与长稳验收、固定制品以及经过验证的回滚组合。
+
 ## 10. 官方资料
 
 - [vLLM-Ascend Versioning Policy](https://docs.vllm.ai/projects/ascend/en/main/community/versioning_policy.html)
-- [vLLM-Ascend Installation](https://docs.vllm.ai/projects/ascend/en/latest/installation.html)
+- [vLLM-Ascend v0.30.0 Installation](https://docs.vllm.ai/projects/ascend/en/v0.30.0/getting_started/installation.html)
+- [vLLM-Ascend v0.30.0 Release](https://github.com/vllm-project/vllm-ascend/releases/tag/v0.30.0)
 - [Supported Models](https://docs.vllm.ai/projects/ascend/en/latest/user_guide/support_matrix/supported_models.html)
 - [Supported Features](https://docs.vllm.ai/projects/ascend/en/latest/user_guide/support_matrix/supported_features.html)

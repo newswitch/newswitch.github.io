@@ -8,7 +8,11 @@ tags: [vLLM, Benchmark, 容量规划, TTFT, TPOT, Goodput]
 
 # vLLM v0.31 Bench 参数、负载模型与容量实验
 
-你最初记得的“bench size”并不是一个统一参数。vLLM Benchmark 中需要分别控制：
+本文命令和参数表固定 v0.31.0。升级到 v0.34.0 时，应分别保存服务端与 Benchmark 客户端版本，
+重新读取目标 `vllm bench serve --help`，并记录预热后的最终 KV 容量与实际 Block Size；
+同名配置不保证形成相同的运行批量。[当前执行路径与内存差异](../04-parameters/39-vLLM-v0.34执行路径与参数迁移.md)。
+
+“bench size”不是一个统一参数。vLLM Benchmark 中需要分别控制：
 
 ~~~text
 input_len / output_len   请求长度

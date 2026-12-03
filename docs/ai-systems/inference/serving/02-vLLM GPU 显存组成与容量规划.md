@@ -10,6 +10,10 @@ categories: 云原生
 
 # vLLM GPU 显存组成与容量规划
 
+v0.34.0 的支持路径启用可扩展 KV Cache，最终容量会结合预热结果确定；默认 Block Size 与显存比例的解析也有变化。
+下文资源拆分和 KV 公式仍适用，但不能将旧固定预算算例当成当前初始化算法，详见
+[v0.34 执行路径与 KV 内存规划](../vllm/04-parameters/39-vLLM-v0.34执行路径与参数迁移.md)。
+
 > **版本提示**：vLLM 参数与日志字段随版本变化。实践时固定 **vLLM 镜像、驱动、GPU Operator** 版本，不要使用 `latest`。示例基于 vLLM OpenAI 兼容服务。
 
 部署时不能只算模型权重大小。显存通常还包括：KV Cache、激活、临时缓冲、CUDA Context / Graph、NCCL 缓冲、量化元数据、分配器预留与碎片。理论权重 16GB **不代表**一定能稳跑在 16GB 卡上。

@@ -8,6 +8,9 @@ tags: [vLLM-Ascend, Ascend 910B, NPUModelRunner, ACLGraph, HCCL]
 
 # vLLM-Ascend 整体架构与请求生命周期
 
+本文按组件职责解释插件边界。当前正式组合见[v0.30.0 配套矩阵](./04-vLLM-Ascend版本兼容矩阵与镜像标签选择.md)。
+upstream v0.34.0 的 GPU Model Runner V2 不能直接替换这里的 NPU 执行器；Runner、图模式与缓存路径以所选插件版本为准。
+
 学习 vLLM-Ascend 最容易走向两个极端：
 
 - 认为它与 vLLM 完全一样，只是设备换成 NPU；

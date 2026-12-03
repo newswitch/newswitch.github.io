@@ -12,6 +12,10 @@ tags: [Triton Inference Server, Kubernetes, Perf Analyzer, Troubleshooting]
 
 Triton 容器通常按年月发布，并捆绑 CUDA、TensorRT、Backend 和 Python 版本。必须保存镜像 Digest、GPU Driver、CUDA Compatibility、模型 Backend、Client 和 Model Config 的兼容矩阵。
 
+例如正式发布 **Server 2.75.0 对应容器 26.11**，镜像发布线写作 `nvcr.io/nvidia/tritonserver:26.11-py3`，
+不能用 Server 的语义版本号替代年月标签。该映射见[固定版本发布](https://github.com/triton-inference-server/server/releases/tag/v2.75.0)。
+若要承载 TensorRT-LLM，还必须按 Backend 自己的配套选择整套镜像，不因 Triton 已有更新就单独替换基础镜像。
+
 ```bash
 docker run --rm --gpus all --shm-size=1g \
   -p 8000:8000 -p 8001:8001 -p 8002:8002 \

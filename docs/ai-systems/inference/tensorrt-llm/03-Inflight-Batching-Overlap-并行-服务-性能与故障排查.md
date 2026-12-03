@@ -8,6 +8,9 @@ tags: [TensorRT-LLM, Inflight Batching, Parallelism, Troubleshooting]
 
 # TensorRT-LLM Inflight Batching、Overlap、并行、服务、性能与故障排查
 
+本文当前入口为 **1.3.0 正式版、PyTorch 后端**，不再使用旧 TensorRT Engine 构建流程。
+正式版本中的 Rubin 支持仍标为 Preview，不能因软件本身正式发布就视作该硬件路径已经全面正式支持。
+
 ## 1. 资源模型
 
 ```text
@@ -33,10 +36,15 @@ Inflight Batch 的主要预算不是传统请求数，而是每轮处理 Token�
 
 ```text
 方案A：trtllm-serve → TensorRT-LLM LLM API/Executor
-方案B：Triton Server → TensorRT-LLM Backend → Executor
+方案B：配套 Triton Server → TensorRT-LLM llmapi 模型 → 当前 Executor
 ```
 
-`trtllm-serve` 可直接提供 OpenAI 兼容接口，链路较短；Triton 适合统一多框架模型仓库、协议和 Ensemble。版本较新的 TensorRT-LLM 部署方式变化较快，旧教程中的 Backend/Engine 路径不应默认适用于当前版本。
+`trtllm-serve` 可直接提供 OpenAI 兼容接口；Triton 适合统一多框架模型仓库、协议和 Ensemble。
+1.3.0 已删除 Triton 中基于旧 TensorRT Engine 的模型路径，仅保留 `llmapi` 模型。
+Triton 与 Backend 仍需使用兼容组合，不能将两个项目的独立最新版本直接拼接。
+
+服务参数先查看当前安装包的 `trtllm-serve --help`。显式 CLI 在 1.3.0 中优先于 YAML；
+KV Transfer 等待、日志和请求模板也有行为变化，需对照[同版发布说明](https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.3.0)。
 
 ## 4. 性能实验
 
@@ -57,7 +65,7 @@ Benchmark 客户端与 Server 分离，使用真实 Prompt/Output 长度分布�
 ```text
 服务启动失败
 ├─ 模型/Tokenizer/Checkpoint
-├─ Engine/Plugin/CUDA/TensorRT兼容
+├─ PyTorch构建、Kernel扩展与CUDA兼容
 ├─ GPU显存与Compute Capability
 └─ Rank/NCCL/拓扑
 
@@ -72,6 +80,8 @@ Benchmark 客户端与 Server 分离，使用真实 Prompt/Output 长度分布�
 
 ## 6. 生产边界
 
-模型加载后先执行 Warm-up 覆盖典型 Shape；Readiness 以真实推理为依据；升级以镜像 Digest 和 Engine 兼容矩阵为单位；旧版本回滚时保留原 Engine，不假设新 Engine 可被旧 Runtime 加载。
+模型加载后先执行 Warm-up 覆盖典型 Shape；Readiness 应反映引擎完成初始化，低频、受控的业务探测另外验证真实推理。
+升级以镜像、模型和配置的完整兼容组合为单位。若历史回滚目标使用旧 Engine，必须同时保留对应旧 Runtime，
+不能将旧 Engine 交给 1.3.0 新路径。
 
-参考：[TensorRT-LLM Benchmarking](https://nvidia.github.io/TensorRT-LLM/performance/performance-tuning-guide/useful-build-time-flags.html)、[TensorRT-LLM Quick Start](https://nvidia.github.io/TensorRT-LLM/quick-start-guide.html)。
+参考：[TensorRT-LLM 1.3.0 发布与迁移边界](https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.3.0)、[固定版本示例](https://github.com/NVIDIA/TensorRT-LLM/tree/v1.3.0/examples)。
