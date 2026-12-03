@@ -51,6 +51,24 @@ auth/oidc-employees/
 
 Role 用于约束某一类登录：允许哪些 ServiceAccount、Namespace、OIDC Claim、云角色或 AppRole Secret ID，并决定 Token Policy 与 TTL。Role 不是 Policy 的替代品。
 
+### 3.1 Vault 2.2 的 Auth Tune 权限边界
+
+自 2.2.0 起，对 `sys/mounts/auth/<path>/tune` 的读取和修改都要求 `sudo` Capability。
+它是 Vault Policy 权限，不是 Linux 的 sudo，也不等于必须发放 Root Token。
+`vault auth tune` 及部分 Terraform Provider Refresh 会触及这个端点；升级后 403，可能发生在读取阶段。
+
+例如管理已启用的 `userpass/` Mount，可按需授权：
+
+```hcl
+path "sys/mounts/auth/userpass/tune" {
+  capabilities = ["read", "update", "sudo"]
+}
+```
+
+只读身份不应额外获得 `update`。另一路径 `sys/auth/userpass/tune` 上已有 `sudo`，不会自动覆盖这里；
+必须按实际请求路径检查，不能用全局 `path "*"` 来消除报错。
+[Auth Tune 兼容变化](https://developer.hashicorp.com/vault/docs/updates/important-changes#mounts-auth-tune-sudo)。
+
 ## 4. Token 类型与生命周期
 
 | 类型 | 特点 | 适用场景 |

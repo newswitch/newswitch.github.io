@@ -12,6 +12,11 @@ Spring Boot 把 Spring 应用的启动、依赖、配置和常见基础设施集
 
 本系列以 JDK 25 与 Spring Boot 4.1.1 建立固定基线，依赖版本由 Boot 管理。官方系统要求包含 Java 25；第三方 Starter、数据库驱动和构建插件仍需分别确认兼容性。升级补丁版本时重新验证依赖树、产物和行为，不把固定实验版本理解为永远不变的生产建议。[版本要求](https://docs.spring.io/spring-boot/system-requirements.html)
 
+当前正式功能入口已到 **Boot 4.2.0**，4.1 维护入口为 **4.1.3**。原 4.1.1 实验与测试结果保持固定，
+不能在没有重新回归时把依赖表改成 4.2，并继续沿用旧结果。
+4.2 的 RabbitMQ/AMQP Starter 分流、HTTP 客户端弃用和移除项见升级章节。
+[4.2 发行说明](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.2-Release-Notes)。
+
 ## 1. 一次请求会经过什么
 
 ```text

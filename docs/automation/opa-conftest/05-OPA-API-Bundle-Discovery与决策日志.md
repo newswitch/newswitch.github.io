@@ -39,6 +39,16 @@ Git 变更
 
 发布新 Bundle 前在与生产相同能力集的 OPA 版本测试。下载失败或验证失败时保留最后一个已知良好版本并告警，不用空策略替代。
 
+### 3.1 Bundle 的语言版本也是接口
+
+OPA 从 0.x 迁到 1.x 时，不能只更换消费者镜像。Bundle 构建者决定策略语法及 Manifest 中的
+`rego_version`，消费者再按对应语义加载；两端版本和兼容模式要一起记录。
+官方建议通常先升级生产 Bundle 的工具，再分批升级消费者，以便制品明确携带语言信息。
+[生产者与消费者迁移矩阵](https://www.openpolicyagent.org/docs/v0-upgrade)。
+
+验收要同时看到新 Bundle 激活成功和预期决策。HTTP 服务仍返回 200、旧 Revision 仍可用，
+不能证明新策略已生效；只在本地 `opa test` 通过，也不能证明旧 Sidecar 可以加载该制品。
+
 ## 4. Discovery
 
 Discovery Bundle 可管理 OPA 的服务、Bundle、日志和插件配置。它扩大了控制面能力，因此来源、签名、TLS 和更新权限必须更严格。错误 Discovery 可能同时影响大量实例。

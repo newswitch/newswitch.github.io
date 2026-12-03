@@ -69,6 +69,10 @@ JDBC、MyBatis 和 JPA 不是需要依次全部叠加的三层插件。可以在
 
 配套工程为 [foundation-lab](https://github.com/newswitch/newswitch.github.io/tree/main/examples/java-components/foundation-lab)，固定 JDK 25、Boot 4.1.1、Lombok 1.18.48、MapStruct 1.6.3 和 springdoc-openapi 3.1.1。版本是可重复的实验基线，不是所有项目都必须升级到这组版本。
 
+Boot 当前正式功能线已到 4.2，不能只更新 Parent，继续把这组旧组件视为已经验证的组合。
+先区分 BOM 管理项与独立发布项，再核对编译处理器、运行时插件和 Starter 的语义变化；
+例如 AMQP Starter 的坐标可能对应不同协议，详见 [Boot 升级回归](../spring-boot/06-production/12-依赖兼容行为变化与升级回归.md)。
+
 ```text
 构建：Lombok 成员 → MapStruct 映射实现 → 配置属性元数据
 启动：属性绑定与校验 → Spring 创建对象 → 注册 HTTP 路由

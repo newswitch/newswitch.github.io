@@ -23,6 +23,16 @@ tags: [SpringBoot, Maven, Starter, BOM, JAR]
 
 这几个机制的官方用法见 [Build Systems](https://docs.spring.io/spring-boot/reference/using/build-systems.html)。不要因为继承 Parent，就把没有列入依赖的数据库驱动当成已经存在。
 
+### 1.1 Starter 名称相同也可能改变语义
+
+Boot 4.2 将 RabbitMQ AMQP 0.9 支持迁到 `spring-boot-starter-rabbitmq`，
+`spring-boot-starter-amqp` 转向通用 AMQP 1.0，另有 RabbitMQ AMQP 1.0 的对应 Starter。
+因此升级 Parent/BOM 后保留原 Artifact 名，不一定保留原协议路径。
+[4.2 AMQP 集成分类](https://docs.spring.io/spring-boot/4.2/reference/messaging/amqp.html)。
+
+分析依赖树时，要同时检查坐标、用途和自动配置条件。BOM 保证的是一组受管理版本关系，
+不会替业务判断“原来使用 RabbitTemplate 的服务，现在是否选中了正确协议集成”。
+
 ## 2. Parent 与只导入 BOM 的差别
 
 [前篇工程](./01-第一个SpringBoot应用与工程结构.md)继承 Boot Parent，应用再显式声明 Boot 插件。若公司已有统一 Parent，也可以只导入 `spring-boot-dependencies` BOM，但需要自己管理插件、编译参数、资源和相关执行约定。

@@ -101,6 +101,10 @@ MVC 与 WebFlux分别沿自己的执行路径分析。响应式 API 返回类型
 
 ## 4. 与 Spring Boot 的交叉顺序
 
+当前 Boot 4.2.0 配套要求 Spring Framework 7.1.0+，并覆盖 Java 17～27；本系列的独立 Spring 7.0.9/JDK 25 工程仍是固定机制快照。
+升级 Boot 工程时使用目标 BOM，而不是把独立实验中的 Spring 版本强塞回新 Boot。
+[Boot 4.2 系统要求](https://docs.spring.io/spring-boot/4.2/system-requirements.html)。
+
 学完容器基础后就可以创建 Boot 服务。第一次请求能够运行后，再分析 MVC；接入数据库时回到事务；出现配置和启动问题时再深入源码。
 
 容器独立示例固定 Spring Framework 7.0.9、JDK 25、Maven 3.9.14，使用正式功能，工程见 `examples/spring/container-lab/`。每篇提供完整源文件、运行结果和练习答案，边界测试验证装配失败、生命周期及配置行为。

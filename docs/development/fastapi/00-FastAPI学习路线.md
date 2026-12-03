@@ -108,6 +108,11 @@ GET    /health/ready
 
 本系列提供 34 篇技术文章。示例固定 CPython 3.14.8、FastAPI 0.150.0、Starlette 1.9.0、Pydantic 2.14.1、Uvicorn 0.54.0、SQLAlchemy 2.1.5；出站客户端使用 HTTPX 0.28.1，TestClient 使用 httpx2 2.15.1。原示例环境保持不变，深化实验使用 `examples/fastapi/deepening.lock` 增加明确的驱动、类型检查和遥测依赖。平台相关部署仍需在目标环境验证。
 
+当前 FastAPI 正式入口为 **0.165.0**。其依赖声明包含 Python、Starlette、Pydantic 等各自约束，
+不能分别挑每个项目的最大版本替换锁文件。新版本增加表单解析限额入口，详见上传章节。
+[正式发行](https://github.com/fastapi/fastapi/releases/tag/0.165.0)、
+[同版依赖声明](https://github.com/fastapi/fastapi/blob/0.165.0/pyproject.toml)。
+
 源码文章沿一个请求解释组件的职责、数据与资源生命周期，只引用关键调用点；压测结论会带机器配置、请求形态、并发与数据规模，不把一台机器上的结果当成通用容量。
 
 ## 11. 参考资料

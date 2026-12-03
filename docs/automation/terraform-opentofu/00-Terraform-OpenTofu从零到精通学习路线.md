@@ -46,6 +46,17 @@ flowchart LR
 
 示例默认使用 `terraform`，OpenTofu 对应命令通常为 `tofu`；具体参数以所选版本官方文档为准。
 
+### 3.1 正式版本不等于能力完全相同
+
+2026-12-03 核对的正式补丁为 Terraform 1.17.3 和 OpenTofu 1.13.11。
+它们不是可比较大小的同一版本序列，不能因为命令相似，就让两套 CLI 轮流写同一份生产 State。
+[Terraform 发行](https://github.com/hashicorp/terraform/releases/tag/v1.17.3)、
+[OpenTofu 发行](https://github.com/opentofu/opentofu/releases/tag/v1.13.11)。
+
+OpenTofu 1.13 已移除 Provisioner 的 WinRM 支持，Windows ARM64 的 CLI 发行也不代表所有 Provider 都有对应二进制。
+该系列的内置 Lint 与 Symbol Libraries 仍属实验能力，不作为本路线的稳定配置基线。
+详见 [1.13 行为变化](https://opentofu.org/blog/opentofu-1-13-0/)。
+
 ## 4. 掌握标准
 
 - [ ] 能从资源地址解释 State 与远端对象映射。

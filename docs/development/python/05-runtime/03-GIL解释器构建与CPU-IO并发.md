@@ -47,6 +47,10 @@ free-threaded build: False
 
 ## 3. Free-threaded 不等于无锁
 
+3.15 增加了 free-threaded 构建的 Stable ABI 支持，但“存在稳定 ABI”不等于现有普通构建的所有二进制扩展自动兼容，
+更不表示整个应用不再需要同步。解释器、Wheel ABI/平台和扩展的线程安全声明仍需一起确认。
+[3.15 构建变化](https://docs.python.org/3.15/whatsnew/3.15.html)。
+
 Python 3.14 的 free-threaded 支持允许选择无 GIL 的构建，但第三方扩展兼容性、运行时是否重新启用 GIL、对象共享与性能特征都需要核对。
 
 内置容器的内部保护，不等于多个容器操作组成的业务事务原子执行。代码仍要设计锁、所有权或消息传递；free-threaded 会让过去被调度偶然掩盖的竞态更容易出现。

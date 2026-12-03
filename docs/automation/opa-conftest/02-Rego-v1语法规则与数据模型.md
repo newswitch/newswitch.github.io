@@ -32,6 +32,16 @@ allow if count(deny) == 0
 
 `package` 决定查询路径；`import rego.v1` 使用明确的 v1 规则语法；`default` 定义无规则命中时的结果；`deny` 收集可读原因。
 
+### 2.1 OPA 1.x 的语法与兼容模式
+
+OPA 1.x 默认使用 v1 语义：规则体使用 `if`，多值集合规则使用 `contains`，不能靠删掉关键字来“兼容新版”。
+上例的 `import rego.v1` 仍合法；对支持这一导入的旧 OPA，它还能明确启用 v1 语法，不能把它当成过时错误删除。
+[Rego v1 迁移规则](https://www.openpolicyagent.org/docs/v0-upgrade)。
+
+兼容旧策略应有明确时间窗，并分别测试语法、输入和决策。`--v0-compatible` 不是让所有新内置函数在旧引擎里存在，
+也不会为缺失输入补齐业务含义。上例只演示镜像规则；完整准入还必须验证对象类型、容器列表和必填字段，
+否则空的违规集合可能来自“根本没遍历到输入”，而不是真正合规。
+
 ## 3. 基本数据类型
 
 Rego 使用 Null、Boolean、Number、String、Array、Object 和 Set。Set 无顺序且元素唯一，适合权限与违规集合；Array 保留顺序，适合输入列表。不要依赖 Object 遍历顺序产生业务结果。

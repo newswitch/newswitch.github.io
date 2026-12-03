@@ -10,7 +10,14 @@ tags: [Nginx, HTTP, Stream, 反向代理, 负载均衡, Kubernetes, 源码, 学�
 
 本路线从请求路径出发，依次讲解部署、配置解析、HTTP/1.1/2/3、反向代理、负载均衡、缓存、HTTPS、WebSocket/SSE/gRPC、TCP/UDP Stream、安全、动态服务发现、Kubernetes、性能分析、生产运维与故障排查，并把脚本扩展和源码数据结构放回完整请求链路中理解。
 
-版本选择遵循 Nginx 官方 stable/mainline 支持策略，生产固定批准补丁和模块构建清单；不能只记录 `nginx/1.x`。
+截至 2026-12-03，官方 Stable 为 1.30.8，Mainline 为 1.31.10；Mainline 是正式发行分支，
+不等于 Alpha/Beta，但也不能与 Stable 的维护节奏混为一谈。生产选择分支后固定批准补丁和模块构建清单，
+不能只记录 `nginx/1.x`。[官方发行分支](https://nginx.org/en/download.html)。
+
+OpenResty 当前正式包为 1.31.9.1，是另一组经过组合的 Nginx/LuaJIT/模块制品，
+不能因普通 Nginx 出了更新，就直接替换其内部组件。扩展能力和兼容边界见
+[模块与 OpenResty](./01-core/21-Nginx模块动态模块njs-Lua-OpenResty与扩展边界.md)，发行依据见
+[OpenResty 官方下载](https://openresty.org/en/download.html)。
 
 ## 1. 一次请求
 
@@ -84,6 +91,26 @@ Client TCP/TLS
 - Nginx Active 很低但业务 P99 高，怎样分离网关时间与上游时间？
 - Ingress 对象存在，为什么数据面可能仍未生成对应路由？
 - Lua 使用协程后，哪些调用仍可能阻塞 Worker？
+
+### 4.1 参考答案
+
+以下与上面的题目逐项对应；完整配置和例外条件应回到对应章节阅读。
+
+1. Master 读取配置、管理 Worker；Worker 执行请求。Reload 成功后新 Worker 接新连接，旧 Worker 停止接收并处理已有连接；长连接和排空期限仍会影响退出时间。
+2. 精确、最长前缀与正则匹配并非按视觉顺序统一执行；内部重定向还可能重新选 Location。鉴权只配在一个看似覆盖全站的块里，其他匹配路径可能没有同样保护。见 [Location 与继承](./01-core/03-Nginx配置上下文指令继承变量Location与Reload.md)。
+3. 普通前缀 Location 中，`proxy_pass` 带 URI 时用该 URI 替换匹配的规范化路径部分；不带 URI 时通常传递原请求 URI，已发生 Rewrite 等情形需单独分析。正则 Location、变量和命名 Location 不能机械套用这条简化规则。[官方 URI 规则](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_pass)。
+4. 不能全部重试。要同时判断失败阶段、配置允许的状态、尝试次数、剩余时间，以及请求是否可能已产生副作用；已向客户端发送响应后也不能任意切换。见 [Upstream 与重试](./02-proxy-content/04-Nginx反向代理Upstream负载均衡健康与重试.md)。
+5. 响应 Buffer 可以先从上游读取，再逐步发送给慢客户端，减少上游连接占用；代价是内存、临时磁盘与可能的流式等待。它不是整份响应必须读完才能发送，也不是开启后必定更快。
+6. `proxy_cache_bypass` 控制本次是否从缓存读取；`proxy_no_cache` 控制本次上游响应是否写入缓存。保护个性化响应时往往要分别考虑这两个方向。[缓存指令](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_cache_bypass)。
+7. 一条 HTTP/2 连接能承载多个并发 Stream。只限连接数，仍可能产生大量请求、内存和上游工作；需结合协议并发流与业务并发一起限制。
+8. SSE 要及时刷新并处理心跳；WebSocket 需要正确升级并维持隧道；gRPC 按 HTTP/2 与对应代理模块工作。连接、读写间隔和业务总时长不是一个超时，不能复制同一份 Buffer/超时配置。见 [流式协议](./03-protocols/16-Nginx-WebSocket-SSE-gRPC-FastCGI与流式代理.md)。
+9. 名称可能只在加载配置时解析，也可能受 Resolver 缓存或连接复用影响。先查实际解析模式、TTL、支持的动态 Upstream 能力与存量连接，不把修改 DNS 等同于即时换后端。见 [动态发现](./03-protocols/17-Nginx-DNS-Resolver动态Upstream与服务发现.md)。
+10. TLS Preread 在未解密的握手阶段读取可见信息；HTTP Path 在加密的应用数据中，不能直接读取。SNI 也不是在所有客户端和加密握手方案下都可见。
+11. 两边都有：客户端到 Nginx、Nginx 到 Upstream 是独立连接与复用配置。一边启用 Keepalive，不会自动保证另一边建立连接池。
+12. 先按时间线查看 accept/连接槽、文件描述符、Worker 事件循环、Upstream 连接与响应等待，再关联网络重传、队列和限流。CPU 低只能排除一部分计算瓶颈，不能证明没有排队。
+13. 关联 `$request_time`、上游连接/首响应/响应时间与应用 Trace；多次重试的字段可能包含多个值。注意请求体接收、客户端慢读和流式持续时间，不把两个时间简单相减就当成网关纯 CPU 时间。见 [日志与排障](./04-production/19-Nginx日志指标Tracing调试与故障排查.md)。
+14. Ingress 只是声明。还要查是否有负责它的 Controller、IngressClass、事件、后端 Endpoint、配置生成/Reload 结果以及实际数据面。对象存在不能证明已被协调。
+15. 普通同步文件 I/O、阻塞 SDK/C 库、长 CPU 循环、大 JSON/正则计算仍可能卡住 Worker。协程只对支持让出执行权的路径有效，不能自动改造任意函数。见 [脚本扩展边界](./01-core/21-Nginx模块动态模块njs-Lua-OpenResty与扩展边界.md)。
 
 ## 5. 与 Higress/Envoy 的边界
 

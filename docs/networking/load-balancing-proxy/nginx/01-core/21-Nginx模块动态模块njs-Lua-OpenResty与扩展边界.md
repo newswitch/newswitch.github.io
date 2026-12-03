@@ -98,6 +98,17 @@ log_by_lua*
 
 不同阶段允许的 API 不同，Filter/Log 阶段尤其受限制。
 
+### 6.1 OpenResty 的版本不能照抄普通 Nginx
+
+2026-12-03 的 OpenResty 正式发行是 1.31.9.1。它同时组合特定 Nginx、LuaJIT、Lua 模块及补丁，
+版本号不是可任意拆装的四个独立升级开关。
+[官方发行包](https://openresty.org/en/download.html)。
+
+升级应比较完整构建清单：二进制路径、`-V` 编译信息、动态模块、Lua 库、FFI 依赖和系统 TLS 库。
+应用没有改 Lua 源码，不代表 C ABI、Cosocket 行为或脚本依赖完全没变。
+仅让 `nginx -t` 成功，验证的是配置可解析；还需要请求阶段、连接复用、流式输出和退出排空的行为回归。
+不要把普通 Nginx 的 `.so` 直接复制进 OpenResty，也不要把两套安装目录中同名二进制混用。
+
 ## 7. 共享字典与状态
 
 Lua Shared Dict 位于共享内存，适合缓存小型共享状态和限流计数，但：

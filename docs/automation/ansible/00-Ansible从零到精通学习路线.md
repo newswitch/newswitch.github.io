@@ -20,7 +20,19 @@ Ansible 的入门门槛是写出一段 YAML，生产门槛则是证明它只改�
 → 保存日志、差异、版本与验收证据
 ```
 
-## 1. Ansible 适合解决什么问题
+## 1. 版本与运行环境 {/* #版本与运行环境 */}
+
+截至 2026-12-03，`ansible-core` 的正式补丁为 2.22.1；社区 Ansible 15 建立在 Core 2.22 上。
+两者不是同一套版本号：Core 提供执行引擎和内置能力，社区发行包再组合 Collections，
+AWX/AAP 的 Execution Environment 还要固定 Python、系统库与客户端 SDK。
+[Core 2.22.1](https://github.com/ansible/ansible/releases/tag/v2.22.1)、
+[Ansible 15 迁移说明](https://docs.ansible.com/projects/ansible/15/porting_guides/porting_guide_15.html)。
+
+2.22 已加入 Python 3.15 支持，并停止支持控制端 Python 3.12。
+控制端能启动，不代表目标机解释器和所有 Collection 都兼容；升级时分别核对三者，不能只执行一次 `pip install -U`。
+新引擎还有输出脱敏与结果处理变化，见 [Secret 治理](./02-reuse-security/08-Vault-Become与Secret治理.md)。
+
+## 2. Ansible 适合解决什么问题 {/* #1-ansible-适合解决什么问题 */}
 
 | 场景 | 适合度 | 原因 |
 | --- | --- | --- |
@@ -34,7 +46,7 @@ Ansible 的入门门槛是写出一段 YAML，生产门槛则是证明它只改�
 
 先判断对象是否有可靠模块。`command` 和 `shell` 可以执行任何命令，却把状态判断、转义、幂等和错误分类都交还给作者。
 
-## 2. 学习顺序
+## 3. 学习顺序 {/* #2-学习顺序 */}
 
 | 阶段 | 文章 | 学完后的能力 |
 | --- | --- | --- |
@@ -54,7 +66,7 @@ Ansible 的入门门槛是写出一段 YAML，生产门槛则是证明它只改�
 | 14 | [可观测、审计与故障排查](./03-production-scale/14-可观测审计与故障排查.md) | 按解析、连接、权限、模块和业务层定位故障 |
 | 15 | [Linux 基线批量治理综合项目](./04-quality-platform/15-Linux基线批量治理综合项目.md) | 完成可测试、可灰度、可回退的真实项目 |
 
-## 3. 命令参考
+## 4. 命令参考 {/* #3-命令参考 */}
 
 命令的共同连接、提权、Inventory 和 Vault 参数很多，学习时先理解语义，再查固定版本的 `--help`：
 
@@ -69,7 +81,7 @@ Ansible 的入门门槛是写出一段 YAML，生产门槛则是证明它只改�
 - `ansible-pull`：由节点主动拉取并执行仓库内容。
 - `ansible-console`：交互执行，生产中应严格限制。
 
-## 4. 三个贯穿始终的问题
+## 5. 三个贯穿始终的问题 {/* #4-三个贯穿始终的问题 */}
 
 每次执行前都必须回答：
 
@@ -77,7 +89,7 @@ Ansible 的入门门槛是写出一段 YAML，生产门槛则是证明它只改�
 2. **变化是什么**：模块怎样判断当前状态与期望状态，Check/Diff 能覆盖多少？
 3. **失败怎么办**：单主机失败、批次失败、控制端中断和重跑分别产生什么结果？
 
-## 5. 实验环境
+## 6. 实验环境 {/* #5-实验环境 */}
 
 ```text
 控制节点：Linux/WSL 虚拟机，固定 ansible-core 版本
@@ -89,7 +101,7 @@ Ansible 的入门门槛是写出一段 YAML，生产门槛则是证明它只改�
 
 不要从关闭 SSH Host Key 检查、共享 root 密钥和直接操作生产主机开始。实验也应建立 `known_hosts`、普通自动化用户、有限 sudo 和明确的 Inventory。
 
-## 6. 掌握标准
+## 7. 掌握标准 {/* #6-掌握标准 */}
 
 - [ ] 能从配置搜索顺序解释当前 `ansible.cfg` 来自哪里。
 - [ ] 能用 `ansible-inventory --graph --vars` 验证主机和变量。
@@ -103,7 +115,7 @@ Ansible 的入门门槛是写出一段 YAML，生产门槛则是证明它只改�
 - [ ] 能从 `-vvvv` 输出区分 Inventory、SSH、sudo、Python 和模块故障。
 - [ ] 执行记录能关联代码提交、Inventory 快照、Collection 锁定版本和变更单。
 
-## 7. 专项实践
+## 8. 专项实践 {/* #7-专项实践 */}
 
 完成综合项目后，将相同的目标范围、幂等、批次、Secret 和验收模型迁移到具体技术栈：
 
@@ -111,7 +123,7 @@ Ansible 的入门门槛是写出一段 YAML，生产门槛则是证明它只改�
 - [Ansible 自动化批量部署 MySQL](../../data-systems/databases/mysql/deployment/10-Ansible自动化批量部署MySQL.md)：仓库、配置、初始化门禁、滚动变更和数据库验收。
 - [AI Infra 诊断工具综合项目](../05-AI-Infra诊断工具综合项目.md)：把 Ansible 的批量编排与 Python/Kubernetes/Prometheus 证据采集结合。
 
-## 8. 官方资料
+## 9. 官方资料 {/* #8-官方资料 */}
 
 - [Ansible Core 文档](https://docs.ansible.com/projects/ansible-core/devel/index.html)
 - [Ansible Community 文档](https://docs.ansible.com/ansible/latest/index.html)

@@ -67,6 +67,17 @@ conftest test --policy policy/ examples/
 
 本地、Pre-commit 和 CI 使用同一精确版本及校验来源。容器镜像使用 Digest；官方当前镜像为 `openpolicyagent/conftest`，旧 `instrumenta/conftest` 已停止维护。
 
+### 8.1 CLI 版本与内嵌引擎不能混为一谈
+
+Conftest 0.71.1 的源码依赖 OPA 1.21.1，而不是当日独立发行的 OPA 1.23.0。
+所以 `opa test` 成功、`conftest test` 失败时，要先比较内嵌引擎、解析后的 Input、Namespace 与加载的 Data，
+不要先删除正确的规则。若新策略用了较新的内置函数或能力，CI 也必须有相应支持。
+[0.71.1 依赖证据](https://github.com/open-policy-agent/conftest/blob/v0.71.1/go.mod)。
+
+**自检：升级机器上的 opa 二进制，会同步升级 Conftest 的求值引擎吗？**
+
+不会。需要升级并验证 Conftest 自己的发行包；两个 CLI 应分别固定版本和制品校验值。
+
 ## 9. Parser 决定 Input Schema
 
 Conftest 会按扩展名推断 Parser，也可显式指定：

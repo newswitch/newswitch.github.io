@@ -49,6 +49,17 @@ terraform {
 
 `required_version` 约束 CLI；`required_providers` 约束 Provider 来源和版本。两者不能相互替代。
 
+### 2.1 约束允许升级，不代表已经固定环境
+
+上面的 `>= 1.8, < 2.0` 是语法示例，也允许比 1.8 新得多的 CLI；它并不证明当前使用的就是 1.8，
+也不会把运行器锁到某个补丁。精确 CLI 选择应进入 CI 镜像摘要或工具链清单，Provider 则由锁文件记录选择和校验值。
+不要把“约束里出现旧下界”直接判断成“项目运行旧版本”。
+
+OpenTofu 1.13 提供 Windows ARM64 发行包，但 `tofu version` 成功后，`init` 仍可能因某个 Provider 没有
+`windows_arm64` 包而失败。先查 Provider 平台发行，不要修改锁文件中的 Hash 来绕过校验。
+同版中 `remote-exec`、`file` 的 WinRM 连接已被移除；这不表示 Packer/Ansible 的 WinRM 同时被移除。
+[OpenTofu 1.13 平台与连接变化](https://opentofu.org/blog/opentofu-1-13-0/)。
+
 ## 3. Provider 为什么风险很高
 
 Provider 是独立可执行插件，通常继承当前进程的环境变量、网络和云凭据，并能调用外部 API。一个恶意或被替换的 Provider 不只是生成错误 Plan，还可能读取 Secret 或直接访问账号资源。

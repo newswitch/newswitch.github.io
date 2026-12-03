@@ -22,7 +22,13 @@ tags: [GitLab Runner, Executor, Docker, Kubernetes]
 
 ## 3. 注册与认证
 
-使用当前 GitLab 推荐的 Runner 创建/认证流程，Token 最小权限、可轮换，不写镜像和日志。旧注册方式随版本可能弃用，以官方文档为准。
+当前流程先在 GitLab 创建 Runner，再用该 Runner 的认证 Token 将执行器注册到实例。
+认证 Token 通常带 `glrt-` 前缀，与旧式项目/组 Registration Token、Job Token、访问 API 的个人 Token 不是一类凭据。
+[Runner 注册流程](https://docs.gitlab.com/runner/register/)。
+
+Runner 的 Tag、保护级别和 Scope 应在创建/管理端明确配置，不能沿用一份旧注册脚本就假定隔离条件全部生效。
+认证 Token 只交给对应 Runner，不能写进镜像、Git 或 Job 日志；泄露后按 Runner 身份轮换。
+升级时同时固定 GitLab、Runner 与 Runner Helper 镜像，保留 `config.toml` 的受控备份，并验证任务获取与 Executor 准备。
 
 ## 4. Kubernetes
 

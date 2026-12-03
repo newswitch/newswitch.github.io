@@ -25,7 +25,17 @@ Argo Workflows 是运行在 Kubernetes 上的工作流编排引擎，用 Workflo
 | 9 | [事件、CI、Argo CD 与系统边界](./09-事件CI-ArgoCD与系统边界.md) | 串联事件、构建、任务与交付 |
 | 10 | [AI Infra 批处理综合项目](./10-AI-Infra批处理综合项目.md) | 编排数据准备、GPU 推理和评估 |
 
-## 2. 核心原则
+## 2. 正式版本与旧模板 {/* #正式版本与旧模板 */}
+
+2026-12-03 的正式补丁为 4.1.7。本路线的执行模型仍成立，但从 3.x 升级时，
+旧 Cron 与同步字段、Python SDK、CRD 校验和认证会话都有需要单独核对的变化。
+[4.1.7 发行](https://github.com/argoproj/argo-workflows/releases/tag/v4.1.7)、
+[固定版本升级指南](https://github.com/argoproj/argo-workflows/blob/v4.1.7/docs/upgrading.md)。
+
+在线默认文档可能已经包含下一版本条目；不能把尚未采用的 4.2 行为当成 4.1.7 的实际语义。
+Controller、Server、Executor、CLI 和 CRD 应作为受测组合固定，再用现有模板验证行为，而不是仅确认 Pod 能运行。
+
+## 3. 核心原则 {/* #2-核心原则 */}
 
 - Workflow 状态存于 Kubernetes API/归档库，Artifact 数据存于制品仓库，两者不是同一个备份对象。
 - 重试只适合可识别的瞬时故障；任务本身必须幂等或带唯一操作键。
@@ -33,6 +43,6 @@ Argo Workflows 是运行在 Kubernetes 上的工作流编排引擎，用 Workflo
 - Controller 高可用不等于无限并行；API Server、Pod 调度、存储和下游都有容量上限。
 - GPU 任务要同时考虑设备资源、显存、拓扑、数据供给和队列公平性。
 
-## 3. 官方资料
+## 4. 官方资料 {/* #3-官方资料 */}
 
 - [Argo Workflows Documentation](https://argo-workflows.readthedocs.io/)

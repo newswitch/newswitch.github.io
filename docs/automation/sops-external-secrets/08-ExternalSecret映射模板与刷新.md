@@ -24,6 +24,16 @@ tags: [External Secrets Operator, ExternalSecret, Template, Refresh, Kubernetes]
 
 加入抖动并关注控制器实际实现/版本能力，避免数万对象同一时刻刷新。
 
+### 3.1 刷新、同步和应用生效是三件事
+
+升级 ESO 时，刷新行为以所选版本的 CRD Schema 和控制器实现为准，不把文档里的 `latest` 当成已安装能力。
+先确认该对象支持的 `refreshPolicy` 与 `refreshInterval`，再区分周期读取、仅对象变更时读取和创建后不再周期更新等策略。
+[ExternalSecret 资源定义](https://external-secrets.io/latest/api/externalsecret/)。
+
+一次远端值轮换的证据链是：后端版本变化 → 控制器成功读取 → 目标 Secret 更新 → 应用重新加载。
+环境变量通常在进程创建时注入，不会因 Secret 已更新而自动改值；卷文件更新也不等于进程已经重新打开它。
+因此“Ready=True”不能单独证明业务正在使用新凭据，见 [工作负载轮换](./09-Kubernetes工作负载轮换与一致性.md)。
+
 ## 4. 目标生命周期
 
 明确目标 Secret 由 ESO 创建、合并还是接管；ExternalSecret 删除、Store 不可用或远端 Key 删除时，目标应保留、删除还是报错。错误的删除策略可能导致大面积 Pod 重启或继续使用过期值。

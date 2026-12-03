@@ -12,7 +12,12 @@ tags: [SpringBoot, RabbitMQ, AMQP, 消息可靠性]
 
 ## 1. 交换器、队列与客户端
 
-引入 `spring-boot-starter-amqp`，RabbitTemplate 发消息，监听容器管理连接、信道和消费。交换器按 binding 路由，队列承载等待处理的数据；双方声明的名称、类型、持久化参数必须一致。
+本篇固定 Boot **4.1.1**，使用 `spring-boot-starter-amqp`、RabbitTemplate 和 AMQP 0.9 监听容器。
+升级到 **4.2** 并保留这条协议路径时，应改用 `spring-boot-starter-rabbitmq`；原名 Starter 在 4.2 中面向通用 AMQP 1.0。
+RabbitMQ 的 AMQP 1.0 集成则是另一个选择，不能把客户端确认和消费语义无条件照搬。
+[协议与 Starter 迁移](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.2-Release-Notes)。
+
+交换器按 binding 路由，队列承载等待处理的数据；双方声明的名称、类型、持久化参数必须一致。
 
 ```properties
 spring.rabbitmq.host=127.0.0.1

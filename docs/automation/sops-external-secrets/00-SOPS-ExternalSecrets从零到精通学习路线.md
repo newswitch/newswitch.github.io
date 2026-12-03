@@ -26,7 +26,18 @@ SOPS 与 External Secrets Operator（ESO）解决的是相邻但不同的问题�
 | 10 | [可观测、容量与故障排查](./10-可观测容量与故障排查.md) | 定位后端、控制器和应用层问题 |
 | 11 | [生产 Secret 交付综合项目](./11-生产Secret交付综合项目.md) | 串联 GitOps、Vault、ESO 与发布 |
 
-## 2. 掌握标准
+## 2. 版本与制品边界 {/* #版本与制品边界 */}
+
+截至 2026-12-03，SOPS 的正式发行是 3.13.3；ESO 官方 Chart 2.15.0 的 `appVersion` 为 `v2.15.0`。
+二者独立发布，SOPS 升级不意味着集群控制器已升级。
+[SOPS 发行及验证材料](https://github.com/getsops/sops/releases/tag/v3.13.3)、
+[ESO 同版 Chart 元数据](https://github.com/external-secrets/external-secrets/blob/helm-chart-2.15.0/deploy/charts/external-secrets/Chart.yaml)。
+
+Chart 版本、实际镜像摘要和 CRD API 版本仍是三个维度：覆盖了镜像 Tag，就可能偏离 Chart 的默认组合；
+`appVersion` 为 2.x，也不表示 YAML 应写成 `external-secrets.io/v2`。
+升级前检查实际安装的 CRD、served/storage 版本、Webhook 和 Provider 身份，不按软件大版本猜 API 名称。
+
+## 3. 掌握标准 {/* #2-掌握标准 */}
 
 - [ ] 能说明密文、数据密钥和主密钥的关系。
 - [ ] SOPS 配置、文件路径和接收者变更均经过评审。
@@ -35,7 +46,7 @@ SOPS 与 External Secrets Operator（ESO）解决的是相邻但不同的问题�
 - [ ] 能解释刷新成功、Kubernetes Secret 更新和应用生效的时间差。
 - [ ] 后端不可用、密钥丢失和控制器故障都有恢复方案。
 
-## 3. 官方资料
+## 4. 官方资料 {/* #3-官方资料 */}
 
 - [SOPS](https://github.com/getsops/sops)
 - [External Secrets Operator Documentation](https://external-secrets.io/latest/)

@@ -151,6 +151,10 @@ JVM 按执行、状态、回收和启动优化阅读：
 
 ## 5. 环境与版本
 
+JDK 25 仍是本系列的 LTS 基线。Java 27 虽已正式发布，但属于非 LTS，不能把“数字更大”与“维护周期更长”等同。
+发行商、支持方式和补丁渠道还需分别选择，Oracle 的生命周期表不能直接当成所有 OpenJDK 发行商的统一承诺。
+[Java 支持路线](https://www.oracle.com/java/technologies/java-se-support-roadmap.html)。
+
 | 项目 | 约定 |
 | --- | --- |
 | 语言和运行时 | JDK 25，关闭 Preview 功能 |

@@ -10,7 +10,18 @@ tags: [OPA, Conftest, Rego, Policy as Code, DevSecOps, 学习路线]
 
 Open Policy Agent（OPA）是通用策略决策引擎：业务系统提供结构化输入，OPA 结合策略和外部数据返回决策。Conftest 将同一类 Rego 策略用于配置文件和 IaC 的离线/CI 测试。它们不是扫描器本身，而是把组织规则写成可版本、可测试、可审计的代码。
 
-## 1. 学习顺序
+## 1. 版本与语言基线 {/* #版本与语言基线 */}
+
+2026-12-03 核对的正式版本为 OPA 1.23.0、Conftest 0.71.1。
+本系列使用 Rego v1；不要拿旧博客中的隐式规则体语法直接替换 `if`、`contains`。
+[OPA 发行](https://github.com/open-policy-agent/opa/releases/tag/v1.23.0)、
+[Conftest 发行](https://github.com/open-policy-agent/conftest/releases/tag/v0.71.1)。
+
+Conftest 不是调用系统 PATH 中的 `opa`：0.71.1 的构建依赖为 OPA 1.21.1。
+同一规则应在实际离线检查器、Bundle 构建器和生产决策引擎中分别验证，而不是只记录开发机的 OPA 版本。
+[同版依赖清单](https://github.com/open-policy-agent/conftest/blob/v0.71.1/go.mod)。
+
+## 2. 学习顺序 {/* #1-学习顺序 */}
 
 | 阶段 | 文章 | 完成后能做什么 |
 | --- | --- | --- |
@@ -26,7 +37,7 @@ Open Policy Agent（OPA）是通用策略决策引擎：业务系统提供结构
 | 10 | [性能、Bundle 供应链与故障排查](./10-性能Bundle供应链与故障排查.md) | 控制延迟、分发和故障边界 |
 | 11 | [多技术栈策略平台综合项目](./11-多技术栈策略平台综合项目.md) | 治理 Terraform、Kubernetes 和 CI 制品 |
 
-## 2. 必须建立的边界
+## 3. 必须建立的边界 {/* #2-必须建立的边界 */}
 
 - OPA 返回决策；调用方或准入组件负责执行，执行点失败策略必须明确。
 - `undefined` 不等于 `false`，缺失字段不能默认当合规。
@@ -34,7 +45,7 @@ Open Policy Agent（OPA）是通用策略决策引擎：业务系统提供结构
 - Policy、基础数据、例外和 OPA/Conftest 版本都要可追溯。
 - 安全策略需要阻断，成本/规范策略可先告警；等级由风险决定。
 
-## 3. 学习完成后的验证
+## 4. 学习完成后的验证 {/* #3-学习完成后的验证 */}
 
 - 能区分 PDP、PEP、控制面和 Decision Log，并说明故障时谁负责执行；
 - 能用 Rego v1 编写稳定结构化决策，正确处理 Undefined、Set 和 Data；
@@ -44,7 +55,7 @@ Open Policy Agent（OPA）是通用策略决策引擎：业务系统提供结构
 - 能对 Terraform Plan 的 Unknown/Replace 和 Kubernetes AdmissionReview 编写策略；
 - 能沿 PEP、Input、Policy、Data、Bundle、Runtime 分层排障并重放决策。
 
-## 4. 官方资料
+## 5. 官方资料 {/* #4-官方资料 */}
 
 - [Open Policy Agent Documentation](https://www.openpolicyagent.org/docs/latest/)
 - [Conftest Documentation](https://www.conftest.dev/)

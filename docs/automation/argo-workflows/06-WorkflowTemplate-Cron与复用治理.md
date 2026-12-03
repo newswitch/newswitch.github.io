@@ -38,6 +38,25 @@ tags: [Argo Workflows, WorkflowTemplate, CronWorkflow, 治理, 平台工程]
 
 周期任务必须考虑：时区、夏令时、错过调度、并发策略、截止时间、暂停和重复执行。任务自身仍要按业务窗口幂等；Cron 控制器“只创建一次”不能证明外部操作只发生一次。
 
+### 4.1 Argo 4.x 不再接受旧的单数 schedule
+
+4.0 移除了此前弃用的 CronWorkflow `schedule` 字段，现行模板使用 `schedules` 列表。
+例如同一天内两个执行窗口，可以在 `spec` 中表达为：
+
+```yaml
+spec:
+  schedules:
+    - "0 2 * * *"
+    - "0 14 * * *"
+  timezone: Asia/Shanghai
+  concurrencyPolicy: Forbid
+```
+
+这只是 Cron 部分，不是完整可提交资源；仍需 `workflowSpec` 或对应模板引用。
+旧 Python SDK 也已从项目移除，官方推荐 Hera；升级控制器不等于旧 SDK 自动获得新字段支持。
+应检查最终生成的 YAML，而不仅看 Python 调用是否成功。
+[4.0 移除项](https://github.com/argoproj/argo-workflows/blob/v4.1.7/docs/upgrading.md#upgrading-to-v40)。
+
 ## 5. 治理门禁
 
 - 镜像只来自受信 Harbor 并按 Digest；

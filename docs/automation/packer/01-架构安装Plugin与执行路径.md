@@ -64,6 +64,17 @@ packer {
 
 版本范围只是示例，实际应根据受测版本制定。本地、CI 与应急重建必须使用相同 Packer 与 Plugin 组合，不能在构建时自动选择未知的最新版本。
 
+### 3.1 Core 与 Plugin 的升级边界
+
+截至 2026-12-03，Packer 正式补丁为 1.16.3。上面的范围允许新版本，并不等于固定在 1.14；
+它也不会自动固定独立 Builder Plugin。记录 Core、每个 Plugin、基础镜像 ID、构建器环境和模板 Commit，
+才能解释相同 HCL 为什么在两台机器上行为不同。
+[1.16.3 发行](https://github.com/hashicorp/packer/releases/tag/v1.16.3)。
+
+1.16.3 的内置 Null Builder 已不再接受 DSA/`ssh-dss` 密钥，相关配置会在校验阶段失败。
+外部 Plugin 在采用相应 SDK/密码库后才受到同类变化，不能仅凭 Core 版本推断所有 Plugin 已同时切换。
+应更换受支持的密钥类型并核对 Guest SSH 策略，而不是关闭身份校验或回退到未知旧包。
+
 ## 4. Plugin 声明与安装
 
 ```hcl

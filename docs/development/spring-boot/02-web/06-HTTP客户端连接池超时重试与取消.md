@@ -16,6 +16,15 @@ tags: [SpringBoot, RestClient, WebClient, 超时]
 
 MVC 中 WebClient 后立即 `block()`，当前线程仍阻塞。虚拟线程也不会让下游容量无限，连接数和并发仍需上限。
 
+### 1.1 Spring 7.1 与 Boot 4.2 的客户端迁移
+
+Spring 7.1 将 RestTemplate 标为待移除，Boot 4.2 的相应 Builder、自动配置及 TestRestTemplate 也进入弃用路径。
+同步调用优先分析 RestClient，响应式调用继续按 WebClient 的取消与连接器契约处理；不是把类名换掉就完成了连接池、拦截器和测试迁移。
+[Boot 客户端变化](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.2-Release-Notes)。
+
+本篇的同步/响应式选择和总时间预算仍然有效。迁移时重新验证连接租借、重试、错误映射、流式消费和关闭，
+尤其不要让测试仍使用旧构造路径，而生产已经切换到另一个 HTTP 实现。
+
 ## 2. 预算分解
 
 ```mermaid

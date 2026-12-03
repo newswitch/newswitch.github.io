@@ -114,6 +114,21 @@ CI Artifact
 
 使用模块原生 Secret 参数，并在最小范围设置 `no_log: true`。同时对 Callback、Artifact 保留时间和访问权限进行治理。
 
+### 6.1 Core 2.22：输出脱敏，不是改写业务值
+
+2.22 会登记已识别的敏感值，在屏幕、日志和任务结果的输出边界显示 `$REDACTED$`。
+任务中的变量、模板和模块仍使用真实值。模块参数上的 `no_log` 标记，不再意味着内部结果被替换成旧的
+`VALUE_SPECIFIED_IN_NO_LOG_PARAMETER`；依赖这个占位符做条件判断的代码要修改。
+[2.22 Secret Masking](https://docs.ansible.com/projects/ansible-core/2.22/playbook_guide/playbooks_secret_masking.html)。
+
+`register_secret` 可登记自定义敏感字符串，`mask_secrets` 用于处理输出；但它们不是密码管理器，
+不会加密目标文件，也不能追回登记之前已经泄露的数据。经过编码、截取或变形的新值也不能假定自动被识别。
+因此仍需 `no_log`、`diff: false`、最小文件权限，以及受控的 Callback 和 Artifact。
+
+**自检：日志里密码变成了占位符，目标模板文件里也是占位符吗？**
+
+不是。模板仍可写入真实密码。脱敏作用在可观察输出上，落盘文件必须另行控制权限、轮换和清理。
+
 ## 7. 目标端 Secret 发布
 
 ```yaml
