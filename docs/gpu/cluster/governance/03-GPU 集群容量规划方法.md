@@ -26,20 +26,26 @@ categories: 云原生
 
 **供给（Supply）**
 
+分开维护物理库存、健康可分配资源和当前观测设备集合。DCGM 指标条数会受重复抓取、MIG、Pod 映射和字段缺失影响，不能直接当库存。
+Kubernetes Allocatable 则是资源插件公布的调度单位，Time-Slicing 的逻辑份额也不等于物理卡数。
+
 ```promql
-count(DCGM_FI_DEV_GPU_UTIL)                    # 总卡数
-count(DCGM_FI_DEV_GPU_UTIL{Hostname=~"inf-.*"}) # 按池/主机名约定
+# 前提：已建立非 MIG 物理设备 Recording Rule；这里只数有效观测，不是库存
+count by (cluster) (site_gpu_device_util_ratio)
 ```
+
+规则生成见 [GPU 告警契约](../../../sre/observability/gpu/02-Prometheus%20GPU%20告警策略设计.md)，
+资源时间与分母见 [容量归因](../../../sre/observability/gpu/06-GPU容量利用率与多租户归因.md)。
 
 **需求（Demand）**
 
-- 已分配：`sum(kube_pod_resource_requests{resource="nvidia_com_gpu"})`（指标名以环境为准）
+- 已分配：按调度器/准入系统确认的有效资源请求统计，区分整卡、MIG Profile 和共享份额；不能简单相加应用容器与 Init Container 的所有请求
 - 排队：Kueue/Volcano Pending Workload 数、等待 GPU 的时长
 - 业务：vLLM `num_requests_waiting`、训练 Job 排队周报
 
 **效率**
 
-- 平均 / P95 `DCGM_FI_DEV_GPU_UTIL`
+- 相同型号与视图下的平均/P95 活动比例；4.9+ 默认使用 `DCGM_FI_DEV_GPU_UTIL_RATIO`，不是旧的百分数
 - 「高显存低利用率」时长（[第 41 篇](../../../sre/observability/gpu/04-GPU%20利用率低但显存占满怎么分析.md)）
 - 推理：KV 使用率与 TTFT（[第 42 篇](../../../sre/observability/gpu/05-大模型业务指标与%20GPU%20指标关联分析.md)）
 
@@ -48,15 +54,21 @@ count(DCGM_FI_DEV_GPU_UTIL{Hostname=~"inf-.*"}) # 按池/主机名约定
 ### 3.1 推理
 
 ```text
-所需 GPU ≈ ceil( 峰值 QPS × 单请求平均占用卡时 / 单卡可承载 QPS )
+副本数 = ceil(峰值请求/s ÷ 单副本在目标 SLO 下的请求/s)
+GPU 基础需求 = 副本数 × 每副本 GPU 数
+最终需求 = GPU 基础需求 + 经故障/滚动升级约束计算的预留
 ```
 
-实操更常用：
+单副本能力必须固定请求长度分布、输出长度、并行方式、缓存命中与硬件。比如峰值 120 请求/s，
+单副本在相同负载下满足 SLO 的能力为 30 请求/s，每副本 2 卡，则基础需求为 4 副本、8 卡；
+若需额外保留一个完整副本，至少再留 2 卡，不能把碎片卡数直接当可用副本。
 
-1. 压测单副本：给定 SLA 下的最大并发 / QPS
-2. 业务峰值并发 / 单副本并发 = 副本数
+验证顺序：
+
+1. 压测单副本：给定请求形状和 SLO 下的可持续请求/s
+2. 峰值请求/s ÷ 单副本可持续请求/s，向上取整得到副本数
 3. 副本数 × 每副本 GPU 数 = 推理池规模
-4. 加 20% 突发与滚动升级缓冲
+4. 按故障域、最大不可用、装载预热和增长确定预留，不把固定 20% 当通用保障
 
 ### 3.2 训练
 
@@ -64,22 +76,26 @@ count(DCGM_FI_DEV_GPU_UTIL{Hostname=~"inf-.*"}) # 按池/主机名约定
 并行度需求（世界大小）× 同时在跑作业数 ×（1 + 排队系数）
 ```
 
-排队系数看「平均等待 / 平均运行」；长期 >0.3 考虑扩训练池或降租户配额争抢。
+该乘式只是粗略需求模型。排队需要结合到达分布、运行时长、抢占、Gang/拓扑与等待 SLO，
+不能用一个固定的“平均等待/平均运行”阈值决定采购。
 
 ### 3.3 配额加总
 
 ```text
-Σ nominalQuota(各团队) ≤ 物理卡数 × 超卖系数
-超卖系数：无借用 ≈ 1.0；有 cohort 借用可略 >1，但受借贷限额约束
+按 ResourceFlavor 与调度单位核对：
+可同时准入的资源需求 ≤ 实际可调度容量
+Cohort 借用 = 在共享额度边界内重新分配闲置额度，不产生额外 GPU
 ```
 
-切忌：各团队 RQ 之和远大于物理卡且无队列准入 → Pending 风暴。
+`nominalQuota`、借贷限制和物理供给分别建账；借用不等于允许作业无条件占用超过真实容量的卡。
+保留扩容中额度时还应有明确 AdmissionCheck/就绪条件。
+[Kueue 配额与借用](https://kueue.sigs.k8s.io/docs/concepts/cluster_queue/)。
 
 ## 4. 决策表
 
 | 信号 | 动作 |
 |------|------|
-| 推理 TTFT 差 + GPU util 高 + KV 满 | 扩推理池或升规格 |
+| 推理 TTFT 差 + 活动高 + KV 压力高 | 按实例验证排队、抢占、请求形状和扩副本收益后再选择容量或配置调整 |
 | 训练长期排队 + 训练池 util 高 | 扩训练卡或错峰 |
 | 总 util 低但 Pending 多 | 检查污点/型号/Gang/配额碎片 |
 | 共享池低优占满、高优 Pending | 调 Priority / 池隔离 / 抢占 |
@@ -105,7 +121,9 @@ count(DCGM_FI_DEV_GPU_UTIL{Hostname=~"inf-.*"}) # 按池/主机名约定
 
 ## 7. 小结
 
-容量 = **测准单卡能力** × **业务峰值** × **缓冲**，再用监控验证「缺的是卡、是配额还是拓扑」。下一篇把钱算清楚：[成本与利用率](./04-GPU%20集群成本与利用率分析.md)。
+推理容量先用**业务峰值 ÷ 单副本在目标 SLO 下的能力**得到副本数，再乘每副本卡数并增加可兑现的预留。
+用监控继续验证「缺的是卡、是配额还是拓扑」，不能把单卡能力与业务峰值相乘作为卡数。
+下一篇把钱算清楚：[成本与利用率](./04-GPU%20集群成本与利用率分析.md)。
 
 ## 8. 参考与致谢 {/* #参考与致谢 */}
 

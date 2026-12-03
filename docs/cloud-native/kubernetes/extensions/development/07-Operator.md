@@ -560,11 +560,11 @@ graph TD
 
 - **Prometheus**：[kube-prometheus-stack](https://github.com/prometheus-community/helm-charts)、[VictoriaMetrics Operator](https://github.com/VictoriaMetrics/operator)
 - **Grafana**：[Grafana Operator](https://github.com/grafana-operator/grafana-operator)、[Grafana Tempo](https://github.com/grafana/tempo)
-- **Jaeger**：[Jaeger Operator](https://github.com/jaegertracing/jaeger-operator)、[OpenTelemetry](https://opentelemetry.io/)
+- **Jaeger**：旧 [Jaeger v1 Operator](https://github.com/jaegertracing/jaeger-operator) 已弃用并归档；新环境使用 Jaeger v2 的受支持部署方式，并按需用 [OpenTelemetry Operator](https://github.com/open-telemetry/opentelemetry-operator) 管理采集器与自动插桩，两者职责不同。
 
 **存储与数据管理**
 
-- **对象存储**：[MinIO Operator](https://github.com/minio/operator)、[Rook Ceph](https://rook.io/)
+- **对象存储**：[Rook Ceph](https://rook.io/)；[MinIO Operator](https://github.com/minio/operator) 社区仓库已归档，旧环境应单独评估维护和迁移，不作为新部署的默认推荐。
 - **块存储**：[Longhorn](https://longhorn.io/)、[OpenEBS](https://openebs.io/)
 - **备份恢复**：[Velero](https://velero.io/)、[Kasten K10](https://kasten.io/)
 

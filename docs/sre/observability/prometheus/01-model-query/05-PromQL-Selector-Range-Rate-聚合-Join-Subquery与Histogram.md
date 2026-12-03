@@ -165,7 +165,21 @@ sum by (service) (rate(http_request_duration_seconds_count[5m]))
 
 Native Histogram 以一个结构化样本保存稀疏 Bucket，可减少经典 Histogram 为每个固定 Bucket 建 Series 的成本，并支持可合并分位数。启用前确认抓取、Remote Write、长期存储和查询链路均兼容。
 
-PromQL 对 Float Sample 和 Histogram Sample 的运算支持并不完全相同。升级后应为关键 Recording Rule 做回归测试，不能假设所有旧表达式自动等价。
+例如 Native Histogram 的 P99 可写为：
+
+```promql
+histogram_quantile(
+  0.99,
+  sum by (service) (rate(http_request_duration_seconds[5m]))
+)
+```
+
+这里查询结构化 Histogram 本身，不是 `_bucket`，聚合也不需要经典桶的 `le`。
+两种格式不能只通过删改后缀互换：要先确认客户端实际暴露的样本类型。
+
+同一窗口若混入 Float 与 Histogram，部分函数会忽略或移除该组结果，并通过查询 Warning 说明原因。
+这时面板空白不等于业务零流量。升级埋点后，应查看 API 的告警信息并回归关键 Recording Rule。
+[Histogram 函数语义](https://prometheus.io/docs/prometheus/latest/querying/functions/#histogram_quantile)。
 
 ## 11. Subquery
 

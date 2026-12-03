@@ -84,6 +84,16 @@ vLLM-Ascend还提供MS Service Metric集成，可通过函数Hook暴露NPUModelR
 
 任何自定义Hook都必须满足：指标采集失败不能影响推理主路径。
 
+### 4.1 NPU 与 GPU 不能只按同名“利用率”合并
+
+为 NPU 采集保留 Exporter、驱动/CANN、硬件型号、实体和原始单位；设备计算活动、HBM 已用容量、
+HBM 接口活动和 HCCL 等待是不同信号。先确认导出器对物理设备、虚拟切分与容器的测量范围，再建立归一化规则。
+
+例如 GPU 的 DCGM 4.9 默认指标已经从百分数/MiB 迁到 Ratio/Byte，不能让同一看板继续对两个厂商都套阈值 80 或 8000。
+缺失、不可用、零值分别显示，并通过 Pod UID、物理设备和 Rank 的有效时间映射关联，不按容器内的 `device=0` 直接 Join。
+对照 [DCGM 字段迁移](../../../sre/observability/gpu/01-DCGM%20Exporter%20GPU%20监控指标详解.md)
+与 [容量统计口径](../../../sre/observability/gpu/06-GPU容量利用率与多租户归因.md)。
+
 ## 5. NPU指标怎样与Pod对应
 
 设备Exporter通常从节点侧采集物理NPU，vLLM指标来自Pod。二者需要映射：

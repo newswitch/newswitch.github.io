@@ -72,7 +72,11 @@ scrape_configs:
       - targets: ["api:8080"]
 ```
 
-是否启用要同时验证 Client Library、Remote Write 接收端、查询和长期存储的兼容性。它不是把经典 Histogram 自动变小的开关。
+3.9 起，旧 `--enable-feature=native-histograms` 已不再替代上述配置。
+如果需要经 Remote Write 转发，还要核对 `send_native_histograms` 与接收端支持；
+抓取开关不会自动改变远程链路。是否启用要同时验证 Client Library、查询和长期存储，
+它不是把经典 Histogram 自动变小的开关。
+[Native Histogram 版本边界](https://prometheus.io/docs/specs/native_histograms/)。
 
 ## 4. Scrape 的一次完整过程
 
@@ -91,7 +95,7 @@ scrape_configs:
 → 更新up、scrape_duration_seconds等自监控指标
 ```
 
-`scrape_interval` 是调度间隔，`scrape_timeout` 必须小于间隔。每次抓取都接近 Timeout，会造成数据间断和持续压力，不能只把 Timeout 调得更长。
+`scrape_interval` 是调度间隔，`scrape_timeout` 不能大于间隔，通常应留出余量。每次抓取都接近 Timeout，会造成数据间断和持续压力，不能只把 Timeout 调得更长。
 
 ```yaml
 global:

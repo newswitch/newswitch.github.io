@@ -14,22 +14,30 @@ OpenTelemetry 负责生成、规范和输送 Trace；Tempo 与 Jaeger 负责接�
 
 很多旧资料描述 `Jaeger Agent → Collector → Elasticsearch/Cassandra`。这是 Jaeger v1 的经典架构。当前 Jaeger v2 基于 OpenTelemetry Collector 的组件模型构建，配置和扩展方式已明显变化；学习时应标明版本，不能把 v1 参数直接套到 v2。
 
-Tempo 也在演进。除单体部署外，当前微服务模式引入 Kafka 兼容的持久队列、Live Store 与 Block Builder。旧架构图或旧 Helm 值可能仍以 Ingester 为中心，实际部署必须以目标版本文档为准。
+本篇以正式 Tempo 3.1.1、Jaeger 2.23.0 为当前架构入口。
+Tempo 3.0 已替换 Ingester/Compactor 架构；微服务模式引入 Kafka 兼容的持久队列、Live Store 与 Block Builder。
+2.x 配置和旧 Helm 值不能直接当成 3.x 的部署输入。
+[Tempo 发行](https://github.com/grafana/tempo/releases/tag/v3.1.1)、[Jaeger 当前架构](https://www.jaegertracing.io/docs/2.23/architecture/)。
 
 ## 2. Tempo 单体模式
 
-单体模式把 Distributor、Ingester、Querier、Query Frontend、Compactor 等逻辑组件放在一个进程中：
+3.x 单体使用 `target: all`，将所需的 Distributor、Live Store、查询与后台组件运行在同一进程。
+它不需要 Kafka，也不运行仅微服务需要的独立 Block Builder：
 
 ```text
 OTLP
 → Tempo monolithic
    ├─ 接收与校验
-   ├─ 内存/WAL 缓冲和构建 Block
+   ├─ 进程内推送到 Live Store / Metrics Generator
+   ├─ 缓冲与刷新 Trace 数据
    ├─ 对象存储
    └─ TraceQL/Trace ID 查询
 ```
 
-它适合本地学习、测试和规模较小的环境。可运行多个相同实例形成高可用单体，但写入、查询和后台任务不能独立扩缩容。
+它适合本地学习、测试和较小规模，组件共享资源，不能独立扩缩容。
+旧的 Scalable Single Binary 模式在 3.0 已移除，不能把多个 `target: all` 实例简单放在负载均衡后就当成原来的高可用单体。
+生产高可用应按微服务的持久队列、分区、Live Store 和查询路径设计。
+[3.x 部署模式](https://grafana.com/docs/tempo/latest/reference-tempo-architecture/deployment-modes/)。
 
 ## 3. Tempo 当前微服务路径
 
@@ -47,7 +55,7 @@ Grafana/Client → Query Frontend → Querier
                  └─ 对象存储查询历史 Block
 
 后台：Backend Scheduler/Worker → Compaction、Retention 等任务
-可选：Metrics Generator → Span Metrics / Service Graph / Exemplars
+可选：Kafka → Metrics Generator → Span Metrics / Service Graph / Exemplars
 ```
 
 持久队列把接收与 Block 构建解耦，能吸收短时波动，但同时引入队列容量、分区、副本、消费滞后和升级兼容性。对象存储仍是长期数据核心。

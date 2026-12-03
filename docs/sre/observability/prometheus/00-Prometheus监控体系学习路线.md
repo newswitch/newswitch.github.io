@@ -18,8 +18,20 @@ Application / Exporter
 → Head/WAL/TSDB Block
 → PromQL与Rules
 → Alertmanager路由、抑制、分组、Silence
-→ Grafana与OnCall
+→ Grafana与值班通知系统
 ```
+
+截至 2026-12-03，Prometheus 正式功能线为 3.16.0，仍受支持的 LTS 为 3.13，补丁为 3.13.5；
+3.5 LTS 已于 2026-07-31 结束支持。生产可按维护周期选择受支持 LTS，而不是把最新功能版当成唯一选择。
+Alertmanager 0.35.1、Grafana 13.3.2、Prometheus Operator 0.95.2 是各自独立的发布坐标，
+还需与 Chart、CRD、插件和现有规则匹配。
+[LTS 生命周期](https://prometheus.io/docs/introduction/release-cycle/)、
+[3.16.0 发行](https://github.com/prometheus/prometheus/releases/tag/v3.16.0)、
+[3.13.5 发行](https://github.com/prometheus/prometheus/releases/tag/v3.13.5)。
+
+Grafana OnCall OSS 已于 2026-03-24 归档，不再作为新建值班系统的默认组件。
+告警评估、Alertmanager 路由与人员排班是不同职责，可以分别选择受维护的实现。
+[OnCall OSS 项目状态](https://github.com/grafana/oncall#readme)。
 
 ## 1. P0：指标模型与告警链路
 

@@ -20,6 +20,15 @@ Application/Infrastructure
 → Grafana
 ```
 
+2026-12-03 的正式发行坐标为 Collector/Contrib 0.166.0、Alloy 1.22.0、Loki 3.7.11、Tempo 3.1.1、Jaeger 2.23.0。
+这些不是一个必须同步安装的版本矩阵：SDK、自动埋点、OTLP、语义约定、Collector 发行包和后端各自演进。
+[Collector 发行](https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.166.0)、
+[Alloy 发行](https://github.com/grafana/alloy/releases/tag/v1.22.0)、
+[Jaeger 2.23 文档](https://www.jaegertracing.io/docs/2.23/)。
+
+正式发行也不代表其中每个组件、信号和配置 Schema 都是 Stable。
+学习时先理解统一数据路径，再按实际组件核对成熟度；Tempo 3.x 的单体与微服务也不能套用 2.x 的 Ingester 图。
+
 ## 1. P0：统一证据链
 
 1. [日志、指标、Trace 与一次请求的统一证据链](./01-otel-foundations/01-日志指标Trace与一次请求的统一证据链.md)

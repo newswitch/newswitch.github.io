@@ -20,13 +20,18 @@ categories: 云原生
 | 业务排队 | `num_requests_waiting`、`request_queue_time_seconds` | 是否挤 |
 | 业务容量 | `kv_cache_usage_perc`、`num_requests_running` | 引擎是否饱和 |
 | 业务吞吐 | `prompt_tokens`、`generation_tokens` 速率 | 是否在出活 |
-| GPU 算力 | `GPU_UTIL`、`GR_ENGINE_ACTIVE`、`PIPE_TENSOR_ACTIVE` | 卡是否在算 |
-| GPU 显存 | `FB_USED` / `FB_FREE` | 权重+KV 空间 |
+| GPU 活动 | 4.10 默认 `DCGM_FI_DEV_GPU_UTIL_RATIO`、`DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO`、`DCGM_FI_PROF_TENSOR_UTIL_RATIO` | 分别观察设备、引擎与 Tensor 管线活动，不是同一个算力百分比 |
+| GPU 显存 | `DCGM_FI_DEV_FB_USED_BYTES` / `DCGM_FI_DEV_FB_FREE_BYTES` | 已用/空闲容量，不能单凭总量拆出权重与 KV |
 | GPU 健康 | 温度、功耗、Xid | 是否降频/故障 |
 
 关联键候选为 `node` / `pod` / `model` / GPU UUID，但要先确定指标实体和关联基数。共享 GPU 下，一个设备指标关联到多个 Pod 并不意味着每个 Pod 都独占这份用量；应结合 Pod UID、实例身份与有效时间，避免重复求和。统计口径见 [GPU 容量、利用率与多租户归因](./06-GPU容量利用率与多租户归因.md)。
 
 表中的名称是指标概念与常见命名，不保证所有 vLLM 版本原样提供。实际名称、单位、标签与废弃字段必须以当前引擎 `/metrics` 及对应版本文档为准，尤其不能把 0～1 比率和 0～100 百分比混用。
+
+DCGM 4.9 默认字段迁到 Ratio/Byte 等单位，4.10 的 Profiling 吞吐是 `*_BYTES_PER_SECOND` Gauge。
+旧面板与新字段比较时先统一物理量，不能对已是 Byte/s 的值再次求 rate。
+GPU/NPU 的同名“利用率”也不保证测量相同部件或窗口，应保留厂商原始字段，再在有明确契约时比较。
+[默认字段与单位](https://github.com/NVIDIA/dcgm-exporter/blob/4.10.0/etc/default-counters.csv)。
 
 ## 2. 典型关联模式
 

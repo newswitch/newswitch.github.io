@@ -39,6 +39,17 @@ Prometheus、Thanos Query 和 Mimir 都可提供兼容查询 API，但 HA 去重
 
 生产凭据通过 Secret 和 Provisioning 注入，不写入 Dashboard JSON。
 
+### 2.1 Grafana 13 的数据源与插件兼容
+
+截至 2026-12-03，正式补丁为 13.3.2。跨入 13 时，数据源自动化应使用 UID，
+旧的数字 ID API 已默认禁用；这与旧 `/api` 整体进入弃用阶段不是同一件事，不能说旧 API 已全部移除。
+[正式发行](https://github.com/grafana/grafana/releases/tag/v13.3.2)、
+[13.0 升级说明](https://grafana.com/docs/grafana/latest/upgrade-guide/upgrade-v13/upgrade-v13.0/)。
+
+插件需核对 React 19 兼容；Image Renderer 不再作为 Grafana 内部插件运行，要使用独立服务并配置匹配的认证。
+“Prometheus 能查到数据”不能证明截图、报告、插件面板和 Provisioning 全部可用。
+升级验证应覆盖数据源 UID、变量、告警跳转及这些附加路径，不能只看首页是否打开。
+
 ## 3. 从 SLO 到资源证据的看板结构
 
 ```text

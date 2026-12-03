@@ -2,7 +2,7 @@
 title: "DCGM Exporter GPU 监控指标详解"
 sidebar_label: "01. DCGM Exporter GPU 监控指标详解"
 sidebar_position: 1
-description: "GPU 集群没有指标，就无法做容量、排障和租户对账。推荐栈：DCGM → dcgm-exporter → Prometheus → Grafana。本文整理自 使用 DCGM 监控 Kubernetes 中的 GPU、About GPU Telemetry、DCGM Exporter。前置：G……"
+description: "解释 DCGM Exporter 4.10 的部署配套、默认指标与单位迁移、健康探针、MIG 实体和 Pod 归因边界。"
 tags: ["DCGM", "dcgm-exporter", "Prometheus", "GPU", "监控", "学习路线"]
 date: 2026-07-22 18:30:00
 categories: 云原生
@@ -33,6 +33,11 @@ GPU Operator 默认会部署 dcgm-exporter；也可单独 Helm 安装。
 
 ## 2. 部署方式
 
+当前正式入口为 Exporter 4.10.0，随包 DCGM 为 4.8.0，官方 Chart 也为 4.10.0。
+三个坐标分别记录；GPU Operator 用户应采用其支持的组合，不能越过兼容矩阵单独换镜像。
+[4.10.0 发行](https://github.com/NVIDIA/dcgm-exporter/releases/tag/4.10.0)、
+[固定 Chart](https://github.com/NVIDIA/dcgm-exporter/blob/4.10.0/deployment/Chart.yaml)。
+
 ### 2.1 已有 GPU Operator
 
 确认 DaemonSet / Pod 在跑：
@@ -46,67 +51,82 @@ kubectl get svc -A | grep dcgm
 
 ### 2.2 单独 Helm（官方 Telemetry 文档路径）
 
-先备 Prometheus（[Setting up Prometheus](https://docs.nvidia.com/datacenter/cloud-native/gpu-telemetry/latest/kube-prometheus.html)）：
-
-```bash
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm repo update
-helm install prometheus-community/kube-prometheus-stack \
-  --create-namespace --namespace prometheus \
-  --generate-name \
-  --set prometheus.service.type=NodePort \
-  --set prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=false
-```
-
-再装 dcgm-exporter（仓库名以当前文档为准，常见为 NVIDIA dcgm-exporter charts）：
+先按 [Prometheus 部署](../prometheus/03-deployment-scaling/09-二进制-systemd-Docker-Helm-Prometheus-Operator与kube-prometheus-stack.md)
+建立固定的 Stack/Operator 组合。下面只演示独立安装 Exporter；已有 Operator 管理的实例不要重复安装。
+生产另行准备资源、权限、抓取选择器、NetworkPolicy 和 TLS Values，不默认把 Prometheus 开成 NodePort：
 
 ```bash
 helm repo add gpu-helm-charts https://nvidia.github.io/dcgm-exporter/helm-charts
 helm repo update
-helm install --generate-name gpu-helm-charts/dcgm-exporter
+helm upgrade --install dcgm-exporter gpu-helm-charts/dcgm-exporter \
+  --version 4.10.0 \
+  --namespace gpu-monitoring --create-namespace
 ```
 
-中文博客早期示例用过 `gpu-monitoring-tools` 仓库；**以当前 [GPU Telemetry](https://docs.nvidia.com/datacenter/cloud-native/gpu-telemetry/latest/index.html) / GitHub 为准**。
+核对渲染出的 ServiceMonitor 是否被 Prometheus 选择，不能以 Helm 安装成功替代 Target 和指标验收。
 
 ### 2.3 Docker 快速验证
 
 ```bash
-DCGM_EXPORTER_VERSION=3.3.5-3.4.0   # 换成你环境可用标签
+DCGM_EXPORTER_IMAGE=nvcr.io/nvidia/k8s/dcgm-exporter:4.10.0
 docker run -d --rm \
-  --gpus all --net host --cap-add SYS_ADMIN \
-  nvcr.io/nvidia/k8s/dcgm-exporter:${DCGM_EXPORTER_VERSION}-ubuntu22.04 \
-  -f /etc/dcgm-exporter/dcp-metrics-included.csv
+  --name dcgm-exporter --gpus all --cap-add SYS_ADMIN \
+  -p 127.0.0.1:9400:9400 \
+  "$DCGM_EXPORTER_IMAGE"
 
 curl localhost:9400/metrics | head
 ```
 
-若主机已有 `nv-hostengine`（如部分 DGX），用 `-r localhost:5555` 连已有 agent，避免双开冲突；**exporter 内嵌 DCGM 版本 ≥ 主机 DCGM**。
+4.9 起正式镜像使用 Distroless，不再拼接旧 `-ubuntu22.04` 标签，也不能假设容器里有 Shell。
+上例仅绑定本机 9400；`SYS_ADMIN` 用于受控验证，生产按 DCGM/MIG/Profiling 的实际权限要求收敛。
 
-### 2.4 常用参数
+若已有 `nv-hostengine`，可连接单独管理的 Host Engine。客户端库不低于服务端只是连接的技术前提，
+不是任意两版都获支持的保证；应使用发行说明中经过测试的组合。
+桥接网络中容器内 `localhost` 指容器自身，不是宿主机。
+[版本兼容条件](https://docs.nvidia.com/datacenter/dcgm/latest/installation/install-dcgm-exporter.html)。
+
+### 2.4 健康探针与配置迁移
+
+4.10 的指标监听不再提供旧 `/health`。Chart 默认使用独立 HTTP 健康端口 9401，
+`/healthz` 用于启动/存活，`/readyz` 用于就绪。定制配置的 `server.listen_health` 必须与 Chart 的探针端口一致；
+即使 Metrics 使用 TLS/认证，也不能把同样的 Scheme 和路径机械复制给探针。
+4.9 的 Helm 参数已转向 `config` 与 `configMap`，旧 Values 不是简单原样继承。
+[4.9 配置迁移](https://github.com/NVIDIA/dcgm-exporter/releases/tag/4.9.0)、
+[4.10 探针迁移](https://github.com/NVIDIA/dcgm-exporter/releases/tag/4.10.0)。
+
+### 2.5 常用参数
 
 | 环境变量 / 参数 | 含义 |
 |-----------------|------|
 | `-f` / `DCGM_EXPORTER_COLLECTORS` | 采集字段 CSV（默认 counters 文件） |
 | `-a` / `DCGM_EXPORTER_LISTEN` | 监听地址，默认 `:9400` |
 | `-c` / `DCGM_EXPORTER_INTERVAL` | 采集间隔 ms，默认 30000 |
-| `-k` / `DCGM_EXPORTER_KUBERNETES` | 映射到 K8s Pod（生产建议开） |
+| `-k` / `DCGM_EXPORTER_KUBERNETES` | Kubernetes 资源映射；按目标版本的 true/false/auto 配置及所需实体视图选择 |
 | `-r` / `DCGM_REMOTE_HOSTENGINE_INFO` | 连接远程 hostengine |
 | `-d` | 监控哪些 GPU / MIG instance |
 
-K8s 中需挂载 kubelet pod-resources socket，Helm chart 一般已配好。
+K8s 映射需挂载 kubelet pod-resources socket，Helm chart 一般已配好。租户视图需要映射，
+独立物理卡视图则应避免混入 Pod/容器映射；不能把开启映射当成所有采集实例的统一生产设置。
 
 ## 3. 核心指标怎么读
 
-指标名随 DCGM / CSV 配置略有增减；下列为训练/推理值班最常用的一类。单位与标签以 `/metrics` HELP 行为准。
+下面按 4.10.0 的默认 CSV 解释，不把历史名称当成当前默认输出。
+4.9 已把利用率百分数改为 Ratio、显存 MiB 改为 Byte、时钟 MHz 改为 Hertz、能量 mJ 改为 Joule；
+4.10 又为四个 PCIe/NVLink Profiling 速率名补上 `PER_SECOND`。
+自定义 Collector 可保留部分旧名称，最终应同时核对 CSV、HELP/TYPE 和实际样本，而不是只改查询字符串。
+[固定字段与单位](https://github.com/NVIDIA/dcgm-exporter/blob/4.10.0/etc/default-counters.csv)。
 
 ### 3.1 利用率与 Profiling
 
 | 指标（示例） | 含义 |
 |--------------|------|
-| `DCGM_FI_DEV_GPU_UTIL` | 传统 GPU 利用率（%） |
-| `DCGM_FI_PROF_GR_ENGINE_ACTIVE` | Graphics/Compute Engine 活跃比例（0～1） |
-| `DCGM_FI_PROF_PIPE_TENSOR_ACTIVE` | **Tensor Core** 活跃比例 |
-| `DCGM_FI_PROF_DRAM_ACTIVE` | 显存带宽活跃比例 |
+| `DCGM_FI_DEV_GPU_UTIL_RATIO` | 物理设备活动比例，0～1；不是峰值 FLOPS 使用率 |
+| `DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO` | Graphics/Compute Engine 活跃时间比例 |
+| `DCGM_FI_PROF_TENSOR_UTIL_RATIO` | Tensor 管线活跃周期比例 |
+| `DCGM_FI_PROF_DRAM_UTIL_RATIO` | 显存接口忙于收发数据的周期比例，不是显存容量比例 |
+
+旧 `GPU_UTIL=80` 与新 `GPU_UTIL_RATIO=0.8` 不能共用阈值 80。
+引擎活动、Tensor 管线活动和显存接口活动分别观察不同部件，不能相互替代。
 
 博客用 `dcgmproftester` 打 FP16 Tensor 负载时，可见 GrActive 接近满载、Tensor 利用率升高——适合验收看板。
 
@@ -114,8 +134,9 @@ K8s 中需挂载 kubelet pod-resources socket，Helm chart 一般已配好。
 
 | 指标 | 含义 |
 |------|------|
-| `DCGM_FI_DEV_FB_USED` | Framebuffer 已用（MiB 量级，以 HELP 为准） |
-| `DCGM_FI_DEV_FB_FREE` | 空闲显存 |
+| `DCGM_FI_DEV_FB_USED_BYTES` | 已用显存 Byte，容量统计而不是传输速率 |
+| `DCGM_FI_DEV_FB_FREE_BYTES` | 空闲显存 Byte |
+| `DCGM_FI_DEV_FB_CAPACITY_BYTES` | 总 Framebuffer 容量；还要区分 Reserved 与可用分母 |
 
 推理「显存打满、利用率很低」的分析见 [第 41 篇](./04-GPU%20利用率低但显存占满怎么分析.md)。
 
@@ -123,11 +144,11 @@ K8s 中需挂载 kubelet pod-resources socket，Helm chart 一般已配好。
 
 | 指标 | 含义 |
 |------|------|
-| `DCGM_FI_DEV_GPU_TEMP` | GPU 温度 ℃ |
-| `DCGM_FI_DEV_MEMORY_TEMP` | 显存温度 |
-| `DCGM_FI_DEV_POWER_USAGE` | 瞬时功耗 W |
-| `DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION` | 累计能量 |
-| `DCGM_FI_DEV_SM_CLOCK` / `MEM_CLOCK` | SM / 显存时钟 MHz |
+| `DCGM_FI_DEV_GPU_TEMP_CELSIUS` | GPU 温度 ℃ |
+| `DCGM_FI_DEV_MEMORY_TEMP_CELSIUS` | 显存温度 ℃ |
+| `DCGM_FI_DEV_BOARD_POWER_WATTS` | 板卡功耗 W |
+| `DCGM_FI_DEV_GPU_ENERGY_JOULES_TOTAL` | 累计能量 J，Counter；求速率后才是平均功率 |
+| `DCGM_FI_DEV_SM_CLOCK_HERTZ` / `DCGM_FI_DEV_MEMORY_CLOCK_HERTZ` | SM / 显存时钟 Hz；显示 MHz 时除以 10⁶ |
 
 高温 + 降频（时钟掉下去）会直接拖慢训练步速。
 
@@ -135,7 +156,7 @@ K8s 中需挂载 kubelet pod-resources socket，Helm chart 一般已配好。
 
 | 指标 | 含义 |
 |------|------|
-| `DCGM_FI_DEV_XID_ERRORS` | 最近 Xid（非 0 需重视） |
+| `DCGM_FI_DEV_XID_ERROR` | 最近 Xid 编号，是 Gauge，不是错误次数 Counter |
 | ECC 相关字段（视 CSV） | 可纠正/不可纠正错误计数 |
 
 Xid 专项见第 47 篇；告警规则见 [第 39 篇](./02-Prometheus%20GPU%20告警策略设计.md)。
@@ -144,9 +165,9 @@ Xid 专项见第 47 篇；告警规则见 [第 39 篇](./02-Prometheus%20GPU%20�
 
 | 指标 | 含义 |
 |------|------|
-| `DCGM_FI_DEV_PCIE_REPLAY_COUNTER` | PCIe replay，持续涨可能链路不稳 |
-| `DCGM_FI_PROF_PCIE_TX_BYTES` / `RX_BYTES` | PCIe 吞吐（profiling） |
-| `DCGM_FI_DEV_NVLINK_BANDWIDTH_TOTAL` | NVLink 带宽相关合计 |
+| `DCGM_FI_DEV_PCIE_REPLAY_TOTAL` | PCIe Replay 累计次数，关注窗口增量与重置 |
+| `DCGM_FI_PROF_PCIE_TX_BYTES_PER_SECOND` / `DCGM_FI_PROF_PCIE_RX_BYTES_PER_SECOND` | 已计算好的 Byte/s Gauge，不能再用 rate 当吞吐 |
+| `DCGM_FI_DEV_NVLINK_THROUGHPUT_BYTES_PER_SECOND` | NVLink 总吞吐 Byte/s；不是链路额定带宽 |
 
 多机训练结合 NCCL 网络篇：[NCCL 通信原理](../../../ai-systems/training/distributed/05-NCCL%20通信原理与常见问题.md)、[AI 网络可观测性](../../../networking/ai-fabric/production/05-AI网络可观测性指标体系.md)。
 
@@ -159,20 +180,25 @@ Xid 专项见第 47 篇；告警规则见 [第 39 篇](./02-Prometheus%20GPU%20�
 开启 Kubernetes 映射后，指标可带 `pod`、`namespace`、`container` 等（具体 label 名以你版本为准）。这样就能：
 
 ```promql
-# 某命名空间 GPU 平均利用率（示意）
-avg by (namespace) (DCGM_FI_DEV_GPU_UTIL{namespace!=""})
+# 已确认是 Pod 用量视图时，按命名空间观察其导出值；不是物理卡占用率
+avg by (namespace) (DCGM_FI_DEV_GPU_UTIL_RATIO{namespace!=""})
 ```
 
-没有 Pod 映射时，只能按 `gpu` / `UUID` / `Hostname` 看节点卡，难以做租户账单。
+当前默认节点标签为 `hostname`，旧看板中的 `Hostname` 需要迁移。物理身份至少组合 `cluster/hostname/UUID`，
+并分离 GPU、GI、CI 等 Entity；没有 Pod 映射时不能直接生成准确的租户账单。
+
+映射带标签不一定表示该值是进程独占测量。4.9 起部分 Pod 指标会汇总进程用量，Pod 的利用率 Ratio 甚至可能超过 1；
+不能把物理卡、实例和 Pod 视图混合求和或统一截断到 100%。
+详见 [GPU 容量与归因](./06-GPU容量利用率与多租户归因.md)。
 
 ## 5. 验收清单
 
 ```bash
 # 1. exporter 有数据
-curl -s http://<node>:9400/metrics | grep DCGM_FI_DEV_GPU_UTIL
+curl -s http://<node>:9400/metrics | grep DCGM_FI_DEV_GPU_UTIL_RATIO
 
 # 2. Prometheus 能搜到
-# 在 Prometheus UI 查：DCGM_FI_DEV_GPU_UTIL
+# 在 Prometheus UI 查：DCGM_FI_DEV_GPU_UTIL_RATIO
 
 # 3. 打负载看曲线
 # kubectl run / Job 跑 CUDA 或 dcgmproftester（需 SYS_ADMIN 等，见博客）

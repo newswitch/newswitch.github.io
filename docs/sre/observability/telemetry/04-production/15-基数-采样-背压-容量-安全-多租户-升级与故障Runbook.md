@@ -131,6 +131,20 @@ Tail Sampling 还要计算 `decision_wait` 内的 Trace/Span 缓存。异步长 
 
 不要在同一窗口同时改变 Loki schema、部署模式和保留，也不要同时切换 Trace 后端与采样策略，否则出现差异无法归因。
 
+### 8.1 四类真实兼容变化
+
+| 变化 | 不充分的检查 | 需要回归的契约 |
+| --- | --- | --- |
+| Collector 0.166 的 Prometheus 名称映射 | OTLP 接收计数增长 | translation_strategy、Resource Label、最终查询与告警 |
+| Tempo 3.x 的写读解耦 | 新 Pod Ready | 队列、近期/历史查询、Block 格式与迁移回退边界 |
+| DCGM 4.9/4.10 的单位与探针 | 9400 能返回 HTTP 200 | Ratio/Byte/Hz、速率 Gauge、9401 健康路径和 Chart 配套 |
+| OTel Operator 0.164 的 API/注入器 | Controller Ready | v1beta1 存储迁移、Collector Config 对象、工作负载运行时 |
+
+对应配置分别见 [Collector](../01-otel-foundations/05-Collector-Receiver-Processor-Exporter-Connector与Extension.md)、
+[Tempo](../03-tracing/13-Tempo-Jaeger部署-TraceQL-Span-Metrics与Service-Graph.md)、
+[DCGM](../../gpu/01-DCGM%20Exporter%20GPU%20监控指标详解.md) 与 [Operator](../../kubernetes/08-OpenTelemetry.md)。
+迁移期间明确双写/双采范围和去重，数据量翻倍不一定是业务流量增长。
+
 ## 9. 平台自身必须被监控
 
 最小控制面指标：

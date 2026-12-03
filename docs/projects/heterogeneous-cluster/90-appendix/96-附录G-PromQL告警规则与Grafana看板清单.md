@@ -4,7 +4,7 @@ sidebar_label: "96. 附录G · PromQL与看板"
 sidebar_position: 96
 description: "所属系列：《NVIDIA＋昇腾双资源池 AI 推理集群：从 0 到部署、运维与故障排查》 用途：把 NVIDIA 池、昇腾池和公共服务放进同一套可观测体系 原则：先统一指标语义和标签，再写告警；先确认指标真实存在，再复制 PromQL"
 tags: [Prometheus, PromQL, Alertmanager, Grafana, DCGM, NPU Exporter, 附录]
-date: 2026-08-07 96:00:00
+date: 2026-08-07
 categories: 云原生
 ---
 
@@ -162,18 +162,30 @@ histogram_quantile(
 
 | 语义 | DCGM 常见指标 | 注意事项 |
 |------|---------------|----------|
-| GPU 利用率 | `DCGM_FI_DEV_GPU_UTIL` | 通常为百分比 |
-| 显存占用 / 总量 | `DCGM_FI_DEV_FB_USED` / `TOTAL` | 常见单位 MiB，核对 HELP |
-| 温度 / 功耗 | `DCGM_FI_DEV_GPU_TEMP` / `POWER_USAGE` | 摄氏度 / 瓦 |
-| Xid / ECC | `DCGM_FI_DEV_XID_ERRORS` 等 | 核对类型；区分可纠正/不可纠正 |
+| GPU 活动比例 | `DCGM_FI_DEV_GPU_UTIL_RATIO` | 4.9+ 默认为 0～1，不是百分数或峰值 FLOPS 比例 |
+| 显存占用 / 总量 | `DCGM_FI_DEV_FB_USED_BYTES` / `DCGM_FI_DEV_FB_CAPACITY_BYTES` | Byte；Reserved 与可分配容量另行解释 |
+| 温度 / 功耗 | `DCGM_FI_DEV_GPU_TEMP_CELSIUS` / `DCGM_FI_DEV_BOARD_POWER_WATTS` | 摄氏度 / 瓦 |
+| Xid / ECC | `DCGM_FI_DEV_XID_ERROR`、可选 ECC 字段 | 最近错误码与累计错误次数不能混用 |
 
 ```promql
-avg by (cluster, node, pod, model, resource_pool) (DCGM_FI_DEV_GPU_UTIL)
-100 * DCGM_FI_DEV_FB_USED / clamp_min(DCGM_FI_DEV_FB_TOTAL, 1)
-max by (cluster, node, gpu, UUID) (DCGM_FI_DEV_GPU_TEMP) > 85
+100 * site_gpu_device_util_ratio
+100 * max by (cluster, hostname, UUID) (
+  DCGM_FI_DEV_FB_USED_BYTES{job="dcgm-physical",GPU_I_ID="",UUID=~"GPU-.+"}
+  / DCGM_FI_DEV_FB_CAPACITY_BYTES{job="dcgm-physical",GPU_I_ID="",UUID=~"GPU-.+"}
+)
+max by (cluster, hostname, UUID) (
+  DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-physical"}
+) > 85
 ```
 
-若 Xid 是错误码 Gauge，可判断非 0；若为 Counter，则用 `increase(...[5m]) > 0`。先查看 `/metrics` 中的 `# TYPE`。
+上述按 4.10 默认字段编写，并采用非 MIG 物理视图；`site_gpu_*` 需先按
+[GPU 告警契约](../../../sre/observability/gpu/02-Prometheus%20GPU%20告警策略设计.md)创建，不是产品内置指标。
+旧版本用百分数/MiB 时要在独立适配分支换算；把 Pod/模型标签关联到物理设备，也不表示可以按租户重复求和。
+这里的显存比例以总物理容量作分母，与 Used/(Used+Free) 的可用容量口径不同。
+
+最近 Xid 编号是 Gauge，可判断非零，但不能对错误码求 rate。累计事件 Counter 是另一条字段，需明确启用并处理重置。
+4.10 的吞吐字段 `*_BYTES_PER_SECOND` 已经是速率，不能再求 rate。
+[4.10 字段与单位](https://github.com/NVIDIA/dcgm-exporter/blob/4.10.0/etc/default-counters.csv)。
 
 ## 6. 昇腾资源池指标标准化 {/* #六昇腾资源池指标标准化 */}
 
@@ -281,7 +293,7 @@ spec:
       interval: 30s
       rules:
         - alert: AIExporterTargetDown
-          expr: up{job=~"vllm|dcgm-exporter|ascend-npu-exporter|ai-gateway"} == 0
+          expr: up{job=~"vllm|dcgm-exporter|dcgm-physical|ascend-npu-exporter|ai-gateway"} == 0
           for: 5m
           labels: {severity: warning, owner: ai-platform}
           annotations:
@@ -369,18 +381,18 @@ spec:
     - name: ai-nvidia
       rules:
         - alert: AINvidiaGPUTooHot
-          expr: max by (cluster, node, gpu, UUID) (DCGM_FI_DEV_GPU_TEMP) > 85
+          expr: max by (cluster, hostname, UUID) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-physical"}) > 85
           for: 10m
           labels: {severity: critical, owner: nvidia-pool}
           annotations:
-            summary: "GPU温度高：{{ $labels.node }} / {{ $labels.gpu }}"
+            summary: "GPU温度高：{{ $labels.hostname }} / {{ $labels.UUID }}"
             runbook_url: "https://runbook.example.com/ai/nvidia-temperature"
         - alert: AINvidiaXidError
-          expr: max by (cluster, node, gpu, UUID) (DCGM_FI_DEV_XID_ERRORS) > 0
+          expr: max by (cluster, hostname, UUID) (DCGM_FI_DEV_XID_ERROR{job="dcgm-physical"}) > 0
           for: 1m
           labels: {severity: critical, owner: nvidia-pool}
           annotations:
-            summary: "GPU出现Xid：{{ $labels.node }} / {{ $labels.gpu }}"
+            summary: "GPU观测到非零Xid状态：{{ $labels.hostname }} / {{ $labels.UUID }}"
             runbook_url: "https://runbook.example.com/ai/nvidia-xid"
     - name: ai-ascend
       rules:
@@ -417,13 +429,16 @@ route:
       receiver: oncall-warning
       repeat_interval: 4h
 
-inhibit_rules:
-  - source_matchers: [alertname="AINodeNotReady"]
-    target_matchers: [alertname=~"AIPodWaitingTooLong|AIDeploymentUnavailable"]
-    equal: [cluster, node]
+# 尚未建立源/目标的节点关联，不启用节点级抑制。
+inhibit_rules: []
 ```
 
 分组用于减少通知风暴，不是删除告警；通知模板必须遍历 `.Alerts`；抑制要求源、目标具有可关联的相同标签；维护静默必须有结束时间、原因和负责人；每条告警都要有 `severity`、`owner`、`runbook_url` 和定位标签。
+
+本例 Pod Waiting 与 Deployment 规则没有保留 `node`，Deployment 本身还可能跨节点，不能直接与
+`AINodeNotReady` 按 `equal: [cluster, node]` 关联。先为已调度 Pod 建立经验证的节点映射，
+并确认哪些衍生信号允许抑制；业务 SLO 和 Deployment 副本不足不能仅因某台节点故障就整体隐藏。
+DCGM 的 `hostname` 也不保证等于 Kubernetes Node 名，不能默认按同名关联。
 
 ## 10. Grafana 看板清单 {/* #十grafana-看板清单 */}
 
@@ -439,8 +454,12 @@ inhibit_rules:
 
 ## 11. 规则测试 {/* #十一规则测试 */}
 
+第 8 节是供 Kubernetes 使用的 PrometheusRule CRD。将其 `spec` 对象另存为
+`ai-dual-pool.rules.yaml`，使原生文件顶层为 `groups`；promtool 不直接读取 CRD 包装。
+下面测试文件的 `rule_files` 也引用这个原生规则文件，Prometheus 配置中的 Rule 路径需对应：
+
 ```bash
-promtool check rules ai-dual-pool-alerts.yaml
+promtool check rules ai-dual-pool.rules.yaml
 promtool check config prometheus.yaml
 amtool check-config alertmanager.yaml
 promtool test rules ai-dual-pool-alerts.test.yaml
@@ -448,7 +467,7 @@ promtool test rules ai-dual-pool-alerts.test.yaml
 
 ```yaml
 rule_files:
-  - ai-dual-pool-alerts.yaml
+  - ai-dual-pool.rules.yaml
 evaluation_interval: 1m
 tests:
   - interval: 1m

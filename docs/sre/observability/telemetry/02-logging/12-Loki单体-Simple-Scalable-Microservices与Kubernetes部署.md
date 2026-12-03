@@ -10,6 +10,10 @@ tags: [Loki, Kubernetes, TSDB, 对象存储, Helm]
 
 部署 Loki 不能只决定“几个副本”。还要同时决定组件模式、schema、索引类型、对象存储、保留、租户、限流和升级路径。选错模式不会立刻报错，通常会在流量增长或第一次故障时暴露。
 
+截至 2026-12-03，正式补丁为 Loki 3.7.11。SSD 当前是弃用、计划在 4.0 移除，
+不能把尚未使用的下一大版本行为写成“3.7 已没有这个模式”。
+[3.7.11 发行](https://github.com/grafana/loki/releases/tag/v3.7.11)。
+
 ## 1. 当前部署模式先讲清楚
 
 ### 1.1 Monolithic（单体）
@@ -169,6 +173,10 @@ ServiceMonitor、告警与日志
 **历史有、近期无**：采集端 → Gateway/Distributor → Ingester/Ring → Querier 到 Ingester 路径。
 
 **查询变慢**：Frontend 排队 → 命中 Stream/扫描字节 → Querier → 缓存 → 对象存储延迟。
+
+若部分压缩失败之后文件描述符持续增加，既查对象存储错误与重试，也核对实际补丁：
+3.7.11 修复了这条 Compactor 路径的 FD 泄漏。单纯提高 `ulimit` 只能延后耗尽，
+但未观察到同样路径时也不能仅凭版本相近就认定已命中该问题。
 
 ## 12. 练习与答案
 

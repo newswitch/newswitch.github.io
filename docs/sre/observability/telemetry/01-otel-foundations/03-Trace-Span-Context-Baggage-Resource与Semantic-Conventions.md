@@ -141,7 +141,13 @@ Producer Span C ─┘
 3. 回归 Dashboard、Sampling Policy 和 TraceQL；
 4. 避免团队自行发明同义字段。
 
-`http.method` 与较新的语义字段、旧数据库属性与新字段可能同时存在一段时间，查询要明确兼容窗口。
+例如现代 HTTP 字段使用 `http.request.method`、`http.response.status_code`、`server.address`、`url.scheme`，
+`http.route` 应保存 `/users/{id}` 这类低基数路由模板，而非每个用户的实际路径。
+旧 `http.method` 等属性可能仍来自未升级的埋点，查询要明确兼容窗口。
+[HTTP 语义约定](https://opentelemetry.io/docs/specs/semconv/http/http-spans/)。
+
+升级 Collector 不会自动改写所有 SDK 发出的字段。规范化规则必须知道旧字段的含义，
+尤其不能把含密码的数据库连接串或带 Token 的 URL 查询参数简单复制进新的可检索属性。
 
 ## 11. 时钟与 Span 时长
 

@@ -12,7 +12,7 @@ tags: [Kubernetes, 可观测性, PartII, 学习路线]
 
 ## 1. 引言 {/* #引言 */}
 
-在云原生（Cloud Native）环境中，微服务、容器编排与动态基础设施让系统复杂度急剧上升。要有效观察系统行为，仅靠日志或监控已不够。**OpenTelemetry（简称 OTel）** 作为 CNCF 毕业项目，已成为统一指标（Metrics）、追踪（Traces）与日志（Logs）采集与传输的事实标准，是构建现代 **Kubernetes 可观测性体系的核心基石**。
+在云原生（Cloud Native）环境中，微服务、容器编排与动态基础设施让系统复杂度急剧上升。要有效观察系统行为，仅靠日志或监控已不够。**OpenTelemetry（简称 OTel）** 作为 CNCF 托管的开源项目，已成为统一指标（Metrics）、追踪（Traces）与日志（Logs）采集与传输的事实标准，是构建现代 **Kubernetes 可观测性体系的核心基石**。
 
 OpenTelemetry 通过一套跨语言、跨平台的 API、SDK、协议和 Collector 组件，极大简化了云原生环境下的观测体系建设，实现了数据模型、采集、传输、处理与导出的全链路标准化。
 
@@ -41,7 +41,7 @@ OpenTelemetry 的主要组成部分如下：
 flowchart LR
   A[应用代码] -->|OTel SDK/Auto Instrumentation| B[OTel Collector Agent]
   B -->|OTLP gRPC/HTTP| C[OTel Collector Gateway]
-  C -->|OTLP/Prometheus/Jaeger Exporter| D[Observability Backend]
+  C -->|OTLP / Prometheus 接口| D[Observability Backend]
   D --> E[Dashboards / Alerting / Tracing UI]
 
   subgraph 用户代码
@@ -61,8 +61,6 @@ flowchart LR
   E
   end
 ```
-
-![OpenTelemetry 架构总览](/images/k8s/observability/opentelemetry/94ff10048d7254d6e4548112bf464902.svg)
 
 该架构主要分为以下几个层次：
 
@@ -326,54 +324,82 @@ OpenTelemetry 与 Kubernetes 深度集成，大大提升了观测数据的自动
 
 ## 8. 生态与标准化现状 {/* #生态与标准化现状 */}
 
-OpenTelemetry 的标准化进展迅速，已成为云原生领域的主流方案。下表汇总了其主要标准版本与里程碑：
+OTel 没有一个能代表所有组件的“最新版本”。应分开记录：
 
-这是展示 OpenTelemetry 主要标准版本的表格：
+| 层 | 需要固定的内容 | 不可混淆的边界 |
+| --- | --- | --- |
+| API/SDK | 语言包、信号与 ABI | Python 与 Java 不要求使用同一版本号 |
+| OTLP | 协议实现、HTTP/gRPC、编码 | Collector 版本不是 OTLP 协议版本 |
+| Semantic Conventions | Schema 与字段成熟度 | 同一业务字段可能经历迁移 |
+| Collector | 发行版、组件集合与稳定等级 | 正式发行不表示全部组件 Stable |
+| Operator/自动插桩 | CRD、控制器、注入镜像 | 升级 Operator 可能改变应用探针 |
+| 后端 | 存储格式、查询与认证 | 接入成功不代表历史数据可查询 |
 
-| 标准版本       | 说明                  | 发布日期    |
-| ------------- | --------------------- | ----------- |
-| v1.0.0        | 首个稳定版，定义 trace 语义   | 2021        |
-| v1.10         | 增加日志与 metrics 语义一致性 | 2023        |
-| v1.50         | 最新规范版本，优化指标采样算法 | 2025-10     |
-| OTLP v0.23    | 当前 Collector 默认协议版本   | 2025        |
-
-目前，OpenTelemetry 已成为 CNCF 毕业项目，被 Kubernetes、Envoy、Istio、Grafana、Prometheus 等广泛集成，并成为 AWS、Google Cloud、Azure 等云厂商的事实标准方案。
+当前 Collector/Contrib 正式入口为 0.166.0；Operator 0.164.0 的发行说明配套 Collector 0.164.0。
+二者是独立发布的坐标，先使用明确配套组合，再单独评估升级，不靠相同前缀或近似日期判断兼容。
+[Operator 0.164.0 配套](https://github.com/open-telemetry/opentelemetry-operator/releases/tag/v0.164.0)。
 
 ## 9. Kubernetes 集群部署示例 {/* #kubernetes-集群部署示例 */}
 
-以下代码演示了如何在 Kubernetes 集群中快速部署 OpenTelemetry Operator 和 Collector，适用于初学者实践：
+下面是隔离学习示例，不直接用于生产摄入。先按官方要求准备兼容的 cert-manager、CRD/Webhook 权限和证书，再固定安装 Operator：
 
 ```bash
-kubectl apply -f https://github.com/open-telemetry/opentelemetry-operator/releases/download/v0.107.0/opentelemetry-operator.yaml
+kubectl apply -f https://github.com/open-telemetry/opentelemetry-operator/releases/download/v0.164.0/opentelemetry-operator.yaml
+```
 
-kubectl apply -f - <<EOF
-apiVersion: opentelemetry.io/v1alpha1
+0.164 已停止服务 OpenTelemetryCollector 的 `v1alpha1`，显式请求旧 API 会返回 404。
+现有对象的存储版本迁移与新 YAML 的 API 修改是两件事，升级前应按发行说明检查 CRD 的 served/storage 与存量对象，不能只修改一份模板。
+
+保存下面的 Collector 资源，示例固定 Operator 同版列出的 Collector 组合：
+
+```yaml
+apiVersion: opentelemetry.io/v1beta1
 kind: OpenTelemetryCollector
 metadata:
   name: otel-collector
+  namespace: observability
 spec:
-  mode: daemonset
-  config: |
+  mode: deployment
+  image: otel/opentelemetry-collector-contrib:0.164.0
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  config:
     receivers:
       otlp:
         protocols:
           grpc:
+            endpoint: 0.0.0.0:4317
           http:
+            endpoint: 0.0.0.0:4318
     processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_mib: 384
+        spike_limit_mib: 64
       batch:
+        timeout: 1s
     exporters:
-      logging:
-        loglevel: debug
-      prometheus:
-        endpoint: "0.0.0.0:9464"
+      debug:
+        verbosity: basic
     service:
       pipelines:
-        metrics:
+        traces:
           receivers: [otlp]
-          processors: [batch]
-          exporters: [prometheus]
-EOF
+          processors: [memory_limiter, batch]
+          exporters: [debug]
 ```
+
+Namespace 需预先存在；`spec.config` 在 v1beta1 中是对象，不是旧式 `config: |` 字符串。
+本例只验证接收与处理，不提供后端持久化，也不应向公网开放 OTLP。
+Debug Exporter 可能输出敏感遥测，生产应更换为受控 OTLP/TLS 后端、配置身份与 NetworkPolicy，并验证队列和端到端查询。
+[官方 Operator 入门](https://opentelemetry.io/docs/platforms/kubernetes/operator/)、[完整 Collector 流水线](../telemetry/01-otel-foundations/05-Collector-Receiver-Processor-Exporter-Connector与Extension.md)。
+
+自动插桩也要核对应用运行时：Operator 0.164 默认 .NET 探针 1.20 已不支持 .NET 8/9。
+旧工作负载需显式选择兼容注入镜像并核对维护状态，或升级运行时；不能把 Operator 就绪当成所有应用都完成了兼容升级。
 
 ## 10. 最佳实践与架构扩展 {/* #最佳实践与架构扩展 */}
 

@@ -59,6 +59,10 @@ Grafana 可从 P99 或某个 Histogram 桶跳到代表性 Trace。前提是：
 
 Exemplar 只是该时间序列上的样例，不是所有慢请求。没有 Exemplar 也不证明没有 Trace，可能是采样、Reservoir 或存储配置所致。
 
+支持情况还取决于具体导出路径。Contrib 0.166 的 Prometheus Exporter 支持把 OTel 指数直方图转换为 Native Histogram，
+但其文档明确不支持该路径的 Native Histogram Exemplar；不能由“支持 Native Histogram”推出“每个桶都可跳 Trace”。
+[同版 Exporter 限制](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.166.0/exporter/prometheusexporter/README.md#native-histograms)。
+
 ## 4. Trace → Logs
 
 应用日志自动注入 `trace_id` 和 `span_id`，Grafana 派生字段或数据源关联据此跳转：

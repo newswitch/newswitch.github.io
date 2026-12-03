@@ -377,13 +377,18 @@ Xid 79/掉卡、不可恢复内存错误、官方要求 Node Reboot、reset 不�
 
 ## 14. 告警设计
 
-`DCGM_FI_DEV_XID_ERRORS` 通常表示最近观察到的 Xid 值，不是“Xid 总次数”单调计数器。不要直接把 Xid 编号当 Counter 使用 `increase()`。
+Exporter 4.10 默认的 `DCGM_FI_DEV_XID_ERROR` 表示最近观察到的 Xid 编号，是 Gauge，
+不是“Xid 总次数”单调计数器。旧采集表中常见的 `DCGM_FI_DEV_XID_ERRORS` 也不能按 Counter 使用 `increase()`。
+最终核对目标 CSV、HELP/TYPE 和样本，名称迁移见 [DCGM 指标详解](../../../sre/observability/gpu/01-DCGM%20Exporter%20GPU%20监控指标详解.md)。
 
 基础告警可以检测非零状态：
 
 ```promql
-DCGM_FI_DEV_XID_ERRORS > 0
+DCGM_FI_DEV_XID_ERROR > 0
 ```
+
+这只是非零状态，不说明刚刚新发生一条事件。对最近编号求 `max_over_time` 得到窗口内最大编号，
+不是事件数、严重等级或最后发生时间；应使用内核事件日志还原时间线。
 
 但生产还需要：
 

@@ -38,6 +38,16 @@ OpenTelemetry Collector
 Prometheus-compatible Backend / Loki / Tempo / Jaeger / Other
 ```
 
+### 1.1 不存在一套覆盖所有层的 OTel 版本号
+
+Collector 0.166.0 不意味着 Python/Java SDK、自动埋点 Agent 或 Semantic Conventions 也应安装 0.166.0。
+它们分别有 API/ABI、信号、协议和字段兼容关系。升级时固定应用依赖与采集器制品，
+再验证原始 OTLP 数据、后端存储字段和查询契约，而不是根据“都叫 OpenTelemetry”选择同号依赖。
+
+Core、Contrib 和厂商发行版包含的组件也不同。配置里出现未知组件时，先检查实际二进制的组件清单；
+只有确实包含对应 Factory，配置才能实例化它。Collector 不承担长期存储职责。
+[Collector 组件与发行版](https://opentelemetry.io/docs/collector/components/)。
+
 ## 2. API 与 SDK 的区别
 
 ### 2.1 API

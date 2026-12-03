@@ -74,7 +74,7 @@ Receiver 成功响应客户端不一定代表数据已安全进入最终后端�
 
 ## 4. Exporter、队列与重试
 
-Exporter 将数据发送到 OTLP 后端、Prometheus Remote Write、Loki 等目的地。生产应配置发送队列和重试，并监控：
+推送型 Exporter 将数据发送到 OTLP 后端、Prometheus Remote Write 等目的地。应按组件支持配置发送队列和重试，并监控：
 
 ```text
 accepted records
@@ -89,6 +89,29 @@ export latency
 内存队列只能吸收短故障，进程重启会丢失未发送数据；需要跨重启缓冲时使用受支持的持久队列/Storage Extension，并验证磁盘容量和恢复吞吐。
 
 队列只是延迟故障。若输入长期高于输出，最终仍会满。
+
+Prometheus Exporter 则开放端点等待抓取，不是主动 Remote Write；它不使用 Sending Queue。
+不能给所有 Exporter 复制同一份队列参数，并据此推断每一跳的 ACK 和持久性。
+
+### 4.1 Contrib 0.166 的 Prometheus 映射变化
+
+0.166 中 `add_metric_suffixes` 已被忽略，名称与单位后缀由 `translation_strategy` 控制；
+旧的 `resource_to_telemetry_conversion` 默认禁用，使用 `resource_constant_labels` 选择稳定 Resource。
+例如下面仅配置一个本机抓取端点，仍需在 Metrics Pipeline 引用：
+
+```yaml
+exporters:
+  prometheus:
+    endpoint: 127.0.0.1:8889
+    translation_strategy: UnderscoreEscapingWithSuffixes
+    resource_constant_labels:
+      included: [service.name, k8s.namespace.name]
+```
+
+跨 Pod 抓取需改为可达的受控监听地址并配置网络/认证边界。不要直接复制所有 Resource 为 Label，
+否则 Pod UID、容器 ID 等会放大基数。升级后要比较最终指标名和标签，而非仅确认 OTLP 接收成功。
+该 Exporter 在同版组件声明中仍为 Metrics Beta，不因整个发行包已正式发布而自动变成 Stable。
+[同版配置和稳定等级](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.166.0/exporter/prometheusexporter/README.md)。
 
 ## 5. Connector
 
@@ -169,6 +192,25 @@ Tail Sampling 必须在决策等待期内按 Trace ID 聚合 Span：
 通过内部 Metrics/Logs 观察接收、处理、队列、导出、CPU、内存和 GC。指标名称会随 Collector Telemetry Schema 演进，应以当前发行版为准并对升级做 Dashboard 回归。
 
 健康探针只说明进程存活，不代表每条 Pipeline 都能导出。Readiness 应结合关键 Exporter/Queue 状态或外部端到端探针。
+
+旧的 `service.telemetry.metrics.address` 自 0.123 起被忽略。当前内部指标监听通过 Reader 配置，
+不是业务 Pipeline 中的 Prometheus Exporter，例如仅本机开放：
+
+```yaml
+service:
+  telemetry:
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 127.0.0.1
+                port: 8888
+```
+
+内部遥测的声明式 Schema 仍在发展，指标前缀、类型/单位后缀及详细等级也需要随版本核对。
+8888 的 Collector 自监控、8889 的业务指标和 4317 的 OTLP 接收是不同路径，不应混成一个端口。
+[内部遥测配置](https://opentelemetry.io/docs/collector/internal-telemetry/)。
 
 ## 12. 练习与答案
 

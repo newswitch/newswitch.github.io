@@ -74,6 +74,18 @@ scrape_configs:
 - Token/证书经文件或 Secret 引用，不写入主配置和 Git；
 - 轮换保留可信重叠窗口，并同时观察旧/新凭据失败率。
 
+### 3.1 Exporter 的管理能力不能直接交给查询者
+
+截至 2026-12-03，Node Exporter、Blackbox Exporter 正式版本分别为 1.13.1、0.29.1。
+它们独立于 Prometheus 发布；升级 Server 不会替节点更新采集器。
+[Node Exporter](https://github.com/prometheus/node_exporter/releases/tag/v1.13.1)、
+[Blackbox Exporter](https://github.com/prometheus/blackbox_exporter/releases/tag/v0.29.1)。
+
+Blackbox 等多目标 Exporter 会按请求指定的目标发起连接，具有采集节点的网络视角。
+因此 `/probe` 不能作为任意用户可调用的公共探测代理：限制访问者、允许的目标与模块，并配置出口网络边界。
+Exporter 能访问内网，不代表浏览器中的看板使用者也应拥有这项能力。
+[多目标 Exporter 的信任模型](https://prometheus.io/docs/guides/multi-target-exporter/)。
+
 ## 4. Kubernetes ServiceAccount 与 RBAC
 
 Service Discovery 身份只需要读取必要资源，不应拥有修改工作负载权限。示意：

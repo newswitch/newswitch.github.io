@@ -23,6 +23,11 @@ Prometheus持续发送Firing/Resolved告警
 
 ## 1. 告警身份与去重
 
+2026-12-03 的正式补丁为 0.35.1。该补丁修复服务端 HTTP 空闲超时短于 Prometheus 客户端空闲超时，
+可能导致复用连接上的告警 POST 失败的问题。因此“Prometheus 正在 Firing、通知偶尔丢失”应沿发送、接收、路由和通知逐跳验证，
+不能只增加 `repeat_interval` 或反复重启来判断是否恢复。
+[0.35.1 修复](https://github.com/prometheus/alertmanager/releases/tag/v0.35.1)。
+
 告警实例由完整 Label Set 标识。Annotations 变化不会产生新实例，Label 变化会。因此不要把当前值、时间戳、Pod UID 或动态文本放在 Label 中。
 
 多个 Prometheus HA 副本向同一组 Alertmanager 发送具有相同业务 Label 的告警时，Alertmanager 可以去重。每个副本特有的 External Label 需要在架构中正确处理，避免同一事件变成两条通知。

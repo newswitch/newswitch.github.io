@@ -104,6 +104,11 @@ prometheus_remote_storage_shards
 
 具体指标名以部署版本 `/metrics` 为准。还要监控最高样本时间与当前时间的差值，直接表达积压年龄。
 
+Prometheus 3.16 不再为 Remote Write 2.0 队列暴露四个旧的 `prometheus_remote_storage_metadata_*` 计数器：
+`total`、`failed_total`、`retried_total`、`bytes_total`。这不是所有队列指标都被删除，也不是元数据已经停止发送。
+升级后某张面板无数据，应先核对协议、指标生命周期与实际输出，不能补零并宣布队列健康。
+[3.16 Remote Write 变化](https://github.com/prometheus/prometheus/releases/tag/v3.16.0)。
+
 HTTP 状态语义：
 
 - 5xx/网络错误：通常重试；

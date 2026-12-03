@@ -425,17 +425,22 @@ runbook: gpu-device-missing
 PromQL 示例需要按实际 exporter 指标和 label 调整：
 
 ```promql
-# 最近 5 分钟是否出现新的 Xid
-increase(DCGM_FI_DEV_XID_ERRORS[5m]) > 0
+# 需要先启用对应事件 Counter；统计观测到的新 Xid 记录而非错误编号
+increase(DCGM_EXP_XID_ERRORS_TOTAL[5m]) > 0
 
 # ECC 不可纠正错误是否增加
 increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL[15m]) > 0
 
 # 某节点有一段时间没有 GPU 指标
-absent_over_time(DCGM_FI_DEV_GPU_UTIL{Hostname="gpu-node-01"}[5m])
+absent_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO{hostname="gpu-node-01"}[5m])
 ```
 
 计数器可能在驱动重载或主机重启后重置，所以应使用 `increase`、`changes` 与节点启动时间联合判断。
+
+最近 Xid 编号 `DCGM_FI_DEV_XID_ERROR` 是 Gauge，不能用 increase 统计新错误。
+Exporter 自有事件 Counter 还可能在进程启动或 Collector 重建时重置，未发生过事件时该序列可能不存在。
+字段缺失也可能来自 MIG 支持或采集配置，不直接等同掉卡，先查 Target、发现与设备事实。
+当前默认单位和探针变化见 [DCGM 4.10 说明](../../../sre/observability/gpu/01-DCGM%20Exporter%20GPU%20监控指标详解.md)。
 
 ## 16. 六类常见故障的证据链
 

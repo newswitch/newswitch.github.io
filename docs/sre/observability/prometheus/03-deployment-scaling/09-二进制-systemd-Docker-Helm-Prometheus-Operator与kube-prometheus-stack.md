@@ -40,6 +40,12 @@ tags: [Prometheus, systemd, Docker, Helm, Prometheus Operator]
 
 ## 3. 二进制与目录
 
+当前可选择 Prometheus 3.13.5 LTS 或经回归的 3.16.0 功能线；Operator 正式版本为 0.95.2。
+kube-prometheus-stack 的 Chart 版本、`appVersion`、Values 中覆盖的 Server 镜像，以及集群实际 CRD 版本必须分别确认。
+Chart 能被 Helm 安装，不表示 Kubernetes、CRD 和所有导出的指标都已兼容。
+[Operator 发行](https://github.com/prometheus-operator/prometheus-operator/releases/tag/v0.95.2)、
+[Prometheus 支持周期](https://prometheus.io/docs/introduction/release-cycle/)。
+
 固定版本并校验发布签名/校验和，使用独立用户：
 
 ```text

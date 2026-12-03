@@ -34,30 +34,46 @@ categories: 云原生
 
 **顶部 Stat（当下）**
 
-- GPU 总数：`count(DCGM_FI_DEV_GPU_UTIL)`
-- 平均利用率：`avg(DCGM_FI_DEV_GPU_UTIL)`
-- 平均显存使用率：`avg(DCGM_FI_DEV_FB_USED / (DCGM_FI_DEV_FB_USED + DCGM_FI_DEV_FB_FREE))`
-- Xid 非零卡数：`count(DCGM_FI_DEV_XID_ERRORS > 0)`
+- 物理库存、可分配设备和已分配设备：分别来自资产与调度事实，不能从利用率曲线推算；
+- 当前可观测设备数：使用去重后的物理设备集合，并另报采集缺失；
+- 平均活动比例、显存占用：先固定设备范围、单位和分母，再聚合；
+- Xid 非零设备数：表达观测到的错误状态，不是新发生的错误次数；
 - 高温卡数（如 >85℃）
+
+本文与 [告警模板](./02-Prometheus%20GPU%20告警策略设计.md) 使用同一套 `site_gpu_*` 归一化契约。
+它们是自行配置的 Recording Rule，不是 Exporter 开箱自带指标：
+
+```promql
+count by (cluster) (site_gpu_device_util_ratio)
+avg by (cluster) (site_gpu_device_util_ratio)
+avg by (cluster) (
+  site_gpu_device_memory_used_bytes
+  / (site_gpu_device_memory_used_bytes + site_gpu_device_memory_free_bytes)
+)
+```
+
+第一个查询只能称为“有有效活动样本的设备数”，不能改名成库存。
+最后一个是设备占用比例的简单平均；异构容量若需按 Byte 加权，应改用 Used 总和除以对应可用容量总和。
+`count(DCGM_...)` 会受重复抓取、Pod 映射、MIG 和字段缺失影响，不能直接当卡数。
 
 **趋势**
 
 - 集群平均 / P95 利用率（`quantile`）
-- 总功耗：`sum(DCGM_FI_DEV_POWER_USAGE)`
-- 可用卡估算：利用率 &lt; 5% 且显存接近空闲的卡数（自定义）
+- 总功耗：对 `DCGM_FI_DEV_BOARD_POWER_WATTS` 的整卡实体先按设备身份去重，再求和；
+- 低活动/低显存候选设备：只作效率线索，是否可调度仍查配额、Taint、健康、拓扑和资源分配。
 
 **告警列表面板**：接 Alertmanager，只显示 `severity=critical|warning` 的 GPU 规则。
 
 ## 4. 看板 B：节点与单卡
 
-变量：`Hostname`、`gpu` / `UUID`。
+变量：`cluster`、`hostname`、`UUID`，MIG 单独增加实例维度。4.9 起默认名称/单位已迁移，旧 `Hostname`、百分数和 MiB 面板不能原样使用。
 
 | 行 | 面板 |
 |----|------|
-| 利用率 | `DCGM_FI_DEV_GPU_UTIL`、`DCGM_FI_PROF_GR_ENGINE_ACTIVE`、`PIPE_TENSOR_ACTIVE` |
-| 显存 | FB_USED / FB_FREE 堆叠或百分比 |
-| 热力 | GPU_TEMP、MEMORY_TEMP、POWER_USAGE、SM/MEM CLOCK |
-| 链路 | PCIE_REPLAY、PCIE_TX/RX、NVLINK_BANDWIDTH |
+| 活动比例 | `DCGM_FI_DEV_GPU_UTIL_RATIO`、`DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO`、`DCGM_FI_PROF_TENSOR_UTIL_RATIO` |
+| 显存 | `DCGM_FI_DEV_FB_USED_BYTES` / `DCGM_FI_DEV_FB_FREE_BYTES`，与所选容量分母对照 |
+| 热力 | CELSIUS 温度、WATTS 功耗、HERTZ 时钟 |
+| 链路 | Replay Counter 增量与 `*_BYTES_PER_SECOND` 速率 Gauge |
 
 单卡下钻时与 `nvidia-smi` / `topo -m` 对照（[第 35 篇](../../../gpu/cluster/scheduling/12-GPU%20集群拓扑感知调度.md)）。
 
@@ -74,7 +90,7 @@ categories: 云原生
 - 训练 Job：可关联 Volcano Job label（若有）
 - 空闲占卡：低 util + 高 FB_USED 的 pod 列表（链到第 41 篇）
 
-没有 Pod 标签时，本层只能用 Hostname+gpu，并在文档中标明限制。
+没有 Pod 标签时，本层只能分析物理设备；有标签后也要区分设备级复制值与进程级采集值，不能直接把同卡多个 Pod 的曲线加成租户总量。
 
 ## 6. 看板 D：推理业务
 

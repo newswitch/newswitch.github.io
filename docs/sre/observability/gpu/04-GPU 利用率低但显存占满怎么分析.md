@@ -16,12 +16,15 @@ categories: 云原生
 
 | 信号 | 常见指标 | 解读 |
 |------|----------|------|
-| 显存满 | `DCGM_FI_DEV_FB_USED` 高、`FB_FREE` 低 | 权重 / KV / 激活 / 碎片占住显存 |
-| 算力闲 | `DCGM_FI_DEV_GPU_UTIL`、`PROF_GR_ENGINE_ACTIVE` 低 | SM 很少在算 |
-| 可选 | `PIPE_TENSOR_ACTIVE` 低 | 没有矩阵密集计算 |
+| 显存高 | 4.9+ 默认 `DCGM_FI_DEV_FB_USED_BYTES` 高 | 已分配容量高，无法单凭此项分出权重、KV、激活或分配器预留 |
+| 设备低活动 | `DCGM_FI_DEV_GPU_UTIL_RATIO`、`DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO` 低 | 对应窗口活动较少，不是峰值 FLOPS 百分比 |
+| 可选 | `DCGM_FI_PROF_TENSOR_UTIL_RATIO` 低 | Tensor 管线活动较少，不证明其他计算管线也没工作 |
 | 可选 | 功耗接近空闲、时钟可能降频 | 侧面印证「没在猛算」 |
 
 「利用率」在 DCGM 里有多套（传统 UTIL vs profiling active），看板要固定用同一套做判断。
+
+显存高只能证明占用或预留存在，不能单独证明“权重已经正确加载”。还需启动日志、模型加载结果和一次正确响应。
+旧默认指标用百分数与 MiB，新默认用 Ratio 与 Byte；迁移见 [字段说明](./01-DCGM%20Exporter%20GPU%20监控指标详解.md)。
 
 ## 2. 决策树
 
@@ -84,23 +87,25 @@ categories: 云原生
 ```promql
 # 高显存低利用率的卡（阈值按环境改）
 (
-  DCGM_FI_DEV_FB_USED > 8000
+  site_gpu_device_memory_used_bytes > 8 * 1024 * 1024 * 1024
 )
 and
 (
-  DCGM_FI_DEV_GPU_UTIL < 10
+  site_gpu_device_util_ratio < 0.1
 )
 
-# 若有 pod 标签：按租户聚合浪费时长
+# 低活动且高显存的观测时间占比，不是租户账单
 avg_over_time(
   (
-    DCGM_FI_DEV_GPU_UTIL{namespace="inference"} < 5
-    and DCGM_FI_DEV_FB_USED > 4000
+    (site_gpu_device_util_ratio < bool 0.05)
+    * (site_gpu_device_memory_used_bytes > bool (4 * 1024 * 1024 * 1024))
   )[1h:]
 )
 ```
 
-告警模板见 [第 39 篇](./02-Prometheus%20GPU%20告警策略设计.md) 的 `GPUIdleButAllocated`。
+`site_gpu_*` 的生成契约见 [告警模板](./02-Prometheus%20GPU%20告警策略设计.md)。
+比较运算没有 `bool` 时会过滤样本，并保留原值；再求平均得到的不是条件成立的时间比例。
+即使使用 0/1，结果也仅覆盖实际存在的样本，采集断档不能算空闲；资源时间与租户归因另见 [容量口径](./06-GPU容量利用率与多租户归因.md)。
 
 ## 5. 现场命令补充
 

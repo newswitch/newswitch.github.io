@@ -24,6 +24,17 @@ tags: [Prometheus, Snapshot, 备份, 升级, 迁移, 回滚]
 
 只备份 PVC 不代表监控体系可恢复，因为规则、认证和通知路由可能在其他系统中。
 
+### 1.1 支持周期与数据格式分别核对
+
+2026-12-03 仍受支持的 Prometheus LTS 为 3.13，维护补丁为 3.13.5，支持期到 2027-07-31；
+旧的 3.5 LTS 已结束支持。“曾经标为 LTS”不表示当前仍有维护。
+[官方 LTS 列表](https://prometheus.io/docs/introduction/release-cycle/)。
+
+选择 3.16 功能线或 3.13 LTS 后，备份记录还要包含启用的存储/实验特性、原始样本类型、规则和远程接收端版本。
+新进程可以查询旧 Block，不等于旧进程必定能打开新版本写过的整个数据目录。
+回退应使用经过验证的匹配快照与配置；不能把“镜像 Tag 可以改回”当成数据格式可逆的证明。
+[Prometheus 迁移边界](https://prometheus.io/docs/prometheus/latest/migration/)。
+
 ## 2. RPO、RTO 与优先级
 
 ```text

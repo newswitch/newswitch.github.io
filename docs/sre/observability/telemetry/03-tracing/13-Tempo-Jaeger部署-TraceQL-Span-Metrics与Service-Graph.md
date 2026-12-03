@@ -39,7 +39,13 @@ Trace 全量分支（采样前）
 - Gateway 认证、Tenant Header 注入和 NetworkPolicy；
 - 查询限制、保留、PDB、拓扑分布、监控与告警。
 
-不要根据旧版本架构图猜当前 Chart 的 Target 名称。升级前以目标版本的架构与迁移文档为准。
+Tempo 3.0 微服务迁移需要新队列与组件，不能仅在旧 2.x 安装上替换镜像；官方没有受支持的 3.0→2.x 降级路径。
+单体则不需要 Kafka，但应移除旧 `ingester`、`ingester_client`、`compactor` 等配置。
+[3.0 迁移要求](https://grafana.com/docs/tempo/latest/set-up-for-tracing/setup-tempo/upgrade/#upgrade-to-tempo-30)。
+
+3.1 默认写 vParquet5，旧 vParquet4 仍可读；继续配置写 vParquet3 会拒绝启动，旧 vParquet3 仍可查询，
+但不再参与 Compaction。新块默认格式、旧块可读性和旧块压缩能力是三个不同判断，不能只看 Pod 是否启动。
+[3.1 格式变化](https://grafana.com/docs/tempo/latest/set-up-for-tracing/setup-tempo/upgrade/#upgrade-to-tempo-31)。
 
 ## 3. Jaeger v2 部署
 
