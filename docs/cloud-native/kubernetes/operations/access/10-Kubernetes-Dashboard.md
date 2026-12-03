@@ -1,402 +1,180 @@
 ---
-title: "Kubernetes Dashboard - 官方 Web UI"
-sidebar_label: "10. Kubernetes Dashboard - 官方 Web UI"
+title: "Kubernetes Dashboard 存量维护与访问安全"
+sidebar_label: "10. Kubernetes Dashboard 存量维护与访问安全"
 sidebar_position: 10
-description: "Kubernetes Dashboard 是 Kubernetes 官方提供的基于 Web 的用户界面，用于管理 Kubernetes 集群中的应用和资源，支持资源查看、部署管理、故障排查等功能。"
-tags: [Kubernetes, 访问集群, PartII, 学习路线]
+description: "说明 Kubernetes Dashboard 归档后的维护边界、历史组件架构、短期 ServiceAccount Token、最小 RBAC、访问排障与受维护 Web UI 的迁移条件。"
+tags: [Kubernetes, Dashboard, RBAC, ServiceAccount, 访问安全]
 ---
 
-# Kubernetes Dashboard - 官方 Web UI
+# Kubernetes Dashboard 存量维护与访问安全
 
-[Kubernetes Dashboard](https://github.com/kubernetes/dashboard) 是 Kubernetes 官方提供的通用 Web UI，用于管理 Kubernetes 集群中的应用和资源。它提供了直观的可视化界面，帮助用户轻松查看和管理集群中的各种资源。
+Kubernetes Dashboard 曾是常见的集群 Web UI，但项目现已归档、不再维护。本文用于理解和维护存量部署，不作为新建集群的默认安装教程。资料核验于 2026-12-03，项目 README 指向受维护的 Headlamp 等替代入口。[Dashboard 项目状态](https://github.com/kubernetes-retired/dashboard)。
 
-## 1. 项目结构 {/* #项目结构 */}
+Web UI 只是 Kubernetes API 的一个客户端。换一套界面不会替代身份认证、RBAC、网络隔离或审计，也不会自动迁移旧系统的用户与权限。
 
-Kubernetes Dashboard 由一组微服务组成，每个服务服务于特定目的。从版本 7.0.0 开始，Dashboard 仅支持基于 Helm 的安装，因为其多容器设置和对 Kong Gateway 作为中央 API 代理的依赖。
+## 1. 项目状态与版本边界
 
-```mermaid
-graph TB
-    subgraph "Kubernetes Dashboard Repository"
-        subgraph "Core Modules"
-            web["Web<br>(Angular Frontend)"]
-            api["API<br>(Go Backend)"]
-            auth["Auth<br>(Authentication)"]
-            metrics["Metrics Scraper<br>(Performance Data)"]
-            common["Common<br>(Shared Code)"]
-        end
+| 对象 | 应如何理解 |
+| --- | --- |
+| 旧 Dashboard 安装包 | 用于识别存量实现，归档版本不等于仍有安全维护 |
+| 历史 7.x Chart 架构 | 包含 Web、API、Auth、Metrics Scraper 与 Kong，具体以所装 Chart 为准 |
+| 更早的单体 Manifest | 不与后来的多组件 Chart 混用，更不能用 Alpha 清单代表当前方案 |
+| 新建 Web UI | 核对受维护项目的正式版本、支持矩阵和认证方式，另选部署路径 |
 
-        subgraph "Deployment"
-            charts["Helm Charts"]
-        end
+因此，不再通过未锁版本的 Helm 安装命令或 `v3.0.0-alpha0` 清单搭建新环境，也不承诺“升级到最后一个 Dashboard 版本”就能继续获得安全修复。
 
-        web --> common
-        api --> common
-        auth --> common
-        metrics --> common
+## 2. 读懂存量请求路径
 
-        web & api & auth & metrics --> charts
-    end
-```
-
-![Mermaid Diagram](/images/k8s/access/kubernetes-dashboard/8dfcc1889aac282ff3e95cce8632b88e.svg)
-
-## 2. 系统架构 {/* #系统架构 */}
-
-Kubernetes Dashboard 遵循微服务架构，以中央 API 代理（Kong Gateway）路由流量并向用户公开 UI。
+以下是历史多组件架构的职责示意，不代表所有旧版本内部实现都相同：
 
 ```mermaid
-graph TD
-    User["Browser User"] -->|"Access"| Ingress["Ingress Controller"]
-    Ingress -->|"Routes to"| Kong["Kong Gateway API Proxy"]
-
-    subgraph "Kubernetes Dashboard Components"
-        Kong -->|"Routes to"| WebUI["Web UI<br>Angular Frontend"]
-        Kong -->|"Routes to"| API["API Module<br>REST/GraphQL Backend"]
-        Kong -->|"Routes to"| Auth["Auth Module<br>Authentication"]
-        API -->|"Uses"| MetricsScraper["Metrics Scraper<br>Performance Monitoring"]
-    end
-
-    WebUI -->|"HTTP Requests"| API
-    API -->|"Queries"| K8sAPI["Kubernetes API"]
-    MetricsScraper -->|"Collects from"| MetricsServer["Metrics Server"]
-    Auth -->|"Validates"| K8sAPI
+flowchart TD
+    B["浏览器：携带登录身份"] --> P["受控入口：本地转发或可信代理"]
+    P --> K["Kong：历史 Chart 的入口路由"]
+    K --> W["Web：页面"]
+    K --> A["API / Auth：处理请求与凭据"]
+    A --> S["kube-apiserver：认证、RBAC、准入"]
+    M["Metrics Scraper"] --> R["Metrics API"]
+    R --> S
 ```
 
-![Mermaid Diagram](/images/k8s/access/kubernetes-dashboard/7cd6b845ebe426e61f65317978584b97.svg)
+页面加载成功只说明静态资源与部分路由可达；列不出 Pod 可能是权限不足，不一定是网络异常。CPU/内存图表失败也可能只影响 Metrics API，不能据此断定整个集群不可用。
 
-## 3. 核心组件 {/* #核心组件 */}
+## 3. 先盘点再改变部署
 
-Kubernetes Dashboard 由几个核心组件组成，每个组件负责特定功能：
-
-| 组件 | 技术 | 目的 |
-| --- | --- | --- |
-| Web UI | Angular 16 | 提供与 Kubernetes 集群交互的用户界面 |
-| API Module | Go | 处理 REST 和 GraphQL API 请求，与 Kubernetes API 交互 |
-| Auth Module | Go | 管理认证和授权 |
-| Metrics Scraper | Go | 从 Kubernetes Metrics Server 收集性能指标 |
-| Kong Gateway | Kong | 中央 API 代理，在组件之间路由流量 |
-
-### 3.1 Web UI 模块 {/* #web-ui-模块 */}
-
-Web UI 使用 Angular 构建，为 Dashboard 提供用户界面。它与 API 模块通信以获取和操作 Kubernetes 资源。
-
-关键技术：
-
-- Angular 16.2.1
-- Angular Material 14.2.7
-- Angular Flex Layout
-- NgX-Charts 用于数据可视化
-- XTerm 用于终端仿真
-
-### 3.2 API 模块 {/* #api-模块 */}
-
-API 模块作为 Dashboard 的后端，提供 REST 和 GraphQL API 以供前端交互。它与 Kubernetes API 通信以管理集群资源。
-
-关键技术：
-
-- Go
-- REST 和 GraphQL API
-- Kubernetes 客户端库
-
-### 3.3 认证模块 {/* #认证模块 */}
-
-认证模块处理 Dashboard 的认证和授权。它根据 Kubernetes API 服务器验证用户令牌。
-
-```mermaid
-sequenceDiagram
-    actor "User" as User
-    participant "Browser" as Browser
-    participant "Dashboard" as Dashboard
-    participant "Auth Service" as Auth
-    participant "Kubernetes API" as K8sAPI
-
-    User->>Browser: Access Dashboard URL
-    Browser->>Dashboard: HTTP Request
-    Dashboard->>Browser: Redirect to Login
-
-    User->>Browser: Enter Token
-    Browser->>Dashboard: Send Token
-    Dashboard->>Auth: Validate Token
-    Auth->>K8sAPI: Authenticate
-    K8sAPI-->>Auth: Authentication Result
-    Auth-->>Dashboard: Auth Status
-
-    alt Authentication Success
-        Dashboard->>Browser: Display Dashboard UI
-    else Authentication Failure
-        Dashboard->>Browser: Display Error
-    end
-```
-
-![Mermaid Diagram](/images/k8s/access/kubernetes-dashboard/5008e455656948e80527644087c6db50.svg)
-
-### 3.4 Metrics Scraper {/* #metrics-scraper */}
-
-Metrics Scraper 从 Kubernetes Metrics Server 收集性能指标，并将其存储以在 Dashboard 中进行可视化。
-
-关键技术：
-
-- Go
-- SQLite 用于指标存储
-- Kubernetes Metrics API 客户端
-
-## 4. 部署架构 {/* #部署架构 */}
-
-Kubernetes Dashboard 使用 Helm 作为一组容器部署在 Kubernetes 集群中。Helm Chart 在 `kubernetes-dashboard` 命名空间中创建必要的资源。
-
-```mermaid
-graph TD
-    subgraph "Kubernetes Cluster"
-        subgraph "kubernetes-dashboard Namespace"
-            kongDeploy["Kong Gateway Deployment"]
-            apiDeploy["API Deployment"]
-            webDeploy["Web UI Deployment"]
-            authDeploy["Auth Deployment"]
-            metricsDeploy["Metrics Scraper Deployment"]
-
-            kongSvc["Kong Service"]
-            apiSvc["API Service"]
-            webSvc["Web Service"]
-            authSvc["Auth Service"]
-            metricsSvc["Metrics Service"]
-        end
-
-        ingress["Ingress Resource"]
-        metricsServer["Kubernetes Metrics Server"]
-    end
-
-    helmChart["Helm Chart"] -->|"Installs"| kongDeploy & apiDeploy & webDeploy & authDeploy & metricsDeploy
-
-    kongDeploy --> kongSvc
-    apiDeploy --> apiSvc
-    webDeploy --> webSvc
-    authDeploy --> authSvc
-    metricsDeploy --> metricsSvc
-
-    ingress --> kongSvc
-    kongSvc --> webSvc & apiSvc & authSvc
-    metricsDeploy -->|"Queries"| metricsServer
-```
-
-![Mermaid Diagram](/images/k8s/access/kubernetes-dashboard/7165e713019d160b86c1c19463657c05.svg)
-
-## 5. 开发和构建系统 {/* #开发和构建系统 */}
-
-Kubernetes Dashboard 使用模块化构建系统，以 Makefile 作为主要的编排工具。这构建各个模块并生成 Docker 镜像，然后打包到 Helm Chart 中。
-
-```mermaid
-graph LR
-    subgraph "Development Process"
-        code["Source Code"]
-        build["Build Process"]
-        docker["Docker Images"]
-        helm["Helm Chart"]
-        deploy["Deployment"]
-    end
-
-    code -->|"make build"| build
-    build -->|"Create"| docker
-    docker -->|"Package"| helm
-    helm -->|"helm install"| deploy
-```
-
-![Mermaid Diagram](/images/k8s/access/kubernetes-dashboard/ae166e6072a56ca2ee27555fd891c61c.svg)
-
-## 6. 主要特性 {/* #主要特性 */}
-
-### 6.1 资源管理 {/* #资源管理 */}
-
-- **多集群支持**：支持连接和管理多个 Kubernetes 集群
-- **资源概览**：提供集群、节点、命名空间的整体状态视图
-- **工作负载管理**：支持查看和管理 Deployment、Pod、Service 等资源
-- **存储管理**：查看和管理 PersistentVolume、PersistentVolumeClaim 等存储资源
-
-### 6.2 应用部署 {/* #应用部署 */}
-
-- **YAML/JSON 编辑器**：内置的资源配置编辑器，支持直接编辑 YAML 配置
-- **向导式部署**：提供简单的应用部署向导
-- **日志查看**：集成 Pod 日志查看功能
-- **Shell 访问**：提供对 Pod 的终端访问
-
-### 6.3 监控与诊断 {/* #监控与诊断 */}
-
-- **实时状态监控**：显示资源的使用情况和健康状态
-- **事件查看**：查看集群中的事件和告警信息
-- **配置查看**：查看 ConfigMap 和 Secret 的内容
-- **RBAC 可视化**：显示用户和角色的权限配置
-
-## 7. 安装部署 {/* #安装部署 */}
-
-### 7.1 使用 Helm 安装 {/* #使用-helm-安装 */}
-
-推荐使用 Helm Chart 安装 Kubernetes Dashboard：
+在有读取权限的管理端检查：
 
 ```bash
-# 添加 Kubernetes Dashboard 仓库
-helm repo add kubernetes-dashboard https://kubernetes.github.io/dashboard/
-helm repo update
-
-# 安装 Dashboard
-helm install kubernetes-dashboard kubernetes-dashboard/kubernetes-dashboard \
-  --create-namespace \
-  --namespace kubernetes-dashboard
-
-# 创建管理员 ServiceAccount
-kubectl create serviceaccount dashboard-admin -n kubernetes-dashboard
-
-# 创建 ClusterRoleBinding
-kubectl create clusterrolebinding dashboard-admin \
-  --clusterrole=cluster-admin \
-  --serviceaccount=kubernetes-dashboard:dashboard-admin
-
-# 获取访问令牌
-kubectl get secret -n kubernetes-dashboard \
-  $(kubectl get serviceaccount dashboard-admin -n kubernetes-dashboard -o jsonpath="{.secrets[0].name}") \
-  -o jsonpath="{.data.token}" | base64 --decode
+helm list -n kubernetes-dashboard
+kubectl -n kubernetes-dashboard get deploy,pod,svc,ingress -o wide
+kubectl -n kubernetes-dashboard get serviceaccount
+kubectl get rolebinding,clusterrolebinding -A
 ```
 
-### 7.2 手动安装 {/* #手动安装 */}
+记录 Chart 版本、各镜像 Tag/Digest、入口 Service、证书、认证方式及谁拥有部署。命名空间和 Release 名称可能不是示例值，应先确认实际对象。
 
-如果不使用 Helm，可以直接应用官方的 YAML 文件：
+不要在旧 Release 旁边直接安装另一套同名资源；也不要先删除命名空间再研究迁移。保存 Helm Values 时检查其中是否含令牌、密码或其他秘密，不能把完整导出公开。
 
-```bash
-# 部署 Dashboard
-kubectl apply -f https://raw.githubusercontent.com/kubernetes/dashboard/v3.0.0-alpha0/charts/kubernetes-dashboard.yaml
+## 4. 访问令牌与权限是两件事
 
-# 创建管理员用户
-kubectl apply -f - <<EOF
+ServiceAccount 是身份，Token 证明该身份，Role/ClusterRole 规定允许哪些操作，Binding 把身份与角色关联起来。签发 Token 不会自动赋予权限；反过来，有 RBAC 绑定也不能让过期 Token 恢复有效。
+
+现代 Kubernetes 不再为每个新建 ServiceAccount 自动创建长期 Token Secret。因此通过 `.secrets[0].name` 再读取 Secret 的旧教程可能得到空值。临时访问使用 TokenRequest，例如 `kubectl create token`；长期人员访问优先评估受控身份系统。[ServiceAccount 配置](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/)。
+
+### 4.1 一个命名空间只读示例
+
+假设应用命名空间 `demo` 已存在，下面示例仅允许查看该命名空间中的 Pod 和日志，不允许读 Secret、创建资源或执行容器命令。配置由有授权的管理员应用：
+
+```yaml
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: admin-user
-  namespace: kubernetes-dashboard
+  name: dashboard-reader
+  namespace: demo
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
+kind: Role
 metadata:
-  name: admin-user
+  name: dashboard-pod-reader
+  namespace: demo
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dashboard-pod-reader
+  namespace: demo
 roleRef:
   apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: cluster-admin
+  kind: Role
+  name: dashboard-pod-reader
 subjects:
-- kind: ServiceAccount
-  name: admin-user
-  namespace: kubernetes-dashboard
-EOF
+  - kind: ServiceAccount
+    name: dashboard-reader
+    namespace: demo
 ```
 
-## 8. 访问 Dashboard {/* #访问-dashboard */}
+即使 UI 在 `kubernetes-dashboard` 命名空间运行，登录身份也可以来自 `demo`；权限由登录身份及其绑定决定，不由界面所在的命名空间自动扩大。该示例不提供完整 UI 的所有资源视图，访问节点列表或其他资源时出现 Forbidden 是预期限制。
 
-### 8.1 端口转发访问 {/* #端口转发访问 */}
+### 4.2 申请短期 Token
+
+应用上述配置后，由有权限为该 ServiceAccount 签发 Token 的管理员运行：
 
 ```bash
-# 创建端口转发
-kubectl port-forward -n kubernetes-dashboard service/kubernetes-dashboard-kong-proxy 8443:443
+kubectl -n demo create token dashboard-reader --duration=30m
 ```
 
-然后访问 `https://localhost:8443`
+期限是请求值，实际有效期由 API Server 决定；Token 的 audience 也必须满足目标 API 的要求。不要把输出放入博客、URL、截图或普通日志，不创建长期 Secret 来绕过过期问题。临时任务结束后收回不再需要的 RBAC 绑定；共享的人员令牌也不利于个人审计。
 
-### 8.2 Ingress 访问 {/* #ingress-访问 */}
+### 4.3 验证允许与拒绝
 
-创建 Ingress 资源以提供外部访问：
+具有 impersonate 权限的管理员可用下面命令检查 RBAC：
 
-```yaml
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: kubernetes-dashboard
-  namespace: kubernetes-dashboard
-  annotations:
-    nginx.ingress.kubernetes.io/backend-protocol: "HTTPS"
-spec:
-  ingressClassName: nginx
-  rules:
-  - host: dashboard.example.com
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: kubernetes-dashboard-kong-proxy
-            port:
-              number: 443
+```bash
+kubectl auth can-i list pods -n demo \
+  --as=system:serviceaccount:demo:dashboard-reader
+kubectl auth can-i get secrets -n demo \
+  --as=system:serviceaccount:demo:dashboard-reader
+kubectl auth can-i create pods/exec -n demo \
+  --as=system:serviceaccount:demo:dashboard-reader
 ```
 
-## 9. 认证与授权 {/* #认证与授权 */}
+本例期望依次为 `yes`、`no`、`no`。这些是权限检查，不验证一个具体 Token 是否有效，也不应为了让普通用户执行检查而随意授予 impersonate 权限。[RBAC 模型](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)。
 
-### 9.1 令牌认证 {/* #令牌认证 */}
+## 5. 受控访问与排障
 
-1. 获取 ServiceAccount 的访问令牌：
+存量 Chart 若确实有 `kubernetes-dashboard-kong-proxy` Service，可临时在管理端执行：
 
-    ```bash
-    kubectl get secret -n kubernetes-dashboard \
-      $(kubectl get serviceaccount admin-user -n kubernetes-dashboard -o jsonpath="{.secrets[0].name}") \
-      -o jsonpath="{.data.token}" | base64 --decode
-    ```
+```bash
+kubectl -n kubernetes-dashboard port-forward \
+  --address=127.0.0.1 \
+  service/kubernetes-dashboard-kong-proxy 8443:443
+```
 
-2. 在 Dashboard 登录页面选择 "Token" 认证方式
-3. 输入获取到的令牌
+浏览器访问 `https://localhost:8443`。命令占用前台，结束后转发关闭；如果 Service 名称或端口不同，应按盘点结果修改。不要为方便而监听 `0.0.0.0`，也不要默认将归档的管理 UI 暴露到公网。远程管理机可用受控 SSH 隧道转发本地端口。
 
-### 9.2 Kubeconfig 认证 {/* #kubeconfig-认证 */}
+| 现象 | 优先检查 |
+| --- | --- |
+| 本地端口无法连接 | port-forward 是否运行、kubeconfig 是否可用、Service 是否有就绪 Endpoint |
+| 页面可开但接口 502/503 | Kong 路由、后端 Service、EndpointSlice 与组件日志 |
+| 401 / Unauthorized | Token 过期、签发集群、audience、代理是否正确传递凭据 |
+| 403 / Forbidden | 实际身份、目标命名空间、资源与子资源、RBAC Binding |
+| 资源正常但无指标 | Metrics Server、Metrics API、对应访问权限；不靠增大 UI 权限掩盖故障 |
+| TLS 校验失败 | 证书链、SAN、时间与访问域名；不永久关闭校验 |
 
-Dashboard 也支持使用 kubeconfig 文件进行认证，需要配置适当的 RBAC 权限。
+旧版本支持的登录方式需按实际版本确认，不能把别的 Web UI 的 kubeconfig 登录能力直接套用。
 
-## 10. 界面功能 {/* #界面功能 */}
+## 6. 替换界面的技术边界
 
-### 10.1 主页面 {/* #主页面 */}
+新建入口可从 [Headlamp 安装文档](https://headlamp.dev/docs/latest/installation/)选择正式版本，并先确认集群内、桌面端等运行模式的访问路径。本文不预设某个 Chart 默认值等同于旧 Dashboard。
 
-- 显示集群概览信息
-- 节点状态和工作负载统计
-- 最近的事件和告警
+迁移时分别检查身份提供方、Token/OIDC、RBAC、TLS、代理、NetworkPolicy、审计与插件权限。先验证真实用户可看哪些命名空间、能否执行写操作、退出或过期是否生效，再停用旧入口与不再需要的高权限绑定。
 
-### 10.2 工作负载页面 {/* #工作负载页面 */}
+不要把替换 Web UI 当作权限迁移已经完成，也不要用共享 `cluster-admin` 令牌解决所有 Forbidden。旧系统不再维护时，限制暴露范围只是降低风险，不会恢复其安全维护能力。
 
-- 查看和管理 Deployment、Pod、ReplicaSet 等
-- 执行扩缩容、滚动更新等操作
-- 查看 Pod 日志和事件
+## 7. 练习与答案
 
-### 10.3 服务发现页面 {/* #服务发现页面 */}
+**问题：UI 的 Pod 位于命名空间 A，是否就能查看命名空间 B 的数据库 Secret？**
 
-- 管理 Service 和 Ingress 资源
-- 查看端点信息
+答案：不能由部署位置推断。应检查请求使用的身份是否有 B 中 `secrets/get` 的权限。上述 `demo` 只读角色没有这项权限。
 
-### 10.4 配置页面 {/* #配置页面 */}
+**问题：新建 ServiceAccount 后 `.secrets` 为空，是否说明账号创建失败？**
 
-- 查看和管理 ConfigMap 和 Secret
-- 查看 PersistentVolume 和 PersistentVolumeClaim
+答案：不是。现代集群不自动为每个 ServiceAccount 生成长期 Token Secret；检查对象本身与 RBAC，临时访问通过 TokenRequest 签发短期令牌。
 
-## 11. 安全注意事项 {/* #安全注意事项 */}
+**问题：换成 Headlamp 后旧 Token 是否一定可继续使用？**
 
-1. **HTTPS 访问**：始终使用 HTTPS 访问 Dashboard
-2. **最小权限原则**：不要为所有用户分配 cluster-admin 权限
-3. **网络隔离**：在生产环境中使用防火墙和网络策略限制访问
-4. **定期更新**：及时更新到最新版本以获取安全补丁
+答案：不一定。需核对新入口的认证模式、目标集群、audience、有效期和权限；界面更换不是凭据兼容保证。
 
-## 12. 故障排查 {/* #故障排查 */}
+## 8. 参考资料
 
-### 12.1 常见问题 {/* #常见问题 */}
-
-**无法访问 Dashboard**
-
-- 检查 Service 和 Pod 状态
-- 确认端口转发或 Ingress 配置正确
-- 检查防火墙设置
-
-**认证失败**
-
-- 确认令牌未过期
-- 检查 ServiceAccount 和 RBAC 配置
-- 验证集群连接状态
-
-**权限不足**
-
-- 检查用户角色和权限绑定
-- 确认 ClusterRoleBinding 配置正确
-
-## 13. 参考资料 {/* #参考资料 */}
-
-- [Kubernetes Dashboard GitHub](https://github.com/kubernetes/dashboard)
-- [官方文档](https://kubernetes.io/docs/tasks/access-application-cluster/web-ui-dashboard/)
-- [Helm Chart](https://artifacthub.io/packages/helm/k8s-dashboard/kubernetes-dashboard)
+- [Dashboard 归档仓库](https://github.com/kubernetes-retired/dashboard)
+- [Kubernetes ServiceAccount](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/)
+- [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)
+- [Headlamp 安装文档](https://headlamp.dev/docs/latest/installation/)

@@ -32,8 +32,9 @@ categories: 云原生
 - 哪些配置只能用于实验环境；
 - 哪些数据必须在生产上线前备份和演练。
 
-本文使用Kubernetes `v1.34.x` 和Calico `v3.32.x` 作为示例兼容组合。软件包补丁版本、镜像Digest和
-Linux内核会继续变化，实际执行时必须根据兼容矩阵锁定精确版本，不能把 `latest` 当成版本策略。
+本文以 Kubernetes `v1.37.3`、containerd `2.4.2` 与 Calico `v3.33.1` 为正式版本示例，资料核验于 2026-12-03。Calico 3.33 的官方测试范围包含 Kubernetes 1.37；这不代替对目标 Rocky 内核、网卡和业务的验收。本文选择传统 iptables + VXLAN 数据面，不默认开启 eBPF 或预览功能。
+
+Kubernetes 1.34 已于 2026-10-27 结束上游支持，不再作为新建主线；存量环境应按逐个 Minor 的升级路径处理，不能把本文的新建配置直接套在旧控制面上。[版本状态](https://kubernetes.io/releases/)、[Calico 支持条件](https://docs.tigera.io/calico/latest/getting-started/kubernetes/requirements)。
 
 ## 1. 部署边界
 
@@ -121,17 +122,17 @@ HAProxy监听 `16443`，API Server监听 `6443`。不能让两者在控制节点
 | 组件 | 本文示例 | 执行前必须确认 |
 | --- | --- | --- |
 | Rocky Linux | 9.x | 内核、安全更新、网卡驱动 |
-| Kubernetes | 1.34.x | 精确Patch、版本偏差策略 |
+| Kubernetes | 1.37.3 | 执行日的安全补丁、版本偏差与插件支持 |
 | kubeadm Config API | `kubeadm.k8s.io/v1beta4` | 与目标kubeadm版本兼容 |
-| containerd | 经过验证的1.7.x或2.x | 配置Schema、runc、CNI兼容性 |
+| containerd | 2.4.2 | 配置 Schema、CRI RuntimeConfig、runc 与仓库可用性 |
 | runc | 随受控仓库安装 | containerd兼容性和安全修复 |
-| Calico | 3.32.x | Kubernetes和内核支持矩阵 |
+| Calico | 3.33.1 | Kubernetes、内核、数据面及 CRD 安装顺序 |
 
 不要直接执行：
 
 ```text
 dnf install containerd latest
-dnf install kubelet-1.34*
+dnf install kubelet-1.37*
 ```
 
 通配符可能在不同节点选出不同Patch。正确流程是先列出候选版本，再把最终选中的完整版本记录到资产清单：
@@ -146,9 +147,9 @@ dnf list kubeadm kubelet kubectl --showduplicates --disableexcludes=kubernetes
 以下变量是示例，先在变更单中替换，再生成配置文件：
 
 ```bash
-export K8S_MINOR='v1.34'
-export K8S_VERSION='v1.34.6'
-export CALICO_VERSION='v3.32.0'
+export K8S_MINOR='v1.37'
+export K8S_VERSION='v1.37.3'
+export CALICO_VERSION='v3.33.1'
 export POD_CIDR='172.16.0.0/16'
 export SERVICE_CIDR='10.96.0.0/12'
 export API_VIP='192.168.192.100'
@@ -251,6 +252,15 @@ chronyc tracking
 chronyc sources -v
 timedatectl status
 ```
+
+同时确认 cgroup v2：
+
+```bash
+stat -fc %T /sys/fs/cgroup
+cat /proc/cmdline
+```
+
+本方案期望第一条返回 `cgroup2fs`。Kubernetes 1.37 的 kubelet 默认拒绝 cgroup v1；`SystemdCgroup=true` 只指定管理驱动，不会把内核层级从 v1 自动转换成 v2。若主机经过旧模板定制，应先修复系统启动基线，再继续安装。
 
 证书校验、etcd选举、日志时间线和Token TTL都依赖正确时间。不能只确认时区相同，还要检查偏移量和
 上游时间源。
@@ -382,8 +392,7 @@ sudo sed -ri 's/(SystemdCgroup = )false/\1true/' /etc/containerd/config.toml
 grep -n 'SystemdCgroup' /etc/containerd/config.toml
 ```
 
-containerd 1.x和2.x的插件配置路径不同，不要从其他版本复制整份 `config.toml`。应以当前二进制生成的
-默认配置为基线，只修改已经理解的字段。
+本文只使用 containerd 2.x 配置主线。默认配置版本为 3，runc 配置位于 `plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc.options`。不要从 1.x 文档复制 `io.containerd.grpc.v1.cri` 的整段旧配置。Kubernetes 1.37 还要求运行时支持 CRI `RuntimeConfig`；不能继续把 containerd 1.7 当作等价选项。[运行时支持](https://kubernetes.io/docs/setup/production-environment/container-runtimes/)、[containerd 2.4.2](https://github.com/containerd/containerd/releases/tag/v2.4.2)。
 
 确认没有禁用CRI插件：
 
@@ -673,7 +682,7 @@ nodeRegistration:
 apiVersion: kubeadm.k8s.io/v1beta4
 kind: ClusterConfiguration
 clusterName: kubernetes
-kubernetesVersion: v1.34.6
+kubernetesVersion: v1.37.3
 controlPlaneEndpoint: 192.168.192.100:16443
 certificatesDir: /etc/kubernetes/pki
 imageRepository: registry.k8s.io
@@ -723,7 +732,7 @@ sudo kubeadm init \
   --upload-certs
 ```
 
-保存命令输出，但不要把完整Token、CA Hash、Certificate Key发送到博客、普通工单或公开代码仓库。
+保存命令输出，但不要把完整 Token、Certificate Key 或 kubeconfig 发送到公开仓库。CA Hash 是公钥指纹，不是登录口令；完整 Join 命令仍含有秘密，应整体通过安全渠道传递。
 Certificate Key默认存在短时有效期，Bootstrap Token也应采用短TTL并在节点加入后撤销。
 
 ### 10.4 配置kubectl
@@ -748,15 +757,22 @@ kubectl get --raw='/readyz?verbose'
 
 ```bash
 curl -fL \
-  "https://raw.githubusercontent.com/projectcalico/calico/v3.32.0/manifests/tigera-operator.yaml" \
-  -o /root/tigera-operator-v3.32.0.yaml
+  "https://raw.githubusercontent.com/projectcalico/calico/${CALICO_VERSION}/manifests/v3_projectcalico_org.yaml" \
+  -o /root/calico-v3-crds.yaml
 
-kubectl apply -f /root/tigera-operator-v3.32.0.yaml
+curl -fL \
+  "https://raw.githubusercontent.com/projectcalico/calico/${CALICO_VERSION}/manifests/tigera-operator.yaml" \
+  -o /root/tigera-operator.yaml
+
+kubectl create -f /root/calico-v3-crds.yaml
+kubectl create -f /root/tigera-operator.yaml
 kubectl wait --for=condition=Established \
   crd/installations.operator.tigera.io --timeout=180s
 ```
 
 生产环境应把清单和镜像同步到内部仓库、校验Hash并纳入Git评审，不要让集群安装依赖临时公网文件。
+
+Calico 3.33 的安装涉及原生 `projectcalico.org/v3` CRD。这里采用 Kubernetes 1.37 对应的清单；不能省略 CRD，也不能把旧版 Aggregated API 的安装步骤机械套过来。这些 `create` 命令只用于全新集群；已存在 CRD 的集群应走版本化升级/迁移流程，不通过删除 CRD 来“解决已存在”。[裸机安装步骤](https://docs.tigera.io/calico/latest/getting-started/kubernetes/self-managed-onprem/onpremises)。
 
 ### 11.2 创建Installation
 
@@ -770,6 +786,7 @@ metadata:
 spec:
   calicoNetwork:
     bgp: Disabled
+    linuxDataplane: Iptables
     ipPools:
       - name: default-ipv4-ippool
         blockSize: 26
@@ -852,6 +869,8 @@ ETCDCTL_API=3 etcdctl \
 
 需要看到三个不同成员，并确认Leader、Raft Index和数据库大小合理。Pod为Running不能代替etcd Quorum验收。
 
+再使用相同的 Endpoint 和 TLS 参数执行 `endpoint health --cluster`。`endpoint status`、`member list` 与健康检查回答不同问题；API 故障时要使用节点上的匹配版本 etcdctl，不依赖 kubectl exec 作为唯一入口。
+
 ## 13. 加入工作节点
 
 在cp-01生成短期命令：
@@ -919,13 +938,11 @@ kubectl certificate approve <CSR_NAME>
 ```bash
 kubectl get nodes -o wide
 kubectl get pods -A -o wide
-kubectl get componentstatuses
 kubectl get --raw='/readyz?verbose'
 kubectl cluster-info
 ```
 
-`componentstatuses` 在新版本中信息有限，核心验收以 `/readyz?verbose`、控制面Pod、etcd状态和实际API调用
-为主。
+不再使用已弃用的 `componentstatuses` 作为安装验收依据。`/readyz?verbose`、控制面 Pod、etcd 状态、真实读写与业务请求应分别验证；一个探针不能覆盖所有层次。
 
 ### 14.2 API VIP
 
@@ -933,8 +950,8 @@ kubectl cluster-info
 kubectl config view --minify \
   -o jsonpath='{.clusters[0].cluster.server}{"\n"}'
 
-curl -k --connect-timeout 3 \
-  https://192.168.192.100:16443/livez
+kubectl --server=https://192.168.192.100:16443 \
+  get --raw='/readyz?verbose' --request-timeout=5s
 ```
 
 kubeconfig中的Server应指向VIP或稳定DNS，而不是cp-01的单机地址。
@@ -1104,11 +1121,24 @@ kubectl top pods -A
 echo 'show stat' | sudo socat stdio /run/haproxy/admin.sock
 ```
 
-在维护窗口停止一个非VIP持有节点的kubelet，使该节点上的控制面Static Pod退出：
+先在隔离环境演练，再选择非 VIP 持有节点进行**单个 API Server**故障测试。停止 kubelet 不等于停止已有容器，因此不能用它证明 HAProxy 已识别 API Server 故障。
+
+保持 kubelet 与 containerd 运行，将该节点的 API Server Manifest 临时移到监听目录之外；不要移动 etcd Manifest，也不要同时操作多台控制面。执行前确认目标文件不存在并保留带外入口：
 
 ```bash
-sudo systemctl stop kubelet
+sudo install -d -m 0700 /root/k8s-ha-drill
+sudo test ! -e /root/k8s-ha-drill/kube-apiserver.yaml
 ```
+
+只有检查返回 0 才继续：
+
+```bash
+sudo mv /etc/kubernetes/manifests/kube-apiserver.yaml \
+  /root/k8s-ha-drill/kube-apiserver.yaml
+sudo crictl ps --name kube-apiserver
+```
+
+等待 kubelet 检测变更并确认容器确实退出，再核对 HAProxy 后端状态。只删除 Mirror Pod 会被 kubelet 重建，不能代替本测试。
 
 持续从外部执行只读API请求：
 
@@ -1123,10 +1153,11 @@ done
 确认HAProxy摘除故障后端、API保持可用、etcd仍有Quorum，然后恢复：
 
 ```bash
-sudo systemctl start kubelet
+sudo mv /root/k8s-ha-drill/kube-apiserver.yaml \
+  /etc/kubernetes/manifests/kube-apiserver.yaml
 ```
 
-等该控制节点及etcd成员完全恢复后，才能进入下一个实验。
+等该 API Server 恢复并确认三个后端健康后才能进入下一个实验。该实验不证明整节点断电时 etcd 的行为；整节点故障应另在受控环境验证，不能混称为同一结果。
 
 ### 17.2 VIP漂移
 
