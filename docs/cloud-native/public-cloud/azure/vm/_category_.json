@@ -1,0 +1,9 @@
+{
+  "label": "Virtual Machines",
+  "position": 1,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/azure/vm/虚机磁盘镜像快照与启动诊断"
+  }
+}

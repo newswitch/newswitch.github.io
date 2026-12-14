@@ -1,0 +1,6 @@
+{
+  "label": "异步业务 SLI",
+  "position": 5,
+  "collapsed": true,
+  "link": {"type": "doc", "id": "sre/reliability/business-sli/异步业务SLI学习路线"}
+}

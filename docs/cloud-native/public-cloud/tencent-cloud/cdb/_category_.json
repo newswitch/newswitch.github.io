@@ -1,0 +1,9 @@
+{
+  "label": "云数据库 MySQL",
+  "position": 4,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/tencent-cloud/cdb/MySQL连接架构备份回档与克隆"
+  }
+}

@@ -1,0 +1,28 @@
+rule_files:
+  - business-sli.rules.yaml
+evaluation_interval: 30s
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'biz_slo_matured_operations{flow="order",region="cn-a",definition_version="v1",window="5m",outcome="good"}'
+        values: '970+0x4'
+      - series: 'biz_slo_matured_operations{flow="order",region="cn-a",definition_version="v1",window="5m",outcome="bad"}'
+        values: '20+0x4'
+      - series: 'biz_slo_matured_operations{flow="order",region="cn-a",definition_version="v1",window="5m",outcome="unknown"}'
+        values: '10+0x4'
+    promql_expr_test:
+      - expr: 'biz:slo_total{window="5m"}'
+        eval_time: 4m
+        exp_samples:
+          - labels: 'biz:slo_total{flow="order",region="cn-a",definition_version="v1",window="5m"}'
+            value: 1000
+      - expr: 'biz:slo_good_ratio{window="5m"}'
+        eval_time: 4m
+        exp_samples:
+          - labels: 'biz:slo_good_ratio{flow="order",region="cn-a",definition_version="v1",window="5m"}'
+            value: 0.97
+      - expr: 'biz:slo_unknown_ratio{window="5m"}'
+        eval_time: 4m
+        exp_samples:
+          - labels: 'biz:slo_unknown_ratio{flow="order",region="cn-a",definition_version="v1",window="5m"}'
+            value: 0.01

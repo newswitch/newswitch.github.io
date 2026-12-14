@@ -17,6 +17,10 @@ Apache APISIX 是动态、插件化的 API Gateway。Nginx/OpenResty 承载请�
 3. [部署、Admin API、插件、认证、可观测性与 Kubernetes](./02-APISIX部署-Admin-API-插件-认证-可观测性与Kubernetes.md)完成实践；
 4. [性能容量、升级、选型与故障 Runbook](./03-APISIX性能容量-升级-选型与故障Runbook.md)掌握生产边界；
 5. [OpenResty、LuaJIT 与火焰图](./04-OpenResty-LuaJIT性能分析与火焰图.md)从 Nginx phase 追踪到 Lua、JIT、C 和内核热点。
+6. [Go Runner 进程模型与请求链](./05-GoPluginRunner进程模型与请求链.md)区分本机 RPC、Go 过滤阶段、短路与具体版本的能力。
+7. [Runner 配置令牌、并发、超时与恢复](./06-Runner配置令牌并发超时与故障恢复.md)分析配置缓存、失效、Body 成本与错误处理。
+
+外部鉴权、Runner、Wasm 的公共原理见 [网关扩展学习路线](../gateway-extensions/00-网关扩展学习路线.md)。新增扩展章节按 APISIX 3.21.0 正式文档展开，Go Runner 则单独固定 tag，不将两者版本号视为自动兼容保证。
 
 ## 2. 技术边界
 

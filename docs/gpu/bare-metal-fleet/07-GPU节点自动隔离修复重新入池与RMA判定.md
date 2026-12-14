@@ -31,6 +31,8 @@ tags: [GPU Fleet, 自动隔离, RMA, Kubernetes, 修复]
 
 Kubernetes 常见动作是 Cordon 加专用 Taint。Drain 是否执行取决于训练能否 Checkpoint、推理副本是否满足 N-1 和 Pod 的终止语义。执行前验证目标 Node UID，防止主机名复用导致操作错误节点。
 
+长训练任务的状态、保存时间预算、旧尝试停止与续训验收，继续阅读 [训练任务维护与恢复](../../ai-systems/training/job-lifecycle/00-训练任务维护与恢复学习路线.md)。设备重新入池与应用正确续训是不同门禁，不能因节点健康就跳过后者。
+
 隔离控制器应限制：
 
 - 单次最多隔离节点数；

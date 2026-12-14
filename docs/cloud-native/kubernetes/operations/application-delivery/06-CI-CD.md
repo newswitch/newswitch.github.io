@@ -45,7 +45,7 @@ tags: [Kubernetes, 部署应用, PartII, 学习路线]
 ### 2.1 GitOps 工具 {/* #gitops-工具 */}
 
 1. **ArgoCD**：声明式 GitOps 持续交付工具，专为 Kubernetes 设计
-2. **Flux**：CNCF 孵化项目，轻量级的 GitOps 工具
+2. **Flux**：CNCF 已毕业的 GitOps 项目；官方于 [2022-11-30 宣布毕业](https://fluxcd.io/blog/2022/11/flux-is-a-cncf-graduated-project/)。
 3. **Argo Rollouts**：高级部署控制器，支持渐进式交付
 
 ### 2.2 CI/CD 平台 {/* #cicd-平台 */}

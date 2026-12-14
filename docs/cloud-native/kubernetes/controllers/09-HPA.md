@@ -32,7 +32,9 @@ Kubernetes HPA 的功能随着版本不断演进，主要里程碑如下：
 
 ## 2. 架构原理 {/* #架构原理 */}
 
-Horizontal Pod Autoscaling 仅适用于 Deployment 和 ReplicaSet，由 API server 和 controller 共同实现。
+HPA 通过目标对象的 `scale` 子资源调整副本数。常见目标有 Deployment、StatefulSet 等，也可以是实现了相应子资源的自定义工作负载；不是只支持 Deployment 和 ReplicaSet。DaemonSet 不以任意副本数表达节点覆盖，不属于同一种伸缩模型。
+
+本文采用正式的 `autoscaling/v2` API。机制和参数于 2026-12-10 按官方文档复核；托管集群的控制面参数可能由平台管理，不能假定所有集群都使用同样的可调选项。
 
 下图展示了 HPA 的整体架构：
 
@@ -40,7 +42,9 @@ Horizontal Pod Autoscaling 仅适用于 Deployment 和 ReplicaSet，由 API serv
 
 ### 2.1 工作机制 {/* #工作机制 */}
 
-HPA 通过控制循环实现自动扩缩容，循环周期由 controller manager 的 `--horizontal-pod-autoscaler-sync-period` 参数指定（默认 30 秒）。
+HPA 通过间歇执行的控制循环实现扩缩容，周期由 controller manager 的 `--horizontal-pod-autoscaler-sync-period` 参数指定，官方默认值是 15 秒；实际值以目标集群为准。指标采集、Adapter 查询、Pod 调度、启动和就绪还有各自延迟，因此 15 秒不等于业务容量能在 15 秒内全部到位。
+
+扩容滞后期间会积累多少工作、到位后要多久清空，以及预热对共享后端的影响，见[突发流量与积压恢复](../../../sre/performance/capacity/05-突发流量扩容滞后预热与积压恢复.md)。HPA决策成功与业务恢复到目标SLO是两个检查点。
 
 每个周期内，controller manager 会执行以下步骤：
 
@@ -52,7 +56,7 @@ HPA 通过控制循环实现自动扩缩容，循环周期由 controller manager
 3. **计算副本数**：基于所有指标计算新的副本数，取最大值。
 4. **执行扩缩容**：通过 Scale 子资源调整副本数。
 
-如果 Pod 的容器没有设置 resource request，则无法定义 CPU 利用率，HPA 不会对该指标采取任何操作。
+使用 CPU 的 `Utilization` 时，需要相应容器的 CPU Request 作为分母。缺少 Request 会导致该利用率无法按预期计算。`AverageValue`、自定义指标等有不同的目标语义，不能将这一要求错误推广到所有指标。
 
 ## 3. 支持的指标类型 {/* #支持的指标类型 */}
 
@@ -69,10 +73,7 @@ Kubernetes HPA 支持多种指标类型，具体如下：
 
 ### 3.2 指标获取方式 {/* #指标获取方式 */}
 
-HPA 控制器可通过以下两种方式获取指标：
-
-- 直接 Heapster 访问：通过 API 服务器的服务代理查询 Heapster。
-- REST 客户端访问：通过 metrics API 获取指标。
+当前主线通过指标 API 获取数据：`metrics.k8s.io` 提供资源指标，通常由 Metrics Server 实现；`custom.metrics.k8s.io` 和 `external.metrics.k8s.io` 由相应 Adapter 提供。Heapster 属于历史架构，不作为当前部署路径。
 
 ## 4. 基本使用 {/* #基本使用 */}
 
@@ -138,10 +139,7 @@ spec:
         averageUtilization: 80
 ```
 
-- ✅ **支持**：HPA 绑定到 Deployment，支持滚动更新
-- ❌ **不支持**：HPA 直接绑定到 ReplicationController 进行滚动更新
-
-原因：滚动更新会创建新的 ReplicationController，HPA 不会自动绑定到新的 RC。
+示例要求名为 `nginx` 的 Deployment 已存在，并配置了对应资源 Request。HPA 调整 Deployment 的期望副本数，Deployment 控制器再管理 ReplicaSet；HPA 自身不负责发布版本或创建新镜像。多个控制器、GitOps 和人工操作若持续写同一个副本数字段，应事先明确所有权。
 
 ## 5. 自定义指标配置 {/* #自定义指标配置 */}
 
@@ -149,61 +147,32 @@ HPA 支持基于自定义指标的扩缩容，需满足一定的前提条件。
 
 ### 5.1 前提条件 {/* #前提条件 */}
 
-要使用自定义指标，需完成如下配置：
+首先让应用或 Exporter 产生有明确单位和对象归属的指标，再由 Prometheus 等后端采集。Adapter 负责把查询结果映射为 Kubernetes 指标 API，API Aggregation Layer 将请求转给 Adapter。
 
-1. **Controller Manager 配置**：
-
-   ```bash
-   --horizontal-pod-autoscaler-use-rest-clients=true
-   --master=http://API_SERVER_ADDRESS:8080
-   ```
-
-2. **API Server 配置**（Kubernetes 1.7+）：
-
-   ```bash
-   --requestheader-client-ca-file=/etc/kubernetes/ssl/ca.pem
-   --requestheader-allowed-names=aggregator
-   --requestheader-extra-headers-prefix=X-Remote-Extra-
-   --requestheader-group-headers=X-Remote-Group
-   --requestheader-username-headers=X-Remote-User
-   --proxy-client-cert-file=/etc/kubernetes/ssl/kubernetes.pem
-   --proxy-client-key-file=/etc/kubernetes/ssl/kubernetes-key.pem
-   ```
+Prometheus、Prometheus Operator 和 Metrics Server 都不等于自定义指标 Adapter。应单独确认 Adapter 版本、查询规则、对象标签映射、RBAC、服务证书和 APIService 健康。不要恢复旧文档中的不安全 API 端口，也不需要为当前路径添加历史 `use-rest-clients` 开关。
 
 ### 5.2 APIService 配置 {/* #apiservice-配置 */}
 
-创建自定义指标 API 服务的 YAML 示例：
+通常由所选 Adapter 的受控安装清单创建 APIService，不手工复制一个缺少服务端实现的空壳。先检查注册与实际数据：
 
-```yaml
-apiVersion: apiregistration.k8s.io/v1
-kind: APIService
-metadata:
-  name: v1beta2.custom-metrics.metrics.k8s.io
-spec:
-  insecureSkipTLSVerify: true
-  group: custom-metrics.metrics.k8s.io
-  groupPriorityMinimum: 1000
-  versionPriority: 5
-  service:
-    name: custom-metrics-apiserver
-    namespace: custom-metrics
-  version: v1beta2
+```bash
+kubectl get apiservice
+kubectl get --raw "/apis/custom.metrics.k8s.io/v1beta1"
+kubectl get --raw "/apis/external.metrics.k8s.io/v1beta1"
 ```
+
+API 版本以实际注册结果为准。`Available=True` 仅证明聚合服务当前可用；还要查询目标 namespace、资源和指标，核对数值、时间窗口与标签映射。TLS 使用受信任 CA 和服务证书，不把 `insecureSkipTLSVerify` 当作默认解决方案。
 
 ### 5.3 Prometheus 集成 {/* #prometheus-集成 */}
 
-通过 Prometheus Operator 可以实现自定义指标的采集与暴露。
+Prometheus Operator 可以管理监控资源和采集配置，但将 Prometheus 查询结果暴露给 HPA 仍需 Adapter。
 
-1. **部署 Prometheus Operator**：
-
-   ```bash
-   kubectl apply -f prometheus-operator.yaml
-   ```
+1. **部署并验证采集与 Adapter**：按各自固定版本部署，确保目标指标先能在 Prometheus 中查询，再确认 Adapter 的资源映射。本文不提供未经配套的通用安装文件。
 
 2. **验证自定义指标 API**：
 
    ```bash
-   kubectl get --raw="/apis/custom-metrics.metrics.k8s.io/v1beta2" | jq .
+   kubectl get --raw="/apis/custom.metrics.k8s.io/v1beta1" | jq .
    ```
 
 3. **自定义指标 HPA 示例**：
@@ -243,11 +212,11 @@ spec:
 
 ## 6. 多指标支持 {/* #多指标支持 */}
 
-Kubernetes 1.6 及以上版本支持基于多个指标的扩缩容。
+`autoscaling/v2` 支持多个指标共同决策。
 
 - HPA 会根据每个指标分别计算所需副本数
 - 取所有指标计算结果中的最大值作为最终扩缩容结果
-- 需确保所有指标都满足要求
+- 某个指标查询失败时，不能简单按零负载处理；当其他可用指标只建议缩容时，错误会阻止这次缩容，可用指标建议扩容时仍可能继续扩容
 
 ### 6.1 指标类型说明 {/* #指标类型说明 */}
 
@@ -337,9 +306,46 @@ kubectl describe hpa <hpa-name>
 kubectl get events --field-selector involvedObject.kind=HorizontalPodAutoscaler
 
 # 查看可用指标
-kubectl get --raw "/apis/metrics.k8s.io/v1/nodes" | jq .
-kubectl get --raw "/apis/custom-metrics.metrics.k8s.io/v1beta2" | jq .
+kubectl get --raw "/apis/metrics.k8s.io/v1beta1/nodes" | jq .
+kubectl get --raw "/apis/custom.metrics.k8s.io/v1beta1" | jq .
 ```
+
+### 8.3 算法与资源分母
+
+在不考虑容忍区间、缺失指标、未就绪 Pod、稳定窗口和变更速率限制时，核心比例为：
+
+```text
+建议副本数 = ceil(当前副本数 × 当前指标值 ÷ 目标指标值)
+```
+
+教学算例：4 个副本平均 CPU 利用率 80%，目标 50%，原始建议为 `ceil(4 × 80 / 50) = 7`。最终还需受 `minReplicas/maxReplicas`、行为策略和可调度资源约束，不是每次都立即变成 7 个 Ready 副本。
+
+CPU 实际使用 200m，Request 为 250m 时，利用率为 80%；若 Request 改为 500m，使用量不变，利用率就变成 40%。因此 VPA 调整 Request 会改变 CPU 百分比 HPA 的输入，见 [VPA 与 HPA 协作](./11-VPA推荐更新模式与HPA协作.md)。
+
+### 8.4 从指标到就绪容量的延迟
+
+```text
+负载增加 → 指标采样 → Adapter 查询 → HPA 决策
+         → 调度 → 拉镜像/启动 → Readiness → 入口接纳流量
+```
+
+HPA 对 CPU 无明显反应但 P99 已超标时，应检查排队、锁、下游连接池或单请求串行瓶颈。指标必须能反映可被增加副本缓解的负载；否则只是把等待搬到更多副本。
+
+模型服务还要考虑权重加载、图捕获、预热和 GPU 配额。提高 `maxReplicas` 不会凭空创造 GPU，也不会让未就绪副本提前提供容量。应结合积压量、TTFT、有效吞吐和预热时间，而非只盯平均 GPU Util。
+
+### 8.5 自检与解答
+
+**问题：目标 CPU 为 80%，是否表示达到节点 CPU 的 80% 才扩容？**
+
+不是。`Utilization` 通常按目标 Pod 中相应资源使用与 Request 的比例计算，不是整台节点使用率，也不是 Limit 的百分比。
+
+**问题：HPA 显示期望 10 个副本，为什么服务仍超载？**
+
+检查实际 Ready 数、调度失败、启动与预热、Readiness、入口分流和下游瓶颈。期望副本数不是已提供的吞吐。
+
+**问题：指标取不到，直接当成零再缩容是否合理？**
+
+不合理。未知不等于零负载。应排查采集、Adapter、标签与权限，同时保留足够容量；错误数据驱动缩容会放大故障。
 
 ## 9. 总结 {/* #总结 */}
 
@@ -350,4 +356,5 @@ HPA 是 Kubernetes 自动化运维的核心能力之一，能够根据多种指�
 - [HPA 官方文档 - kubernetes.io](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/)
 - [HPA Walkthrough - kubernetes.io](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale-walkthrough/)
 - [自定义指标开发 - github.com](https://github.com/kubernetes/metrics)
-- [Kubernetes autoscaling based on custom metrics - medium.com](https://medium.com/@marko.luksa/kubernetes-autoscaling-based-on-custom-metrics-without-using-a-host-port-b783ed6241ac)
+- [Prometheus Adapter](https://github.com/kubernetes-sigs/prometheus-adapter)
+- [VPA 官方文档](https://kubernetes.io/docs/concepts/workloads/autoscaling/vertical-pod-autoscale/)

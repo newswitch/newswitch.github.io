@@ -386,7 +386,16 @@ CPU、内存与负载内容已经进入下一节；`taskset/chrt` 已在第 13 �
 10. [`bpftrace`](./commands/10-deep-diagnostics/10-bpftrace命令详解.md)
 11. [`bpftool`](./commands/10-deep-diagnostics/11-bpftool命令详解.md)
 
-## 17. 学习方法
+## 17. 定时任务与日志轮转
+
+[定时任务与日志轮转命令导读](./commands/11-scheduling-logrotation/00-定时任务与日志轮转命令导读.md)串联调度、任务执行与文件保留。两个工具分别学习：
+
+1. [`crontab/crond`](./commands/11-scheduling-logrotation/01-crontab与crond命令详解.md)：时间匹配、运行环境、互斥、超时与漏跑。
+2. [`logrotate`](./commands/11-scheduling-logrotation/02-logrotate命令详解.md)：inode、应用 reopen、状态锁与保留策略。
+
+它们与 systemd timer、journal 查询互补，不把文件轮转和日志查询混为一类操作。
+
+## 18. 学习方法
 
 每篇至少完成四次操作：
 
@@ -397,7 +406,7 @@ CPU、内存与负载内容已经进入下一节；`taskset/chrt` 已在第 13 �
 
 参数不需要一次背完，但必须知道如何查到准确版本、如何识别危险参数，以及怎样根据输出形成下一步假设。
 
-## 18. 最终验收
+## 19. 最终验收
 
 - 能判断一个名称是 Alias、Shell Builtin、Function 还是外部程序。
 - 能区分命令参数、位置参数、子命令和环境变量。
@@ -406,7 +415,7 @@ CPU、内存与负载内容已经进入下一节；`taskset/chrt` 已在第 13 �
 - 能用退出码、标准错误和系统证据判断命令为什么失败。
 - 能从 CPU、内存、网络、存储和容器故障反向选择正确命令。
 
-## 19. 官方参考入口 {/* #官方参考入口 */}
+## 20. 官方参考入口 {/* #官方参考入口 */}
 
 - [GNU Coreutils 9.11 Manual](https://www.gnu.org/software/coreutils/manual/coreutils.html)
 - [GNU Findutils 4.10 Manual](https://www.gnu.org/software/findutils/manual/html_node/find_html/)

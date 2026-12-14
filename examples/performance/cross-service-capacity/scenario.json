@@ -1,0 +1,14 @@
+{
+  "evidence_kind": "synthetic",
+  "offered_operations_per_second": 1000,
+  "mix": {"browse": 0.8, "order": 0.2},
+  "calls": {
+    "browse": {"catalog": 1, "inventory": 0, "payment": 0},
+    "order": {"catalog": 2, "inventory": 2, "payment": 1}
+  },
+  "cache_miss_ratio": 0.1,
+  "order_sql_per_transaction": 3,
+  "safe_calls_per_second": {"catalog": 500, "inventory": 250, "payment": 120},
+  "database_sql_admission_budget_per_second": 900,
+  "catalog_replicas_by_zone": {"zone-a": 2, "zone-b": 2}
+}

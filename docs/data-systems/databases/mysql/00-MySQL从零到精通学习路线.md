@@ -174,6 +174,14 @@ SHOW VARIABLES LIKE 'version%';
 38. [Binlog PITR、误删恢复与灾难恢复演练](./07-backup-security/04-Binlog-PITR误删恢复与灾难恢复演练.md)
 39. [账户、角色、最小权限、TLS、加密、审计与密钥](./07-backup-security/05-账户角色最小权限TLS加密审计与密钥.md)
 
+XtraBackup 工具专题接续物理备份原理，按以下顺序阅读：
+
+- [版本、权限、全量备份与 Prepare](./07-backup-security/06-XtraBackup版本权限全量备份与Prepare原理.md)
+- [增量链合并、隔离恢复与 PITR](./07-backup-security/07-XtraBackup增量链合并恢复与PITR.md)
+- [流式传输、容量、安全与排障](./07-backup-security/08-XtraBackup流式传输容量安全与排障.md)
+
+它们沿用 MySQL 8.4 主线，并明确 PXB 8.4.0-8 参数边界；全备生成、Prepare 与数据恢复验证是不同阶段。
+
 ### 4.9 模块九：生产架构与故障排查（6 篇） {/* #模块九生产架构与故障排查6-篇 */}
 
 40. [MySQL 版本升级、兼容性、回滚与灰度验证](./08-production-operations/01-MySQL版本升级兼容性回滚与灰度验证.md)

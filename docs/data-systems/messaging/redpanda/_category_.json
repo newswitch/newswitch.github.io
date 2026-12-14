@@ -1,0 +1,9 @@
+{
+  "label": "Redpanda",
+  "position": 5,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "data-systems/messaging/redpanda/Redpanda学习路线"
+  }
+}

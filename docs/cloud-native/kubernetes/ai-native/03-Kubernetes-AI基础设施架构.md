@@ -115,6 +115,8 @@ AI 任务对存储有高性能和高容量的双重需求，常见优化方式�
 | Cilium                                 | eBPF 网络与安全              | 零信任网络、流量观测、租户隔离         |
 | Kagent                                 | AI Agents 框架               | 支持 Agent Workflow、状态管理与推理编排 |
 
+kagent 的独立产品原理见 [kagent 学习路线](../../../automation/kagent/00-kagent学习路线.md)。1.0 的 AgentTemplate/Harness/Agent 声明、Session 与 Substrate 运行状态有明确分工，不应将生态概览中的一句介绍当作完整运行和权限模型。
+
 | 项目                                   | 功能             | 特点                           |
 | -------------------------------------- | ---------------- | ------------------------------ |
 | OpenTelemetry / Prometheus / Grafana   | 指标、日志、追踪统一 | 监控推理延迟、GPU 占用、Token 吞吐 |

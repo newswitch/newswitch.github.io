@@ -1,0 +1,9 @@
+{
+  "label": "MongoDB",
+  "position": 5,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "data-systems/databases/mongodb/MongoDB学习路线"
+  }
+}

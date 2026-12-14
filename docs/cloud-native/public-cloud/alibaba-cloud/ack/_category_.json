@@ -1,0 +1,6 @@
+{
+  "label": "ACK 托管 Kubernetes",
+  "position": 10,
+  "collapsed": true,
+  "link": {"type": "doc", "id": "cloud-native/public-cloud/alibaba-cloud/ack/ACK控制面节点池网络存储身份与升级"}
+}

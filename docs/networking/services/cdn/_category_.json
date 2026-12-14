@@ -1,0 +1,9 @@
+{
+  "label": "CDN 与边缘分发",
+  "position": 5,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "networking/services/cdn/CDN学习路线"
+  }
+}

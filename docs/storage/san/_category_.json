@@ -1,0 +1,9 @@
+{
+  "label": "SAN、iSCSI 与多路径",
+  "position": 12,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "storage/san/SAN与多路径学习路线"
+  }
+}

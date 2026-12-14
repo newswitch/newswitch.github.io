@@ -1,0 +1,9 @@
+{
+  "label": "ELK 与 EFK 日志平台",
+  "position": 15,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "sre/observability/logging-platforms/ELK与EFK日志平台学习路线"
+  }
+}

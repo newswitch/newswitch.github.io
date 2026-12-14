@@ -1,0 +1,16 @@
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0">
+  <mirrors>
+    <mirror>
+      <id>company-read</id>
+      <mirrorOf>*</mirrorOf>
+      <url>https://repo.example.com/repository/maven-public/</url>
+    </mirror>
+  </mirrors>
+  <servers>
+    <server>
+      <id>company-read</id>
+      <username>${env.NEXUS_READ_USER}</username>
+      <password>${env.NEXUS_READ_PASSWORD}</password>
+    </server>
+  </servers>
+</settings>

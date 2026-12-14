@@ -1,0 +1,9 @@
+{
+  "label": "Compute Engine",
+  "position": 1,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/gcp/compute/虚机镜像磁盘快照与恢复"
+  }
+}

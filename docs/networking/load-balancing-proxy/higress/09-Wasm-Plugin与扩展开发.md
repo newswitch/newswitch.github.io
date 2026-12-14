@@ -57,15 +57,21 @@ metadata:
   namespace: higress-system
 spec:
   url: oci://registry.example.com/gateway/tenant-guard@sha256:REPLACE_ME
+  defaultConfigDisable: true
   defaultConfig:
     failOpen: false
   matchRules:
     - domain: ["canary.example.com"]
+      configDisable: false
       config:
         allowedTenants: ["lab"]
 ```
 
 示例只表达对象关系。上线前必须核对目标版本 CRD、镜像拉取凭据、阶段、优先级和字段定义。
+
+`defaultConfigDisable` 关闭未匹配请求的全局启用，命中 canary 规则再启用；仅写一个 `matchRules` 而保留全局默认启用，并不等于只对该域名灰度。
+
+这里的 `defaultConfig.failOpen`、`allowedTenants` 是自定义插件参数，不是 Higress 宿主通用开关；只有插件实现并解析它们才有业务意义，不能据此保证制品拉取或 VM 初始化失败时的行为。配置、宿主和插件运行失败需分别分析，见 [配置分发与回退](./14-Wasm配置分发制品固定与回退.md)。
 
 ## 5. 性能和安全
 
@@ -84,6 +90,8 @@ spec:
 | 插件禁用后仍异常 | 配置尚未 ACK、旧连接/旧实例或根因在上游 |
 
 ## 7. 掌握标准
+
+回调状态、跨块 UTF-8/JSON/SSE 与外调清理继续阅读 [Wasm 回调、流式 Body 与异步调用](./13-Wasm回调流式Body与异步调用.md)。完整缓冲、流式处理和尽早不读 Body 是不同选择，不能只用“插件能读 Body”概括全部开销。
 
 你应能把一个插件放到准确的请求阶段，说明暂停/恢复和配置生命周期，完成 digest 灰度、性能预算、失败注入与回滚，而不是只写出能编译的 wasm。
 

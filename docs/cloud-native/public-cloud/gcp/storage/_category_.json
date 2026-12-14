@@ -1,0 +1,9 @@
+{
+  "label": "Cloud Storage",
+  "position": 3,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/gcp/storage/CloudStorage权限Generation版本与生命周期"
+  }
+}

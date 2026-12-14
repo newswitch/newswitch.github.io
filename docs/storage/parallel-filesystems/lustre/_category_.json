@@ -1,0 +1,9 @@
+{
+  "label": "Lustre",
+  "position": 1,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "storage/parallel-filesystems/lustre/Lustre学习路线"
+  }
+}

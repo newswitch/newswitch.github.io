@@ -23,6 +23,7 @@ flowchart LR
 |---|---|---|
 | [Linux 系统原理](./system-internals/00-Linux系统原理学习路线.md) | 进程、内存、文件和网络在内核里怎样工作，故障为何发生 | 按顺序学习 |
 | [Linux 命令参考库](./00-Linux命令参考库学习路线.md) | 命令有哪些参数，输出怎样解释，操作风险是什么 | 学习与按需查询 |
+| [定时任务与日志轮转](./commands/11-scheduling-logrotation/00-定时任务与日志轮转命令导读.md) | cron 何时运行、任务为何失败、应用为何仍写旧日志 | 结合进程、权限、inode 与脚本工程学习 |
 
 命令文章不会替代原理文章。例如 `free` 可以显示内存统计，但只有理解匿名页、文件页、回收和 cgroup，才能解释“宿主机还有可用内存，Pod 为什么 OOM”。反过来，只读原理而不会采集证据，也无法完成生产排查。
 
@@ -66,3 +67,7 @@ flowchart LR
 Linux 原理模块讲内核机制：Socket、Page Cache、Block Layer、Namespace、DMA 等。网络、存储、Kubernetes 和 GPU 模块继续讲各自的协议、产品和部署实践，通过链接相互衔接，避免复制相同内容。
 
 下一步：[Linux 系统原理学习路线](./system-internals/00-Linux系统原理学习路线.md)
+
+## 6. Windows 系统管理
+
+[Windows 系统管理](./windows/00-Windows系统管理学习路线.md)单独解释服务、访问令牌、ACL、性能计数器、事件和恢复；语言与脚本工程由 [PowerShell](../automation/powershell/00-PowerShell学习路线.md)负责。两套系统通过进程、内存、I/O 和身份概念比较，不混用具体命令和权限模型。

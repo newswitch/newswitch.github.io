@@ -1,0 +1,9 @@
+{
+  "label": "FreeSWITCH",
+  "position": 2,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "networking/voice/freeswitch/FreeSWITCH学习路线"
+  }
+}

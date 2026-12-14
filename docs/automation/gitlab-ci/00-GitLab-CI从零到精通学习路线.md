@@ -10,6 +10,8 @@ tags: [GitLab CI, Runner, CI/CD, DevOps, 自动化, 学习路线]
 
 GitLab CI 将仓库事件转换为 Pipeline，由 GitLab 协调 Job，Runner 领取并在 Executor 中执行。`.gitlab-ci.yml` 是可执行代码，能修改它的人可能影响凭据和发布权限。
 
+如果需要维护 GitLab 服务端本身，转到 [GitLab 自建平台运维](../gitlab-self-managed/00-GitLab自建平台运维学习路线.md)。平台架构、仓库与数据库、升级和恢复不同于 Pipeline 与 Runner 配置。
+
 ## 1. 学习顺序
 
 | 阶段 | 文章 | 能力 |

@@ -1,0 +1,9 @@
+{
+  "label": "BOS",
+  "position": 3,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/baidu-cloud/bos/BOS与bcecmd权限版本和恢复"
+  }
+}

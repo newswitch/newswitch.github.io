@@ -1,0 +1,6 @@
+{
+  "label": "RDS 关系数据库",
+  "position": 6,
+  "collapsed": true,
+  "link": {"type": "doc", "id": "cloud-native/public-cloud/alibaba-cloud/rds/RDS连接权限代理与高可用"}
+}

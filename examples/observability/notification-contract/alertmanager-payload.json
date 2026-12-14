@@ -1,0 +1,31 @@
+{
+  "version": "4",
+  "receiver": "ops-webhook",
+  "status": "firing",
+  "groupKey": "synthetic-order-group",
+  "truncatedAlerts": 2,
+  "groupLabels": {"service": "order"},
+  "commonLabels": {"alertname": "MetricsTargetDown", "service": "order"},
+  "commonAnnotations": {},
+  "externalURL": "https://alertmanager.example.com",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {"alertname": "MetricsTargetDown", "service": "order", "instance": "order-a"},
+      "annotations": {"summary": "合成数据：抓取失败"},
+      "startsAt": "2026-12-10T01:00:00Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "https://metrics.example.com",
+      "fingerprint": "000000000000000a"
+    },
+    {
+      "status": "resolved",
+      "labels": {"alertname": "MetricsTargetDown", "service": "order", "instance": "order-b"},
+      "annotations": {"summary": "合成数据：已恢复"},
+      "startsAt": "2026-12-10T01:00:00Z",
+      "endsAt": "2026-12-10T01:05:00Z",
+      "generatorURL": "https://metrics.example.com",
+      "fingerprint": "000000000000000b"
+    }
+  ]
+}

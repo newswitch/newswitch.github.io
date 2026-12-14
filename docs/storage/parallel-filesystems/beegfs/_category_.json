@@ -1,0 +1,9 @@
+{
+  "label": "BeeGFS",
+  "position": 2,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "storage/parallel-filesystems/beegfs/BeeGFS学习路线"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "label": "EC2 与 EBS",
+  "position": 1,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/aws/ec2/EC2启动EBS快照与恢复"
+  }
+}

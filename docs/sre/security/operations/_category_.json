@@ -1,0 +1,9 @@
+{
+  "label": "漏洞与安全运维",
+  "position": 9,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "sre/security/operations/漏洞与安全运维学习路线"
+  }
+}

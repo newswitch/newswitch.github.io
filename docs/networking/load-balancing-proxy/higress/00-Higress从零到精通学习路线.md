@@ -47,6 +47,10 @@ Client → LB → Higress Gateway Listener
 | H10 | [AI Gateway、SSE、模型路由、Token 限流、Fallback 与缓存](./10-AI-Gateway模型路由SSE与Token治理.md) | P1 | LLM 流量的专有问题 |
 | H11 | [Access Log、Metrics、Trace、Dashboard、容量与压测](./11-可观测性容量规划与压测.md) | P1 | 从请求到上游的可观测性 |
 | H12 | [配置不生效、503/504、流式中断、升级与源码 Runbook](./12-配置503-504流式中断升级与源码Runbook.md) | P2 | 控制面到数据面的故障定位 |
+| H13 | [Wasm 回调、流式 Body 与异步调用](./13-Wasm回调流式Body与异步调用.md) | P1 | 状态、分块、暂停恢复与结束清理 |
+| H14 | [Wasm 配置分发、制品固定与回退](./14-Wasm配置分发制品固定与回退.md) | P1 | 代码/配置版本、匹配和宿主失败边界 |
+
+H13～H14 按 Higress 2.2.8 产品线说明，并要求单独固定 SDK、CRD、编译链与插件制品。跨产品机制比较与缓存/容量原理见 [网关扩展学习路线](../gateway-extensions/00-网关扩展学习路线.md)。
 
 ## 3. 学习重点
 

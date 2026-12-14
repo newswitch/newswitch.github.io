@@ -1,0 +1,6 @@
+{
+  "label": "VictoriaMetrics 指标存储",
+  "position": 8,
+  "collapsed": true,
+  "link": {"type": "doc", "id": "sre/observability/victoriametrics/VictoriaMetrics学习路线"}
+}

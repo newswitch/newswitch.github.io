@@ -1,0 +1,6 @@
+{
+  "label": "Tair 与托管 Redis",
+  "position": 7,
+  "collapsed": true,
+  "link": {"type": "doc", "id": "cloud-native/public-cloud/alibaba-cloud/redis/Tair架构连接模式与兼容边界"}
+}

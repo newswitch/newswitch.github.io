@@ -1,0 +1,9 @@
+{
+  "label": "BCC 与云盘",
+  "position": 1,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/baidu-cloud/bcc/BCC启动云盘镜像快照与恢复"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "label": "OpenStack 与 Cinder",
+  "position": 10,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/openstack/OpenStack与Cinder学习路线"
+  }
+}

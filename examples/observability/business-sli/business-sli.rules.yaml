@@ -1,0 +1,48 @@
+groups:
+  - name: async-business-sli
+    interval: 30s
+    rules:
+      - record: biz:slo_total
+        expr: sum by (flow, region, definition_version, window) (biz_slo_matured_operations)
+      - record: biz:slo_good_ratio
+        expr: |
+          sum by (flow, region, definition_version, window) (
+            biz_slo_matured_operations{outcome="good"}
+          ) / biz:slo_total
+      - record: biz:slo_bad_ratio
+        expr: |
+          sum by (flow, region, definition_version, window) (
+            biz_slo_matured_operations{outcome="bad"}
+          ) / biz:slo_total
+      - record: biz:slo_unknown_ratio
+        expr: |
+          sum by (flow, region, definition_version, window) (
+            biz_slo_matured_operations{outcome="unknown"}
+          ) / biz:slo_total
+      - alert: AsyncBusinessKnownBadFastBurn
+        expr: |
+          (biz:slo_bad_ratio{window="1h"} > 14.4 * 0.001)
+          and on (flow, region, definition_version)
+          (biz:slo_bad_ratio{window="5m"} > 14.4 * 0.001)
+          and on (flow, region, definition_version)
+          (biz:slo_total{window="1h"} >= 1000)
+          and on (flow, region, definition_version)
+          (time() - biz_slo_snapshot_generated_timestamp_seconds <= 120)
+        for: 2m
+        labels:
+          severity: page
+      - alert: AsyncBusinessEvidenceUnknown
+        expr: biz:slo_unknown_ratio{window="5m"} > 0.01
+        for: 5m
+        labels:
+          severity: warning
+      - alert: AsyncBusinessSnapshotStale
+        expr: time() - biz_slo_snapshot_generated_timestamp_seconds > 120
+        for: 2m
+        labels:
+          severity: warning
+      - alert: AsyncBusinessSnapshotMissing
+        expr: absent(biz_slo_snapshot_generated_timestamp_seconds{flow="order",region="cn-a",definition_version="v1"})
+        for: 2m
+        labels:
+          severity: warning

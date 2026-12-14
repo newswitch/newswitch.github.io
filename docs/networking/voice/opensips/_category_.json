@@ -1,0 +1,9 @@
+{
+  "label": "OpenSIPS",
+  "position": 3,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "networking/voice/opensips/OpenSIPS学习路线"
+  }
+}

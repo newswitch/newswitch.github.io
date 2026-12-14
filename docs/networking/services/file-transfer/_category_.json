@@ -1,0 +1,9 @@
+{
+  "label": "FTP、FTPS 与文件传输",
+  "position": 4,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "networking/services/file-transfer/FTP与FTPS学习路线"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "label": "ECS 与云盘",
+  "position": 1,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/volcengine/ecs/ECS启动云盘快照与恢复"
+  }
+}

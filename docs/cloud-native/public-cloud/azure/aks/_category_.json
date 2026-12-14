@@ -1,0 +1,9 @@
+{
+  "label": "AKS",
+  "position": 5,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/azure/aks/AKS身份节点地址存储与升级"
+  }
+}

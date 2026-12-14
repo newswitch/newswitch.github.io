@@ -1,0 +1,58 @@
+sources:
+  input:
+    type: stdin
+transforms:
+  normalize:
+    type: remap
+    inputs: [input]
+    drop_on_error: true
+    drop_on_abort: true
+    reroute_dropped: true
+    source: |
+      raw = string!(.message)
+      parsed = object!(parse_json!(raw))
+      .event = parsed
+      .event.status = to_int!(.event.status)
+      .event.original = raw
+      .pipeline = "orders-v1"
+      del(.message)
+sinks:
+  normal:
+    type: console
+    inputs: [normalize]
+    target: stdout
+    encoding:
+      codec: json
+  quarantine:
+    type: console
+    inputs: [normalize.dropped]
+    target: stderr
+    encoding:
+      codec: json
+tests:
+  - name: status_becomes_integer
+    inputs:
+      - insert_at: normalize
+        type: log
+        log_fields:
+          message: '{"event_id":"order-42","status":"200"}'
+    outputs:
+      - extract_from: normalize
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.event.status, 200)
+              assert_eq!(.event.event_id, "order-42")
+  - name: malformed_json_is_quarantined
+    inputs:
+      - insert_at: normalize
+        type: log
+        log_fields:
+          message: '{not-json'
+    no_outputs_from: [normalize]
+    outputs:
+      - extract_from: normalize.dropped
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.message, "{not-json")

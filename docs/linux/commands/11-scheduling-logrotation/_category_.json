@@ -1,0 +1,6 @@
+{
+  "label": "定时任务与日志轮转",
+  "position": 11,
+  "collapsed": true,
+  "link": {"type": "doc", "id": "linux/commands/scheduling-logrotation/定时任务与日志轮转命令导读"}
+}

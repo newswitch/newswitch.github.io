@@ -1,0 +1,6 @@
+{
+  "label": "OSS 对象存储",
+  "position": 8,
+  "collapsed": true,
+  "link": {"type": "doc", "id": "cloud-native/public-cloud/alibaba-cloud/oss/OSS端点鉴权SDK与ossutil访问"}
+}

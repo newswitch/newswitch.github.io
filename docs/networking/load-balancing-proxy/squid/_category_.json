@@ -1,0 +1,9 @@
+{
+  "label": "Squid 代理",
+  "position": 8,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "networking/load-balancing-proxy/squid/Squid学习路线"
+  }
+}

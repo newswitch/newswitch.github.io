@@ -1,0 +1,25 @@
+services:
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:v1.158.0
+    command:
+      - -storageDataPath=/storage
+      - -retentionPeriod=7d
+    ports:
+      - "127.0.0.1:8428:8428"
+    volumes:
+      - vm-data:/storage
+  vmagent:
+    image: victoriametrics/vmagent:v1.158.0
+    command:
+      - -promscrape.config=/etc/vmagent/prometheus.yml
+      - -remoteWrite.url=http://victoriametrics:8428/api/v1/write
+      - -remoteWrite.tmpDataPath=/vmagent-queue
+      - -remoteWrite.maxDiskUsagePerURL=1GB
+    volumes:
+      - ./prometheus.yml:/etc/vmagent/prometheus.yml:ro
+      - vmagent-queue:/vmagent-queue
+    depends_on:
+      - victoriametrics
+volumes:
+  vm-data:
+  vmagent-queue:

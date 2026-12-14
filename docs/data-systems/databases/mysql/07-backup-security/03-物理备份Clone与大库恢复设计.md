@@ -75,6 +75,8 @@ effective throughput 受源盘、目标盘、网络、压缩 CPU、并发业务�
 
 ## 9. 参考资料 {/* #参考资料 */}
 
+具体工具路径继续阅读 [XtraBackup 全备与 Prepare](./06-XtraBackup版本权限全量备份与Prepare原理.md)、[增量链与恢复](./07-XtraBackup增量链合并恢复与PITR.md)和 [流式传输与排障](./08-XtraBackup流式传输容量安全与排障.md)。这些工具步骤不改变物理备份的一致性、兼容性与隔离恢复前提。
+
 - [InnoDB Backup](https://dev.mysql.com/doc/refman/8.4/en/innodb-backup.html)
 - [Clone Plugin](https://dev.mysql.com/doc/refman/8.4/en/clone-plugin.html)
 - [MySQL Enterprise Backup 8.4](https://dev.mysql.com/doc/mysql-enterprise-backup/8.4/en/)

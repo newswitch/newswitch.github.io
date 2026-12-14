@@ -1,0 +1,9 @@
+{
+  "label": "VPC 与服务入口",
+  "position": 2,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/volcengine/vpc/VPC路由安全NAT与CLB"
+  }
+}

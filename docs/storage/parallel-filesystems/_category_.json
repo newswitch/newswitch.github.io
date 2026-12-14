@@ -1,0 +1,9 @@
+{
+  "label": "并行文件系统",
+  "position": 15,
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "description": "Lustre 与 BeeGFS：布局、客户端、元数据、数据目标、网络、镜像和恢复。"
+  }
+}

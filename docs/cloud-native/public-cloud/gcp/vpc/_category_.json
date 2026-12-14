@@ -1,0 +1,9 @@
+{
+  "label": "VPC 与负载均衡",
+  "position": 2,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/gcp/vpc/全局VPC区域子网防火墙NAT与负载均衡"
+  }
+}

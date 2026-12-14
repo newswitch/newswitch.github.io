@@ -1,0 +1,9 @@
+{
+  "label": "COS",
+  "position": 3,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/tencent-cloud/cos/COS对象权限版本生命周期与恢复"
+  }
+}

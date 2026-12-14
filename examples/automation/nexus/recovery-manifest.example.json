@@ -1,0 +1,11 @@
+{
+  "synthetic": true,
+  "backup_set_id": "learning-set-20261210",
+  "application_version": "3.99.2",
+  "database": {"type": "h2", "set_id": "learning-set-20261210", "reference": "offline-db-copy"},
+  "blob_stores": [{"name": "default", "set_id": "learning-set-20261210", "reference": "offline-blob-copy"}],
+  "configuration": {"set_id": "learning-set-20261210", "reference": "offline-config-copy"},
+  "encryption_material": {"set_id": "learning-set-20261210", "reference": "protected-material-reference-only"},
+  "consistency_method": "application-stopped-example",
+  "restore_verified": false
+}

@@ -1,0 +1,9 @@
+{
+  "label": "EKS",
+  "position": 5,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/aws/eks/EKS身份节点网络存储与升级"
+  }
+}

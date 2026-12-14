@@ -1,0 +1,31 @@
+{
+  "reviewed_on": "2026-12-10",
+  "scope": "synthetic offline teaching data; no cloud API calls",
+  "ecs_inventory_excerpt": {
+    "Instances": {
+      "Instance": [
+        {
+          "InstanceId": "i-example",
+          "Status": "Running",
+          "Cpu": 4,
+          "Memory": 8192,
+          "InstanceNetworkType": "vpc"
+        }
+      ]
+    }
+  },
+  "cost": {
+    "compute": 600,
+    "storage": 180,
+    "network": 120,
+    "backup": 60,
+    "observability": 40,
+    "compute_reduction": 0.2
+  },
+  "small_io": {"iops": 3000, "bytes_per_io": 4096},
+  "connections": {"pods": 180, "pool_max": 20, "rollout_extra_pods": 60},
+  "shards_gib": {"capacity_each": 16, "used": [15.5, 5.5, 5.5, 5.5]},
+  "versions_tib": {"current": 10, "previous_versions_of_same_size": 2},
+  "inflight": {"requests_per_second": 300, "mean_seconds": 1.5},
+  "address_budget": {"available": 200, "new_nodes": 10, "node_ips_each": 1, "pod_ips_each": 20}
+}

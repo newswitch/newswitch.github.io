@@ -1,0 +1,9 @@
+{
+  "label": "S3",
+  "position": 3,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/aws/s3/S3对象权限版本生命周期与费用"
+  }
+}

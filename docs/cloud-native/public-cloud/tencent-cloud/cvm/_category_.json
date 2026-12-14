@@ -1,0 +1,9 @@
+{
+  "label": "CVM 与 CBS",
+  "position": 1,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/tencent-cloud/cvm/CVM镜像CBS快照与生命周期"
+  }
+}

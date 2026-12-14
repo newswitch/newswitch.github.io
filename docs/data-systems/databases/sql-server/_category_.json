@@ -1,0 +1,9 @@
+{
+  "label": "SQL Server",
+  "position": 4,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "data-systems/databases/sql-server/SQLServer学习路线"
+  }
+}

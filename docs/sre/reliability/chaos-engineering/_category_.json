@@ -1,0 +1,6 @@
+{
+  "label": "混沌工程与 Chaos Mesh",
+  "position": 5,
+  "collapsed": true,
+  "link": {"type": "doc", "id": "sre/reliability/chaos-engineering/混沌工程与ChaosMesh学习路线"}
+}

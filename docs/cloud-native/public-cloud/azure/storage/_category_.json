@@ -1,0 +1,9 @@
+{
+  "label": "Blob Storage",
+  "position": 3,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/azure/storage/Blob权限SAS版本软删除与恢复"
+  }
+}

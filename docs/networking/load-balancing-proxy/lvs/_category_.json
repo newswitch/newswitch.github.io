@@ -1,0 +1,9 @@
+{
+  "label": "LVS 与 IPVS",
+  "position": 9,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "networking/load-balancing-proxy/lvs/LVS与IPVS学习路线"
+  }
+}

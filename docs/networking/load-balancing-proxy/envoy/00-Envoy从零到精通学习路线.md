@@ -49,6 +49,10 @@ Downstream connection
 | V13 | [Sidecar、DaemonSet、Gateway、Service Mesh 与多级代理拓扑](./13-Sidecar-DaemonSet-Gateway与多级代理拓扑.md) | P1 |
 | V14 | [Envoy 源码、xDS NACK、503/504、内存与生产故障 Runbook](./14-源码xDS-NACK-503-504内存与生产故障Runbook.md) | P2 |
 | V15 | [Envoy 核心监控指标采集与告警](./15-Envoy核心监控指标采集与告警.md) | P1 |
+| V16 | [ext_authz 外部鉴权、数据契约与故障策略](./16-ext_authz外部鉴权数据契约与故障策略.md) | P1 |
+| V17 | [xDS 版本确认、配置所有权与回退](./17-xDS版本确认配置所有权与回退.md) | P1 |
+
+V16～V17 固定 Envoy 1.40.2 正式 API，进一步分析授权输入、Body、失败语义和多副本配置生效；与 APISIX/Higress 的机制差别见 [网关扩展学习路线](../gateway-extensions/00-网关扩展学习路线.md)，不把上游 Envoy 配置直接当作所有嵌入发行版的能力。
 
 ## 3. 必须掌握的术语
 

@@ -1,0 +1,9 @@
+{
+  "label": "OpenSearch",
+  "position": 2,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "data-systems/search/opensearch/OpenSearch学习路线"
+  }
+}

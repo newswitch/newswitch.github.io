@@ -26,6 +26,8 @@ Source of Truth（SoT）不是“把设备配置备份进数据库”，而是�
 
 不要让同一字段同时由 NetBox、Excel、Git 和设备 CLI 都能修改却没有优先级。
 
+跨云实例、服务器、GPU 与业务服务的身份和关系，继续阅读 [CMDB 学习路线](../../automation/cmdb/00-CMDB学习路线.md)。该系列进一步分析多源归并、删除对账和历史，不将 NetBox 的网络意图直接扩展成所有字段的权威。
+
 ## 2. NetBox 的对象关系
 
 ```mermaid

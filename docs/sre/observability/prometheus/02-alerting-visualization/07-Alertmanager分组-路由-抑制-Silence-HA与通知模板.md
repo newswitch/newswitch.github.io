@@ -183,6 +183,8 @@ amtool config routes show --alertmanager.url=http://127.0.0.1:9093
 
 ## 12. 参考资料
 
+通用 Webhook 与机器人请求格式、混合触发/恢复、业务返回码和可靠发送，继续阅读[告警通知学习路线](../../alert-notifications/00-告警通知学习路线.md)。Alertmanager 发送成功不等于消息已在群里可见，也不等于有人确认处置。
+
 - [Alertmanager Concepts](https://prometheus.io/docs/alerting/latest/alertmanager/)
 - [Alertmanager Configuration](https://prometheus.io/docs/alerting/latest/configuration/)
 - [Alertmanager High Availability](https://prometheus.io/docs/alerting/latest/high_availability/)

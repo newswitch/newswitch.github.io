@@ -1,0 +1,9 @@
+{
+  "label": "Open-Falcon 存量架构",
+  "position": 16,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "sre/observability/open-falcon/OpenFalcon存量架构学习路线"
+  }
+}

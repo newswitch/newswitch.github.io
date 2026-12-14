@@ -1,0 +1,9 @@
+{
+  "label": "GKE",
+  "position": 5,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/gcp/gke/Standard-Autopilot身份地址存储与升级"
+  }
+}

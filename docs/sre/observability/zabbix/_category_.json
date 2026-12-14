@@ -1,0 +1,9 @@
+{
+  "label": "Zabbix",
+  "position": 8,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "sre/observability/zabbix/Zabbix学习路线"
+  }
+}

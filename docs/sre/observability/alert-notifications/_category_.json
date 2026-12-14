@@ -1,0 +1,6 @@
+{
+  "label": "告警通知与机器人对接",
+  "position": 9,
+  "collapsed": true,
+  "link": {"type": "doc", "id": "sre/observability/alert-notifications/告警通知学习路线"}
+}

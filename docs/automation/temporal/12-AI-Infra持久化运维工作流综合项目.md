@@ -56,3 +56,5 @@ GPU 集群扩容跨越容量审批、采购/云配额、Terraform、Packer、Ans
 ## 8. 验收
 
 交付 Workflow 状态图、Activity 幂等契约、权限矩阵、版本兼容测试、容量报告、History/业务审计、补偿和灾备 Runbook。任何中断点恢复后都能解释已发生事实和下一步，而不是从头重跑。
+
+资源发现、目标快照、业务 Task/Attempt 与实际执行器的系统分工见 [运维平台学习路线](../operations-platform/00-运维平台学习路线.md)。Temporal 管理持久编排，不代替 CMDB 的稳定身份和字段权威，也不自动提供外部副作用的恰好一次保证。

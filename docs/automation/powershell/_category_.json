@@ -1,0 +1,9 @@
+{
+  "label": "PowerShell",
+  "position": 25,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "automation/powershell/PowerShell学习路线"
+  }
+}

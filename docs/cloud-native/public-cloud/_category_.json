@@ -1,0 +1,6 @@
+{
+  "label": "公有云",
+  "position": 10,
+  "collapsed": true,
+  "link": {"type": "doc", "id": "cloud-native/public-cloud/公有云学习路线"}
+}

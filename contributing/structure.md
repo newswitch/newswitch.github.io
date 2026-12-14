@@ -48,6 +48,18 @@ docs/
 
 一级目录只表达技术主题。二级及以下直接来自文件夹，不通过手写侧边栏拼出另一套归档位置。
 
+公有云产品归 `docs/cloud-native/public-cloud/<vendor>/<product>/`。厂商公共基础放在对应厂商目录，ECS、RDS、OSS 等产品分别成目录；通用 Linux、网络、MySQL、Redis 和对象存储原理保留原归属，用相对链接连接，不复制成多套正文。
+
+通用资源数据管理归 `docs/automation/cmdb/`，运维控制面与 Go 系统集成归 `docs/automation/operations-platform/`。NetBox 的网络意图、Go 语言基础、Rundeck 和 Temporal 产品教程保留原位置，使用相对链接衔接，不迁入一套重复课程。
+
+跨产品网关扩展原理归 `docs/networking/load-balancing-proxy/gateway-extensions/`；APISIX Runner、Envoy ext_authz/xDS、Higress Wasm 的原生接口和版本限制仍归各产品目录，公共路线只做阅读串联，不复制产品正文。
+
+训练节点维护、Checkpoint 协同和恢复验收归 `docs/ai-systems/training/job-lifecycle/`，硬件隔离和 RMA 保留 GPU Fleet 归属。kagent 产品内容归 `docs/automation/kagent/`，与通用 `ops-agents/`、`operations-platform/` 通过链接衔接。
+
+跨服务异步完成的测量、成熟窗口、未知结果与对账归 `docs/sre/reliability/business-sli/`。Prometheus、OpenTelemetry、Kafka及Outbox的产品原理保留各自主目录，通过链接复用，不为业务测量再复制一套组件课程。
+
+跨服务流量、资源、排队、重试、扩容与故障域的容量原理归 `docs/sre/performance/capacity/`。LLM专属负载、HPA机制、数据库池化和多AZ数据语义保留原位置；公共容量章节链接这些专题，不重建一套产品部署课程。
+
 ## 重点子目录
 
 ```text

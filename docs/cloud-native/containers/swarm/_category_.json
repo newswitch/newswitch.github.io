@@ -1,0 +1,9 @@
+{
+  "label": "Docker Swarm",
+  "position": 8,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/containers/swarm/DockerSwarm学习路线"
+  }
+}

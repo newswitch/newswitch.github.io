@@ -1,0 +1,9 @@
+{
+  "label": "Cloud SQL",
+  "position": 4,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/gcp/cloud-sql/连接身份高可用备份PITR与维护"
+  }
+}

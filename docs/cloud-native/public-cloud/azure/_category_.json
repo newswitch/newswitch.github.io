@@ -1,0 +1,9 @@
+{
+  "label": "Azure",
+  "position": 5,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/azure/Azure学习路线"
+  }
+}

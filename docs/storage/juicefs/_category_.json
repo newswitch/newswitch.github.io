@@ -1,0 +1,9 @@
+{
+  "label": "JuiceFS",
+  "position": 14,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "storage/juicefs/JuiceFS学习路线"
+  }
+}

@@ -1,0 +1,18 @@
+services:
+  oap:
+    image: apache/skywalking-oap-server:11.1.0
+    environment:
+      SW_STORAGE: h2
+    ports:
+      - "127.0.0.1:11800:11800"
+      - "127.0.0.1:12800:12800"
+  ui:
+    image: ghcr.io/apache/skywalking-horizon-ui:1.1.0
+    environment:
+      HORIZON_ADMIN_HASH: ${HORIZON_ADMIN_HASH:?Set an Argon2id hash before startup}
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - ./horizon.yaml:/app/horizon.yaml:ro
+    depends_on:
+      - oap

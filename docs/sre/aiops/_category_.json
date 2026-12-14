@@ -1,0 +1,9 @@
+{
+  "label": "AIOps 与智能根因分析",
+  "position": 6,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "sre/aiops/AIOps技术学习路线"
+  }
+}

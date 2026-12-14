@@ -1,0 +1,9 @@
+{
+  "label": "Azure SQL",
+  "position": 4,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/public-cloud/azure/sql/AzureSQL连接备份PITR与高可用"
+  }
+}

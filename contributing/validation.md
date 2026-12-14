@@ -50,6 +50,18 @@ node scripts/checks/verify-java-runtime.mjs --check-sources
 
 其他专题可按修改范围运行，例如：
 
+`node scripts/checks/verify-tidb-nexus-articles.mjs` 检查 TiDB 与 Nexus 17 页 MDX、45 个明确答案、4 张图的代码块、基本拓扑与 Compose、3 份 XML 文档、SQL 正文一致性和容量算术；运行 15 项 Node 标准库有限教学测试。XML 解析使用 Python 3.11+，可加 `--python /path/to/python`。MVCC 只选合成已提交版本，PITR 只核对合成区间，Maven 只生成 Release 路径，恢复记录只做元信息检查。不执行 SQL、TiUP、Docker、Maven 或外部请求，不认证产品 Schema、真实事务、备份恢复、迁移、性能和图表视觉效果。
+
+成功构建后可加 `--built`，核对 TiDB 两处最新内容确实进入生成 HTML，防止只编译源码而漏掉旧页面。若本地持久构建缓存疑似陈旧，可仅在当前构建进程设置 `DOCUSAURUS_NO_PERSISTENT_CACHE=1` 后重新构建；不需要删除文章或更改站点配置。此项仍不是浏览器视觉验收。
+
+`node scripts/checks/verify-observability-products-articles.mjs` 检查 SkyWalking、VictoriaMetrics 与告警通知 16 页 MDX、39 个明确答案、3 张图的代码块、YAML/JSON、Compose 与正文一致性、正式版本标签、环回绑定、Horizon 查询/管理/登录配置和容量算术。使用 Python 3.11+ 运行 13 项标准库离线契约测试，并用 Node crypto 独立核对合成钉钉签名；可用 `--python /path/to/python` 指定解释器。不拉取或运行镜像，不加载 Agent，不发送真实通知，不验证产品 Schema、TLS、HA、备份恢复、性能或图表视觉效果。
+
+`node scripts/checks/verify-alibaba-cloud-articles.mjs` 检查公有云/阿里云 17 页 MDX、45 个明确答案、3 张图的代码块、2 份 JSON 和配套有限权限策略/合成算例；核对连接预算、IP 预算、分片倾斜、版本容量与成本算术。不验证图表视觉效果，不调用云 API、不读取凭据、不创建付费资源，也不模拟完整 RAM 求值或替代真实网络、数据库、故障切换和恢复验收。
+
+`node scripts/checks/verify-vector-falco-autoscaling-gitlab-chaos.mjs` 编译本组 18 页 MDX，解析 YAML/JSON、核对 Vector 配套配置与规则测试结构、VPA 只读推荐模式、Chaos Mesh 限定目标和容量算例。它不运行 Vector/VRL 或 Falco 引擎、不安装 GitLab、不访问 Kubernetes，也不实施故障注入；静态检查不能替代目标正式版本的集成验证。
+
+可选 `--browser /path/to/chromium --node-modules /path/to/node_modules --screenshot /path/to/output.png` 使用 Playwright 在仅绑定环回地址的临时服务中渲染 5 张 Mermaid 图；结束关闭自建浏览器与服务。未传浏览器参数时不报告图表已完成实际渲染。
+
 ```bash
 node scripts/checks/verify-ai-server-articles.mjs
 node scripts/checks/verify-ai-storage-articles.mjs
@@ -101,6 +113,24 @@ npm run check:integration
 `check:integration` 检查 SeaTunnel、NiFi、Airbyte 三个产品共 21 页、84 个答案、6 张图及配置与示例一致性，运行 8 项 Node 标准库离线测试。`examples/data-integration/` 的 NiFi 配方不是 flow export，Airbyte State 是合成协议示例；检查不启动三个产品或外部服务，不能替代 JDBC/TLS、CDC、集群与恢复实测。
 
 ## 页面与搜索
+
+`node scripts/checks/verify-cross-service-capacity.mjs` 检查跨服务容量8页、23个答案、1个YAML、1个JSON、正文与合成输入一致、HPA局部约束、25项算术及4页关联入口，运行31项Node标准库有限教学测试。可加 `--bash /path/to/bash` 仅做 `bash -n`，加 `--built` 核对生成正文、答案、关联入口和搜索标题。不执行观测命令，不连接集群/数据库/设备/指标，不生成流量、扩缩容、压测、故障注入或切流；流体/M/M/1/重试模型有明确假设，不认证产品Schema、真实容量、尾延迟、恢复或视觉布局。
+
+`node scripts/checks/verify-business-sli-articles.mjs` 检查异步业务 SLI 8 页、23 个答案、1 个正文 YAML、2 个 JSON、SQL/规则正文与配套文件、3 个规则测试样本结构、12 项有限算术及 4 页关联入口，并执行 27 项 Node 标准库内存测试。可加 `--bash /path/to/bash` 仅做 `bash -n`，加 `--built` 核对生成正文、答案、关联入口和搜索标题。不运行 SQL、PromQL/promtool、真实签名/哈希、采集、支付/补偿、API、部署、恢复、故障注入或压测；YAML解析与样本算术不等于真实规则引擎或生产业务验收。
+
+`node scripts/checks/verify-training-lifecycle-kagent.mjs` 检查训练维护与 kagent 共 12 页、24 个明确答案、9 个 YAML、1 个 JSON、5 处关联正文、资源引用/最小 RBAC 和 5 项预算算术，并运行 17 项 Node 标准库内存教学测试。可加 `--bash /path/to/bash` 仅执行 `bash -n`，加 `--built` 核对构建后的路由、答案、关联正文与新标题搜索。测试中的 `verified`/`validated` 只是合成输入，不计算真实 Checkpoint 哈希或重分片；不执行文中命令、不访问集群/模型/MCP、不认证产品 Schema、真实授权、部署、训练恢复、故障注入、性能或视觉布局。
+
+`node scripts/checks/verify-gateway-extension-articles.mjs` 检查网关扩展新增 10 页、20 个答案、3 个 YAML、3 个 JSON、关联 6 页、局部配置约束及 10 项算例，并运行 17 项 Node 标准库内存契约测试。可加 `--bash /path/to/bash` 只做 `bash -n`，加 `--built` 检查生成答案、关联正文与新标题搜索。特别核对 Higress 全局默认关闭与 canary 匹配启用；不启动网关/Runner/Wasm，不认证产品 Schema、真实认证/TLS、流式回调、部署、回退或容量，也不发送网络请求。
+
+`node scripts/checks/verify-cmdb-operations-platform.mjs` 检查 CMDB 与运维平台 16 页、32 个答案、JSON、教学数值、SQL 文本约束及 Go 正文/示例一致性。可加 `--bash /path/to/bash` 仅执行 `bash -n`，加 `--built` 核对成功构建后的正文与答案。Go 九个局部输入检查用例另按示例 README 运行，只依赖标准库。验证不执行 SQL、不认证数据库并发、鉴权、真实租约/Fencing、远端执行、部署、恢复或性能；不能称为生产平台验收。
+
+`node scripts/checks/verify-alibaba-observability-security.mjs` 复用通用检查核对 SLS/ARMS/WAF/Anti-DDoS/KMS 共 21 页、57 个答案、2 个 YAML 和 6 个 JSON，并校验 ARMS Pod 模板标签、Collector 环回/TLS/秘密引用、SLS 字段样本、16 项有限算术及产品入口。可加 `--bash /path/to/bash` 仅解析正文 Bash，加 `--built` 在成功构建后核对生成正文与答案。不访问云 API、不读取凭据、不运行采集器/Agent、网络诊断、规则变更、密钥/Secret、恢复、压测或攻击流量；不认证云产品 Schema、SQL 实际执行或运行兼容。
+
+`node scripts/checks/verify-scheduling-backup-sharding-articles.mjs` 检查定时任务/轮转、XtraBackup 与 ShardingSphere 新增 14 页的 MDX、元数据、39 个明确答案、4 个普通 YAML、2 个带类型标签的 YAML 配方和 14 项有限教学算术。可加 `--bash /path/to/bash` 仅执行 Bash `-n` 语法检查，加 `--built` 在本次成功构建后核对 14 页路由、正文与答案。它不执行文中命令、不连接数据库、不启动 cron/logrotate/PXB/Proxy、不实施恢复/迁移/压测，也不认证真实产品 Schema 或图表视觉效果。
+
+新增模块可使用 `node scripts/checks/verify-learning-modules.mjs docs/模块路径 [docs/另一模块]`。脚本递归检查指定模块的 Front Matter、文件编号与导航、单 H1、明确问答、引用、MDX 和 YAML/JSON 代码块语法；只接收 `docs/` 内的目录，不运行文中命令。可加 `--bash /path/to/bash` 仅执行 `bash -n`，加 `--python /path/to/python` 仅用标准库解析 Python AST 和 XML；这些选项都不执行正文代码。它不验证产品配置 Schema、连接权限、部署、恢复、性能或图表视觉布局；通过该检查不能写成“实操验收通过”。
+
+生产构建后可为同一命令加 `--built`，检查每篇所选文章的生成路由、HTML 主体与正文明确答案一致，并核对 S3 分页修订没有回到旧参数。它读取现有构建产物，不代替浏览器视觉、交互和真实产品测试；构建前运行会因缺少页面而失败。
 
 生产构建生成中英文离线搜索索引，涵盖技术文档与博客的标题、章节和摘要，不是代码与正文的逐字全文检索，也不索引 `/lab` 等独立参考页。无须外部搜索账号，查询在浏览器本地进行；开发服务器不能代替生产索引测试。
 

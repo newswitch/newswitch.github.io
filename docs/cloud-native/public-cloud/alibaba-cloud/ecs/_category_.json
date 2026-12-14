@@ -1,0 +1,6 @@
+{
+  "label": "ECS 云服务器",
+  "position": 5,
+  "collapsed": true,
+  "link": {"type": "doc", "id": "cloud-native/public-cloud/alibaba-cloud/ecs/ECS实例镜像云盘与启动链路"}
+}
