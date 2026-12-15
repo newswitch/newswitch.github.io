@@ -54,6 +54,13 @@ curl -fsS http://127.0.0.1:8848/nacos/v1/console/health/liveness
 - function mode 与 deployment mode 有何区别？
 - Server 管理面和运行面如何隔离？
 
+参考答案：
+
+1. 管理 UI/API 可独立访问控制、资源和升级故障域，不把管理入口压力或公网暴露与 SDK 运行面绑定；并不免除两侧认证。
+2. SDK 长连接/推送还使用对应客户端 gRPC 入口，HTTP 端口可达不证明该链路、HTTP/2、LB 和空闲超时正常。
+3. function mode 决定启用哪些业务功能模块，deployment mode 决定 Server/Console 等如何组合部署，二者不能互相替代。
+4. 按 SDK、成员复制/共识、Console/Admin 分开网络、身份、TLS 和授权，只放行各调用者真正需要的端点并做拒绝验证。
+
 ## 7. 参考资料 {/* #参考资料 */}
 
 - [Nacos deployment overview](https://nacos.io/en/docs/latest/manual/admin/deployment/deployment-overview/)

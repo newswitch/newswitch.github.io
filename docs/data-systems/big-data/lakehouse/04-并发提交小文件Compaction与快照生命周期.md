@@ -18,6 +18,8 @@ tags: [Iceberg, Compaction, 小文件, Snapshot Expiration]
 
 每分钟提交、128 writer、多个动态分区会快速膨胀。目标文件大小只有在单 writer/partition 能积累足够数据时才生效。
 
+例如 32 个活跃 Writer 每分钟各为 4 个分区生成 1 个文件，则该假设下每天约 `32×4×1440=184320` 个文件。不是每个 Writer 都写所有分区时不能直接这样乘；应从实际 Writer-Partition 组合统计。只提高目标文件大小，凑不够数据就到提交边界，仍会留下小文件。延长批次可减少文件，却增加可见延迟与失败重放范围。
+
 ## 2. 影响
 
 - Catalog/metadata/manifest 对象增加；
@@ -46,6 +48,10 @@ Merge-on-read 表 delete files过多会让 reader 每次合并。可重写/合�
 过期 snapshot 后，只有不再被任何有效 snapshot、branch/tag引用的文件才可删除。保留策略需覆盖：最长查询、回滚、审计、流作业 checkpoint、分支/tag 和灾备。
 
 过期太激进会让长查询/回滚失败；永不过期会持续占空间。先 dry-run/列出影响（按工具能力），设置最小年龄和最少保留版本，并在备份/恢复测试后执行。
+
+旧 Reader 绑定 S10，即使当前已变 S11，也可能仍在读取 S10 引用的文件。Snapshot 过期策略必须由保留窗口保护它；不能假定每个离线引擎 Reader 都自动注册为永久保护引用。S10 不再受保护后被清理，旧读任务可能出现 File Not Found，而不是自动改读 S11。
+
+文件压缩后的空间也不是立刻下降：旧 Snapshot 或 Tag 仍引用被替换文件时，新旧两套数据会共存。应先核对引用，再按恢复窗口安排过期，不能将正常的版本保留误判为 Compaction 无效。
 
 ## 7. Orphan Removal
 

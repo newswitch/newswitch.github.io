@@ -48,6 +48,12 @@ Time Namespace 为部分时钟维护 offset，允许 checkpoint/restore 等场�
 
 它把进程看到的 cgroup 路径根相对化，避免暴露宿主完整层级，但资源控制仍由真实 cgroup 对象执行。不能因为容器中路径显示 `/` 就认为进程未受限制。
 
+### 6.1 “共享哪一层”要用对象身份验证
+
+两个容器能用 localhost 通信，是因为它们引用同一个 NetNS，并不是因为镜像相同。可在宿主比较相应 PID 的 `/proc/PID/ns/net` 链接，形如 `net:[4026533001]`；同一时刻 Namespace 标识相同是共享的证据。再比较 `mnt`、`ipc`、`pid`，会发现共享网络并不推出其他对象相同。
+
+IPC 共享也不能直接推出 `/dev/shm` 路径所见文件相同：POSIX Shared Memory 常经该 tmpfs 路径访问，还受挂载视图影响。排查共享内存时要同时问“进程引用哪个 IPC Namespace”“路径挂载到哪里”“tmpfs 容量及 cgroup 内存是否足够”，不能只看一个容器参数。
+
 ## 7. 练习与答案
 
 **问题：两个容器共享 Network Namespace，是否也自动共享 `/etc/hosts`？**

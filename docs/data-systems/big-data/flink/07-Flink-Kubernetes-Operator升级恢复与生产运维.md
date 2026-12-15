@@ -12,7 +12,7 @@ Reporter 类型映射、反压、Watermark 与 Checkpoint 告警见[核心监控
 
 Flink Kubernetes Operator 通过 CR 描述期望状态并持续 reconcile Flink 集群/作业。Operator 管生命周期，Flink checkpoint/savepoint 管业务状态，Kubernetes API/CR status 管调谐状态；三者不能混为一个备份。
 
-当前公开下载坐标为 Flink **2.3.0**、Operator **1.16** 与 CDC **3.7**，它们是独立产品版本，不是可任意组合的三件套。
+本章按 Flink **2.3** 主线、Operator **1.16** 与 CDC **3.7** 分别核对能力；Flink 下载页已列出 **2.3.1** 修订版（2026-12-15 核对）。它们是独立产品版本，不是可任意组合的三件套。
 升级应用时，还要固定 CRD、Operator 支持的 Runtime、Connector、序列化器及状态恢复路径。
 [各组件正式发行](https://flink.apache.org/downloads/)。
 
@@ -62,6 +62,12 @@ Application mode 每应用独立 JM/资源，隔离和升级边界清楚；Sessi
 7. 超过观察窗口再清理旧快照。
 
 Pod Running 不是发布成功；没有新 checkpoint、watermark 不动或 sink 无输出都应判失败。
+
+### 5.1 回滚镜像为什么不等于回滚数据
+
+设旧作业从 Savepoint S10 升级，新作业已向外部 Sink 提交结果 V11，随后发生业务错误。仅恢复 S10 会重放之后的输入；V11 不会因为 Flink 回滚而从外部系统消失。若 Sink 是不幂等 Append，重放会重复；若新逻辑产生错误结果，还需按业务边界撤销/重建，不能只靠事件 ID 去重保留错误版本。
+
+因此升级记录要同时保存恢复点、源位置、算子 UID/状态结构、Sink 提交边界和结果版本。状态兼容测试与业务结果对账是两道不同的闸门：前者证明能读取旧状态，后者才判断新逻辑是否算对。Operator 能持续调谐资源，不会替业务完成跨系统数据回滚。
 
 ## 6. 删除与 GitOps 风险
 

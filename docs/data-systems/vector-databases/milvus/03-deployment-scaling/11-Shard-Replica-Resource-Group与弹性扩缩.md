@@ -48,6 +48,15 @@ Resource Group 用来把 QueryNode 能力分配给 collection/租户，但它不
 - 增加 Replica 为什么增加内存？
 - 扩 QueryNode 后为什么要等 rebalance/load？
 
+参考答案：
+
+1. Shard/Channel 组织写入和分布，Query Replica 为相同数据增加查询执行副本；增读副本不自动增写分片。
+2. Release 释放查询/加载资源，通常不删除持久数据，与 Drop/Delete 不同。
+3. 每份副本需要数据/索引工作集和运行状态，具体比例受 mmap/磁盘索引影响，不能把副本看成轻量连接。
+4. 新节点需获得分配、下载/映射与预热才形成可用容量，Pod 增多不等于即时吞吐提高。
+
+例如原工作集 80 GiB、一份副本分布在两节点，新增第二副本不是自动把每节点负担减半，而是再容纳一份查询工作集。Resource Group 不能绕过节点容量和共享对象存储带宽；收敛期应同时观察加载流量与前台 P99。
+
 ## 6. 参考资料 {/* #参考资料 */}
 
 - [Resource groups](https://milvus.io/docs/resource_group.md)

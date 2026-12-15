@@ -22,7 +22,7 @@ tags: [PostgreSQL, Schema设计, Partition, Constraint]
 
 ## 2. Sequence/Identity {/* #sequenceidentity */}
 
-Identity 通常由 Sequence 提供值。Sequence 为吞吐允许 cache，事务回滚不会回收数字，因此只能保证唯一递增趋势，不能保证无空洞或严格提交顺序。
+Identity 通常由 Sequence 提供值。Sequence 为吞吐允许 cache，事务回滚不会回收数字，因此不能保证无空洞或严格提交顺序。是否唯一还取决于循环、重置、显式写入及约束，不能把取号机制代替 PRIMARY KEY/UNIQUE。
 
 ## 3. 分区 {/* #分区 */}
 
@@ -45,15 +45,18 @@ parent partitioned table
 
 ```sql
 CREATE TABLE orders (
-  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  id bigint GENERATED ALWAYS AS IDENTITY,
   tenant_id bigint NOT NULL,
   amount numeric(18,2) CHECK (amount >= 0),
   created_at timestamptz NOT NULL,
-  UNIQUE (tenant_id, id)
+  PRIMARY KEY (id, created_at),
+  UNIQUE (tenant_id, id, created_at)
 ) PARTITION BY RANGE (created_at);
 CREATE TABLE orders_2026_08 PARTITION OF orders
-FOR VALUES FROM ('2026-08-01') TO ('2026-09-01');
+FOR VALUES FROM ('2026-08-01 00:00:00+00') TO ('2026-09-01 00:00:00+00');
 ```
+
+这里两个唯一性定义都包含分区键 `created_at`，否则 PostgreSQL 18 会拒绝在该分区父表建立它们。复合主键保证的是 `(id, created_at)`，不是跨全部分区独立强制 `id` 唯一；若业务必须以 id 全局唯一，应重新选择分区/键模型，而不是假装 Sequence 等于全局约束。[分区表约束限制](https://www.postgresql.org/docs/18/ddl-partitioning.html#DDL-PARTITIONING-DECLARATIVE-LIMITATIONS)
 
 测试时覆盖时区边界、NULL、金额精度、重复键、缺少分区和 sequence/identity 跳号。Sequence 保证并发取号，不保证无间隙；业务连续编号需要独立流程。分区键必须出现在适当的唯一约束中，并准备未来分区和 default partition 监控。
 
@@ -65,6 +68,13 @@ FOR VALUES FROM ('2026-08-01') TO ('2026-09-01');
 - FK 相比应用检查解决了什么并发问题？
 - 分区键为什么影响唯一约束？
 - 大表加 NOT NULL 如何减少长锁风险？
+
+参考答案：
+
+1. 取号不随业务事务回滚，缓存和异常退出也会留下空洞；编号不代表提交顺序或连续票据。
+2. FK 让引用检查参与数据库并发与锁协议，防止应用检查后父行被并发删除等竞态；跨系统关系仍需其他协议。
+3. 分区局部索引不能单独检查其他分区的任意键，父表唯一/主键约束须满足分区键要求；包含它后唯一性粒度也随之改变。
+4. 可先用受支持的 NOT VALID 检查约束限制新写，再分阶段验证历史数据，最后设置 NOT NULL；有效约束可帮助避免重复全表验证，但最终 DDL 仍需锁，应设置等待上限并核对目标版本支持。
 
 ## 7. 参考资料 {/* #参考资料 */}
 

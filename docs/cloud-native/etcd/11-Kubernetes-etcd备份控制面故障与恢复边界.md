@@ -47,6 +47,15 @@ Snapshot 必须复制到加密、不可变、异地位置；“status 成功”�
 - PV 数据为何不随 etcd 恢复？
 - 恢复后为何要逐步启动 Controller？
 
+参考答案：
+
+1. kubelet 与既有容器/网络数据面可继续运行一段时间，但新调度、状态更新与控制器协调受影响；现有 Pod 没同时停止不代表集群正常。
+2. Snapshot 包含相应 API 状态，其中 Secret 可能是明文或依赖 Kubernetes 静态加密配置，快照与解密材料都要保护。
+3. etcd 通常保存 PV/PVC 元数据和引用，不保存卷内数据库/文件字节，需应用一致的独立数据备份。
+4. 旧 API 状态可能与云资源/PV/节点事实不符，全部控制器同时推进可能误删或重复创建，应先核对高风险对象再恢复调谐。
+
+例如快照里仍有 PVC，外部卷却已在事故后删除；恢复该 PVC 对象不会让卷数据回来。反过来，快照中没有但云上仍存在的卷/负载均衡也不能直接删除，应按对象 UID、提供方资源 ID 和业务归属对账。控制状态恢复、存储数据恢复和业务恢复是三件事。
+
 ## 7. 参考资料 {/* #参考资料 */}
 
 - [Operating etcd for Kubernetes](https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/)

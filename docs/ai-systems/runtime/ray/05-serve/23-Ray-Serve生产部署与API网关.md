@@ -70,14 +70,16 @@ Client Timeout
 import asyncio
 from starlette.responses import StreamingResponse
 
-async def stream_tokens(engine):
+async def stream_tokens(tokens, abort):
     try:
-        async for token in engine:
+        async for token in tokens:
             yield f"data: {token}\n\n"
     except asyncio.CancelledError:
-        await engine.cancel()
+        await abort()
         raise
 ```
+
+这是应用适配层片段：`tokens` 是已提供的异步迭代器，`abort` 是应用封装的、有时限的异步取消函数，负责按本次请求 ID 通知实际引擎。Python 异步迭代器并没有统一的 `cancel()` 方法，不能把某个封装的接口当成所有推理引擎的 API。真实 SSE 还要正确编码多行数据和结束事件。
 
 代理层关闭响应缓冲，配置空闲超时，并验证客户端断开后模型工作是否停止。
 
@@ -166,7 +168,17 @@ Ray Serve 负责 Replica/Proxy/Controller 的部分恢复；KubeRay 负责 Pod/�
 
 下一阶段：[Ray 学习路线：Ray Serve LLM](../00-Ray学习路线.md#8-第六阶段ray-serve-llm-与大模型部署)。
 
-## 16. 官方资料 {/* #官方资料 */}
+## 16. 故障推演与答案
+
+**问题：客户端已收到 20 个 Token，后端连接断开，网关能否透明地换副本重试整个请求？**
+
+答案：通常不能。新副本可能产生不同或重复文本，客户端已消费的输出也不能撤回；需要显式流错误或应用定义的恢复协议，而不是普通 HTTP 重试。
+
+**问题：Serve Replica 恢复了，为什么业务仍可能不可用？**
+
+答案：还可能缺少网关路由、模型文件、外部鉴权或足够容量。Replica 进程健康只覆盖一层，完整恢复要从外部入口验证指定版本的真实请求。
+
+## 17. 官方资料 {/* #官方资料 */}
 
 - [Deploy Ray Serve on Kubernetes](https://docs.ray.io/en/latest/serve/production-guide/kubernetes.html)
 - [HTTP and FastAPI](https://docs.ray.io/en/latest/serve/http-guide.html)

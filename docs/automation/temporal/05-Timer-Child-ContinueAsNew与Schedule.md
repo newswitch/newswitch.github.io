@@ -49,3 +49,28 @@ Schedule 管理周期启动、暂停、重叠和补偿执行。定义时区、�
 - 历史过大：Continue-As-New；
 - 周期创建：Schedule；
 - 外部系统轮询：Activity + Timer/重试，而不是忙循环。
+
+## 8. 同一业务身份下为什么仍有多个Run
+
+设巡检Workflow每轮处理100台机器。处理1000轮时，保留全部事件会使重放和历史存储越来越重。Continue-As-New结束旧Run，以必要摘要启动新Run；业务Workflow ID连续，Run ID和History却变化。
+
+```text
+Workflow ID = inventory/site-a
+Run A：保存cursor=500、规则版本R、去重水位W
+→ Continue-As-New(cursor=500, rule_version=R, dedupe_watermark=W)
+Run B：新History，从游标500之后继续
+```
+
+游标不是唯一状态：若已接收但未处理的消息、子流程或幂等窗口没有交接，缩小History可能同时丢失业务事实。携带最小恢复状态，外部大结果按不可变引用保存，并按SDK规则等待活跃Handler处理完。[Continue-As-New](https://docs.temporal.io/develop/python/workflows/continue-as-new)。
+
+Timer到期后仍需要Service调度与Worker执行，所以到期不等于代码立即运行。Child提供独立执行与父子关系，不应仅为拆函数滥用；父关闭策略决定父结束如何影响子执行。
+
+## 9. 理解检查与答案
+
+**问题：新Run的History很小，能否删除所有旧外部去重记录？**
+
+答案：不能。迟到、重试和跨Run操作可能仍依赖它们，保留窗口取决于业务重放要求，不是当前History大小。
+
+**问题：每天触发一次Schedule，是否保证每天一次外部效果？**
+
+答案：不能。重叠、补触发、失败重试和人工重跑需要明确策略，外部效果仍需业务身份与幂等约束。

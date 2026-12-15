@@ -39,6 +39,7 @@ import (
   "fmt"
   "os"
   "path/filepath"
+  "time"
 
   "k8s.io/apimachinery/pkg/api/errors"
   metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -84,7 +85,8 @@ func main() {
     panic(fmt.Sprintf("创建客户端失败: %v", err))
   }
 
-  ctx := context.TODO()
+  ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+  defer cancel()
 
   // 获取 Deployment
   deployment, err := clientset.AppsV1().Deployments(*namespace).Get(ctx, *deploymentName, metav1.GetOptions{})
@@ -124,7 +126,7 @@ func main() {
     panic(fmt.Sprintf("更新 Deployment 失败: %v", err))
   }
 
-  fmt.Println("✓ Deployment 更新成功")
+  fmt.Println("✓ Deployment 更新已被 API 接受（尚未确认滚动发布完成）")
 }
 
 func homeDir() string {
@@ -140,12 +142,14 @@ func homeDir() string {
 | 改进点         | 说明                                                         |
 |----------------|--------------------------------------------------------------|
 | API 版本更新   | 使用 `AppsV1()` 替代已废弃的 `AppsV1beta1()`                 |
-| Context 支持   | 添加 `context.TODO()`，符合最新 API 规范                     |
+| Context 支持   | 为 Get/Update 设置总请求预算，超时不等于更新一定未发生          |
 | 错误处理优化   | 提供更清晰的错误消息和退出码                                 |
 | 参数扩展       | 支持指定命名空间参数                                         |
 | 代码结构优化   | 提高可读性和维护性                                           |
 
 ## 3. 编译和使用 {/* #编译和使用 */}
+
+下方仓库用于参考原始项目；本文代码经过调整，不能假定克隆后的上游文件与此处完全一致。学习时将本节代码保存为自己的 `main.go`，固定相互匹配的 `client-go/apimachinery/api` 依赖版本并保留 go.mod/go.sum，再编译。不要在已有 Go Module 中重复初始化，也不要用无版本记录的依赖更新代替兼容核对。
 
 通过以下步骤可快速编译并运行该工具：
 
@@ -195,7 +199,7 @@ $ ./update-deployment -deployment nginx-app -image nginx:1.21 -app nginx
 ✓ 找到 Deployment: nginx-app
 原镜像: nginx:1.20
 新镜像: nginx:1.21
-✓ Deployment 更新成功
+✓ Deployment 更新已被 API 接受（尚未确认滚动发布完成）
 ```
 
 ### 4.2 场景 2：使用不存在的镜像 {/* #场景-2使用不存在的镜像 */}
@@ -205,7 +209,7 @@ $ ./update-deployment -deployment nginx-app -image nginx:nonexistent -app nginx
 ✓ 找到 Deployment: nginx-app
 原镜像: nginx:1.21
 新镜像: nginx:nonexistent
-✓ Deployment 更新成功
+✓ Deployment 更新已被 API 接受（尚未确认滚动发布完成）
 ```
 
 检查 Pod 状态：
@@ -222,7 +226,7 @@ $ ./update-deployment -deployment nginx-app -image nginx:1.21 -app nginx
 ✓ 找到 Deployment: nginx-app
 原镜像: nginx:nonexistent
 新镜像: nginx:1.21
-✓ Deployment 更新成功
+✓ Deployment 更新已被 API 接受（尚未确认滚动发布完成）
 ```
 
 ## 5. 监控和故障排查 {/* #监控和故障排查 */}
@@ -247,6 +251,12 @@ kubectl get pods -l app=nginx-app -w
 通过 Dashboard 可直观查看 Deployment 状态、Pod 状态、事件日志和滚动更新历史。
 
 ![Kubernetes Dashboard 监控界面](/images/k8s/develop/client-go-sample/kubernetes-client-go-sample-update.webp)
+
+### 5.3 并发更新与结果未知
+
+Get 返回的对象携带 resourceVersion。另一个控制器先更新对象后，本次 Update 可能返回 Conflict；如需重试，必须重新 Get 最新对象、核对目标容器并仅重做预期字段修改，不把同一个旧对象无限 Update。使用 Patch/SSA 也要理解字段所有权，并不自动消除并发语义。
+
+Update 成功只说明 API 接受新的期望状态，Deployment Controller、ReplicaSet、调度、拉镜像和 Readiness 还会继续执行。若请求超时则可能已被服务端提交，应重新查询目标字段/Generation，再决定是否重试。旧镜像回滚也不撤销数据库 Schema 与外部副作用。
 
 ## 6. 最佳实践 {/* #最佳实践 */}
 

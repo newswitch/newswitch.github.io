@@ -63,6 +63,13 @@ dataId:  <application>-<module>.<yaml|properties|json>
 - Service Cluster 与 Nacos Server cluster 有何区别？
 - 重命名 DataId 为什么需要迁移？
 
+参考答案：
+
+1. Naming 按 Namespace/Group/Service 再关联 Cluster/Instance；Config 核心定位是 Namespace、Group、DataId，缺一个维度就可能查到另一资源或查不到。
+2. Namespace 是逻辑资源作用域，仍共享 Server、数据库和管理员故障面，需要 RBAC、网络与敏感租户独立部署等配合。
+3. Service Cluster 是业务实例的路由分组，Server cluster 是 Nacos 服务端成员部署/复制集合，不是同一层的“集群”。
+4. 新名字是新配置键，旧客户端仍订阅原键；应双发布、灰度切换并核对客户端实际生效，再回收旧值。
+
 ## 8. 参考资料 {/* #参考资料 */}
 
 - [Nacos user manual](https://nacos.io/en/docs/latest/manual/user/overview/)

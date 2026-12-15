@@ -23,7 +23,7 @@ tags: [Linux, procfs, sysfs, debugfs, tracefs]
 
 `/proc/PID` 受 PID Namespace、hidepid、权限和进程生命周期影响。读取多个文件不是原子快照：进程可在两次读取间退出或改变状态。
 
-`/proc/stat`、`/proc/meminfo` 等累计计数要记录两点求差；字段单位与定义应查目标内核文档。
+先区分 Counter 与 Gauge：`/proc/stat` 的许多 CPU 字段是累计时间，通常取两点差；`/proc/meminfo` 的 MemAvailable 等是当前状态，不能把求差结果当成内存使用量。字段单位与定义应查目标内核文档。
 
 ## 3. sysfs 对象链接
 
@@ -46,6 +46,8 @@ ls /sys/kernel/tracing/events 2>/dev/null | head
 ## 6. 采集一致性
 
 采集前记录时间、主机、内核、PID Namespace 和容器实例。对 counter 连续读两次取 delta；对关联字段尽量短时间完成；对 per-CPU 计数保留 CPU 维度，避免先聚合掉热点。
+
+例如某 CPU 累计 idle 从 1000 增至 1080，同期所有 CPU 时间字段的该核增量合计为 100，则此采样窗口该核 idle 约为 80%，不是“idle=1080%”。读取聚合行与每核行时分母不同；CPU 热插拔、计数重置或进程更换后还要重新建立采样基线。文件读成功只说明本次生成了视图，不意味着跨文件字段属于同一原子时刻。
 
 ## 7. 练习与答案
 

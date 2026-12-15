@@ -44,6 +44,14 @@ Window assigner 决定属于哪个窗口，trigger 决定何时计算，process/
 
 Sink 必须能表达更新/撤回或幂等覆盖。若只 append，窗口更新会产生多个版本，消费方需知道取最终值。
 
+### 4.1 一条时间线读懂触发、更新与清理
+
+以 DataStream 事件时间滚动窗口 `[10:00,10:05)` 为例，允许迟到 2 分钟，使用默认事件时间触发器。忽略毫秒边界细节，下游 Watermark 越过窗口末尾时产生首次结果；它并不表示窗口已不可修改。此后到达、属于该窗口的 10:04 事件，若仍在清理边界前，可触发更新结果；Watermark 越过清理边界后，同样的事件只能按迟到策略处理。
+
+设两个活跃输入的 Watermark 分别为 10:08 和 10:03，合并后进度受较小者约束，不能按较快输入关闭窗口。把后一输入标记 idle 可以解除等待，但它恢复后发来的旧事件可能已迟到，Idle 配置不能凭空补回完整性。因此要一起设计补偿表与结果版本，而不是只追求更快出结果。
+
+若首次结果 count=100，迟到更新后为 101，Append Sink 写入两行时，消费者不能将两行相加为 201。应以窗口与业务键更新同一结果，或携带版本使下游明确取值。[Watermark 与空闲输入](https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/event-time/generating_watermarks/)。SQL/Table API 的更新与保留语义应另按对应版本核对，不直接照搬 DataStream 参数。
+
 ## 5. 多流 Join
 
 两条流速度不同，Join 状态需要时间边界和双方 watermark。无时间条件的持续 Join 会无限保存历史。维表更新还需选择 temporal/versioned 语义，防用未来版本关联过去事件。

@@ -92,6 +92,16 @@ FROM pg_stats WHERE schemaname='public' AND tablename='orders';
 - 为什么列相关性误差会放大成 Nested Loop 探测次数误差？
 - 为什么重复连接键能让输入线性的算法产生平方量级输出？
 
+参考答案：
+
+1. 估计的过滤行数决定驱动表和连接算法，若把大结果估成小结果，Nested Loop 的重复探测就会远超预算。
+2. 哈希工作集超过可用内存预算时可能分批并落临时文件；倾斜、并发和 hash 内存设置也影响，不只看表文件大小。
+3. 多次循环节点的 actual rows/time 通常按每次循环给出，应结合 loops 估计总工作量；但并行节点和包含关系不能机械求和当墙钟时间。
+4. Generic plan 不针对当前参数重新估计，热门值与冷门值分布差异大时，一个共享计划可能不适合二者。
+5. 简化均匀模型用 `(1-null_fraction-MCV频率之和)/(剩余distinct数)` 估计非热门值；还要正确解释负 n_distinct，并承认尾部分布并非真均匀。
+6. 多列不独立会使选择率乘积失真，外表行数低估再乘每行一次内表探测，误差会沿执行图放大。
+7. 同键左边 a 行、右边 b 行的 ALL 等值连接需输出 a×b 行；输入和建表可能线性，输出本身仍可很大。
+
 ## 8. 参考资料 {/* #参考资料 */}
 
 - [Using EXPLAIN](https://www.postgresql.org/docs/18/using-explain.html)

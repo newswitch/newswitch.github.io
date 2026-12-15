@@ -55,6 +55,13 @@ GET _cat/recovery?v&active_only=true
 - Awareness 与副本数如何配合？
 - 扩容后 Relocation 为什么可能拖慢查询？
 
+参考答案：
+
+1. Yellow 通常表示主分片已分配但部分副本未分配，当前数据可用但冗余不足；Red 有主分片未分配，相关数据不可用，不能只按集群颜色判断每个索引。
+2. 安全提升依赖副本是否属于已确认的一致集合及可用状态，不能随便拿落后副本作主而假定不丢数据。
+3. 副本数提供冗余份数，Awareness 约束其放在哪些故障域；数量足够但都依赖同域仍不能抵抗该域失效。
+4. 迁移要复制 Shard、校验和回放增量，与搜索、Merge 和写入共享磁盘/网络/CPU；扩容短期会先增加恢复负载。
+
 ## 8. 参考资料 {/* #参考资料 */}
 
 - [Shard allocation](https://www.elastic.co/docs/deploy-manage/distributed-architecture/shard-allocation-relocation-recovery)

@@ -8,7 +8,7 @@ tags: [GPU, NVIDIA Container Toolkit, nvidia-container-cli, 容器, 故障排查
 
 # nvidia-container-cli 命令详解：容器 GPU 注入链路诊断
 
-`nvidia-container-cli` 是 `libnvidia-container` 的底层 CLI。OCI runtime hook 和 Toolkit 通过它发现 GPU、选择驱动能力，并向容器注入设备节点、库和挂载。日常配置优先使用 `nvidia-ctk`；本命令主要用于底层诊断。
+`nvidia-container-cli` 是 `libnvidia-container` 的底层 CLI。在传统 Hook 集成路径中，Toolkit 通过它发现 GPU、选择驱动能力，并向容器注入设备节点、库和挂载。CDI 路径则可由运行时依据生成的 CDI Spec 执行注入，不应认为每次容器启动都必须调用同一个 `configure` Hook。日常配置优先使用 `nvidia-ctk`；本命令主要用于底层诊断。
 
 ## 1. 版本与信息查询 `[R]`
 
@@ -33,7 +33,7 @@ list       列出可注入资源（版本支持时）
 
 常见全局参数族包括日志文件/级别、root 路径、ldconfig 路径和用户设置。`configure` 还涉及设备选择、驱动 capabilities、容器 PID/rootfs、cgroup 与兼容性约束。它是内部接口，精确选项必须以当前版本 `--help` 为准。
 
-## 3. 只读诊断顺序
+## 3. 发现层只读诊断与独立运行验证
 
 ```bash
 # 宿主机驱动
@@ -45,6 +45,7 @@ sudo nvidia-container-cli info
 # Toolkit/CDI 看到的设备
 nvidia-ctk cdi list
 
+# [W/A] 以下会创建容器并运行程序，不属于只读检查；只在授权环境验证
 # 运行时最终效果
 docker run --rm --gpus all nvidia/cuda:<已验证标签> nvidia-smi
 ```
@@ -90,9 +91,10 @@ NVIDIA_REQUIRE_CUDA
 
 ## 9. 掌握标准
 
-能画出 Runtime → hook/CDI → libnvidia-container → 设备节点/驱动库的链路；能用 `info` 判定发现层是否健康；能解释“看得到 `/dev/nvidia0`”为什么仍不代表 CUDA 可用；不会把底层 `configure` 当普通业务命令。
+能区分传统 Hook/libnvidia-container 路径与运行时消费 CDI Spec 的路径；能用 `info` 判定发现层是否健康；能解释“看得到 `/dev/nvidia0`”为什么仍不代表 CUDA 可用；不会把底层 `configure` 当普通业务命令。
 
 ## 10. 官方参考 {/* #官方参考 */}
 
 - [libnvidia-container repository](https://github.com/NVIDIA/libnvidia-container)
 - [NVIDIA Container Toolkit Architecture Overview](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/arch-overview.html)
+- [CDI 原生运行时与传统 Hook 的区别](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html)

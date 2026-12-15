@@ -29,6 +29,10 @@ Telemetry API 控制指标覆盖、访问日志 Provider 和 Trace Provider。�
 
 Sidecar 常从源/目标两侧报告；Ambient ztunnel 与 Waypoint 的 Reporter 和 Span 结构不同，迁移后必须更新查询，避免双计数或漏数。
 
+例如一次 A→B 的 HTTP 调用，两侧 Sidecar 都可能各记录一次请求。如果把 source/destination Reporter 不加区分地求和，会把 100 次调用算成 200 次。网关入口数、服务间调用数和重试 Attempt 数本来就是不同统计边界；一个外部请求扇出三个内部调用也不是计数错误。
+
+先明确要衡量入口 SLO 还是 B 服务处理量，再固定 Reporter、来源/目标与错误口径。应用返回 HTTP 200 但正文表示业务失败时，代理 HTTP 成功率仍可正常，必须增加业务指标。分位数也不能跨实例直接平均，应按同口径 Histogram Bucket 合并后计算。
+
 ## 3. Access Log
 
 记录时间、方法、规范化路由、响应码、Flags、上下游地址、Duration、Bytes、mTLS Principal、Trace ID。日志格式结构化并脱敏 Authorization/Cookie。全量成功日志成本高，可对低价值流量采样。
@@ -36,6 +40,8 @@ Sidecar 常从源/目标两侧报告；Ambient ztunnel 与 Waypoint 的 Reporter
 ## 4. Trace
 
 代理要接收到并传播 Trace Header 才能关联；应用仍应创建业务 Span。采样率在入口一致配置，避免每层独立决策。网格 Span 数、Sidecar/Ambient 差异和批量消息链路需在容量模型中体现。
+
+应用收到上游请求再创建下游请求时，需要把入站上下文注入新请求；代理无法仅凭“时间相近、来自同一 Pod”可靠猜出父子关系。采样未选中的请求、错误的上下文传播和后端写入失败都可能使 Trace 缺失，应分别检查，不把没有 Trace 当作没有执行。
 
 ## 5. Kiali 边界
 

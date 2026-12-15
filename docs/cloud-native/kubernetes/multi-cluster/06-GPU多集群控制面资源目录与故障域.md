@@ -63,4 +63,18 @@ Hub 不应持有每个成员的 Cluster Admin。成员 Agent 权限限制在平�
 
 监控目录新鲜度、成员心跳、状态传播延迟、放置冲突、API 错误和实际资源偏差。任何基于过期容量做出的放置都应有明确状态，而不是显示为普通 Pending。
 
-参考：[Karmada Architecture](https://karmada.io/docs/next/core-concepts/architecture/)、[Cluster Inventory API](https://multicluster.sigs.k8s.io/concepts/multicluster-services-api/)。
+## 8. 目录、意图与现场为什么要分开
+
+以需要单节点 8 张同型号卡的任务 W 为例。目录报告 A 集群有 8 张空闲卡，但它们分散在两台各 4 卡的节点；B 集群有一台 8 卡节点但数据已过期。A 不满足 Shape，B 不能仅凭旧快照被认定可用。目录用于缩小候选范围，最终准入还要由成员检查当前资源。
+
+控制面保存的 W/Generation=3 表达最新意图，成员回报的 `observedGeneration=2` 只说明旧意图的观测，不能覆盖成“版本 3 已完成”。同样，成员失联表示未知，不等于其任务已经停止。防止重复创建需要稳定任务身份和目标侧执行约束，不是只把心跳 TTL 调短。
+
+**问题：两个集群分属不同 Namespace，是否就属于不同故障域？**
+
+答案：不是。若仍共享供电、Fabric、存储或区域出口，相关故障会同时影响二者；故障域按依赖实际划分。
+
+**问题：资源目录可以代替任务准入吗？**
+
+答案：不可以。它是有延迟的能力与容量观测，最终资源预留、授权和 Pod 放置需要成员侧确认。
+
+参考：[Karmada Architecture](https://karmada.io/docs/core-concepts/architecture/)、[Multicluster Services API：服务发现与导出，不是 GPU 资源目录](https://multicluster.sigs.k8s.io/concepts/multicluster-services-api/)。

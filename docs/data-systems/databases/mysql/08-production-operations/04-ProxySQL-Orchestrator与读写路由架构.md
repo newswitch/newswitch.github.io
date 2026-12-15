@@ -73,7 +73,26 @@ ProxySQL 多实例通常各自维护配置，需要可靠分发与一致性验�
 
 关闭 reader、让 reader 延迟、writer crash、旧主网络分区、代理重启、规则误发布、控制面失联和切换中 hook 失败。验证事务不跨后端、写不进副本、旧主被隔离、应用有限重试。
 
-## 9. 参考资料 {/* #参考资料 */}
+## 9. 三份配置为何会造成“重启后又坏了”
+
+管理员改了配置内存表，不代表正在处理流量的 Runtime 已更新；Runtime 更新成功但没保存到 Disk，代理重启后又可能回到旧配置。在 ProxySQL Admin 接口中，可只读对照配置与运行表，例如：
+
+```sql
+SELECT hostgroup_id, hostname, port, status FROM mysql_servers;
+SELECT hostgroup_id, hostname, port, status FROM runtime_mysql_servers;
+```
+
+这不是业务 MySQL Schema，需连接受限 Admin 端点；查询结构按安装版本核对。假设前者把 db2 放到 writer 组、后者仍指向 db1，就先解释配置发布未达成，不能据此再盲目提升一次数据库主库。发布证据还要覆盖保存状态、各代理实例，以及真实连接最终选择的后端。
+
+**问题：代理能看到新主，是否就能把旧事务无损搬过去？**
+
+答案：不能。事务与会话属于已有后端连接，断线后要由应用按业务结果和幂等规则恢复。
+
+**问题：为何不能把所有 SELECT 发 reader？**
+
+答案：锁定读、事务状态、临时表和写后读等可能依赖 writer/同一连接；SQL 前缀不足以判定一致性要求。
+
+## 10. 参考资料 {/* #参考资料 */}
 
 - [ProxySQL Documentation](https://proxysql.com/documentation/)
 - [ProxySQL Backend Monitoring](https://proxysql.com/documentation/backend-monitoring/)

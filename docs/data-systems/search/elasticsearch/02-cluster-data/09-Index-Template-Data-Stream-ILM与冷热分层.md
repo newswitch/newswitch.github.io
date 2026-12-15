@@ -68,6 +68,15 @@ POST logs-lab-test/_rollover?dry_run=true
 - Template 更新为何不自动改变旧索引？
 - Frozen 如何交换成本与延迟？
 
+参考答案：
+
+1. Data Stream 是统一逻辑入口，背后有多个 backing index，其中一个承担新写，滚动后换成新的写索引；查询可覆盖多份历史。
+2. 流量差异很大，固定按天会使低流量索引过小、高流量分片过大，应结合主分片大小、文档与年龄和恢复目标判断。
+3. 模板是创建新索引时的配方，不会重新编码旧数据；现有 Mapping/设置需按受支持变更或 Reindex 单独处理。
+4. 通过远端可搜索快照等能力减少本地完整数据需求，同时增加冷读、远端带宽和缓存依赖；不是免费获得与 Hot 相同延迟。
+
+例如修改模板让新字段成为 keyword 后，新 backing index 可以采用它，旧索引中的同名字段仍可能是 text。跨整条 Data Stream 聚合时就要处理字段兼容，而不能看到最新索引正常就认为全部历史已迁移。ILM 的状态和数据 Schema 演进是两条相关但独立的链路。
+
 ## 8. 参考资料 {/* #参考资料 */}
 
 - [Data streams](https://www.elastic.co/docs/manage-data/data-store/data-streams)

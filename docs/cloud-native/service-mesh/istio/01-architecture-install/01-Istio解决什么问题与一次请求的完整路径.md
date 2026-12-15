@@ -56,7 +56,7 @@ Ambient 把 L4 安全覆盖层与 L7 功能拆开：
 frontend Pod
 → 节点ztunnel捕获流量
 → 根据工作负载身份建立HBONE/mTLS隧道
-→ 可选frontend或目标Waypoint执行L7路由/授权/遥测
+→ 已配置且适用于该目标流量的Waypoint执行L7路由/授权/遥测
 → 目标节点ztunnel
 → checkout Pod
 ```

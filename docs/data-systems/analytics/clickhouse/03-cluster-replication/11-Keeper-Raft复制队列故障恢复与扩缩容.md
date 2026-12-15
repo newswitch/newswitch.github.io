@@ -44,6 +44,13 @@ echo srvr | nc <keeper-host> 9181
 - Keeper 失去多数派会影响哪些操作？
 - 新 Replica 为什么可能压垮旧节点网络？
 
+参考答案：
+
+1. 不传输完整列数据。Keeper 协调复制元数据、会话和相关任务，Part 字节由副本/存储数据路径传输。
+2. Replica leader 主要协调后台合并等任务，不是把所有读写都汇聚到一个传统单主；不能据此决定业务写路由。
+3. 新协调写入、复制推进和 DDL 等会受影响，现有可读数据不必同时消失；具体读写可用性取决于会话、表状态与配置。
+4. 新副本需获取历史 Part，与正常查询、写复制和备份争用源节点带宽、磁盘和线程，因此要限速和预留恢复容量。
+
 ## 6. 参考资料 {/* #参考资料 */}
 
 - [ClickHouse Keeper](https://clickhouse.com/docs/guides/sre/keeper/clickhouse-keeper)

@@ -62,6 +62,13 @@ Rollover 控制未来 Shard；Shrink/Split/Reindex 有前提和 I/O 成本。修
 - 原始日志大小为何不能直接当索引大小？
 - Benchmark 为什么必须包含 Merge/Recovery？
 
+参考答案：
+
+1. 一次查询需要向更多分片扇出并合并，产生更多调度、索引/段元数据与响应管理开销，过碎可压满搜索线程池。
+2. 故障后剩余节点既承接业务又重建冗余，需要磁盘水位、带宽和恢复时间余量；稳态刚好满载不等于可用容量。
+3. Mapping、分析词项、Doc Values、向量、压缩、副本和删除/合并都会改变占用，应从代表性实际索引测膨胀比。
+4. 稳态业务共享后台合并和故障恢复资源，不包含它们的纯热缓存查询测试会高估可持续吞吐、低估 P99。
+
 ## 7. 参考资料 {/* #参考资料 */}
 
 - [Size your shards](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards)

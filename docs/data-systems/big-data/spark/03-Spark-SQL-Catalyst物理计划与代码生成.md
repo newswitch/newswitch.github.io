@@ -38,6 +38,22 @@ Analyzer 使用 Catalog 解析表、列、类型和函数；Catalyst 规则执�
 
 Parquet/ORC/Iceberg 可利用列裁剪、分区裁剪和文件/row-group 统计跳过数据。UDF 包裹过滤字段、隐式类型转换或复杂表达式可能阻止下推。用 plan 和实际 scan bytes/files 证明，而不是看到 WHERE 就假定生效。
 
+### 3.1 一次查询逐层看“少读了什么”
+
+假设已有按 `order_date` 分区的 Parquet 表 `orders`，可用以下命令查看计划而不执行正式查询：
+
+```sql
+EXPLAIN FORMATTED
+SELECT region, sum(amount)
+FROM orders
+WHERE order_date = DATE '2026-12-01'
+GROUP BY region;
+```
+
+重点检查 Scan 的 `PartitionFilters`、`PushedFilters`、`ReadSchema` 等字段（实际字段随数据源变化）。分区过滤减少候选文件，列裁剪减少所读列，文件/Row Group 统计可能继续跳过数据；残留 Filter 负责保证最终谓词正确，不能因为仍有 Filter 就断言没有任何下推。
+
+若将日期过滤改为不透明的 UDF，优化器可能无法把条件推到数据源，读取更多数据后才过滤。计划描述“打算如何执行”，运行后的 SQL UI/实际扫描指标才说明执行代价；AQE 初始计划与最终计划也要区分。[Spark SQL 调优](https://spark.apache.org/docs/latest/sql-performance-tuning.html)。
+
 ## 4. Join 策略
 
 - Broadcast Hash：复制小侧到 executor，避免大侧 Shuffle；

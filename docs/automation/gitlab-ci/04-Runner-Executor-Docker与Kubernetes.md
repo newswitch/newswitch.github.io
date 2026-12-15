@@ -41,3 +41,34 @@ Privileged 或宿主 Socket 接近节点高权限。使用专用节点、隔离�
 ## 6. 运维
 
 监控 Runner 在线、并发、Job 获取、Pod Pending、OOM、磁盘、缓存和版本兼容。升级先 Drain，再小批量替换。
+
+## 7. Runner进程与临时Pod如何配合
+
+Kubernetes Executor中，长期Runner进程通过Kubernetes API创建Job Pod。Pod里的Build容器运行用户脚本，Helper承担源码、缓存和制品等辅助步骤，Service容器提供本次Job依赖。容器共享哪些卷、网络和身份由Pod配置决定，不是彼此独立的虚拟机。
+
+```text
+Runner取得Job → 认证Kubernetes API → 创建Pod
+→ 调度/挂卷/拉取镜像 → Helper准备 → Build脚本
+→ 上传Artifact/Cache → 清理Pod与临时资源
+```
+
+因此Runner在线只证明领取服务仍在；Pod Pending可能卡在调度或存储，脚本无输出可能仍在镜像准备。先保存Job ID、Pod UID、事件和最后成功阶段，再判断重试是否会重复外部操作。[Kubernetes Executor](https://docs.gitlab.com/runner/executors/kubernetes/)。
+
+| 隔离边界 | 需要验证的事实 |
+| --- | --- |
+| Runner ServiceAccount | 能否创建/查看所需Pod，是否超出专用Namespace |
+| Job Pod身份 | 是否错误继承了可读生产Secret的账号 |
+| 工作卷与缓存 | 其他Job是否能读取旧源码、令牌或可执行缓存 |
+| 节点与网络 | 不可信代码能否访问宿主设备、元数据服务和生产网段 |
+
+Shell直接复用宿主环境，Docker隔离进程和文件系统，Kubernetes还增加调度与Pod生命周期；它们交换了启动开销、可控性与依赖数量。没有一种Executor名称本身能保证安全，尤其是特权容器或挂载宿主Socket时。[Executor比较](https://docs.gitlab.com/runner/executors/)。
+
+## 8. 理解检查与答案
+
+**问题：每Job一个Pod，是否就不能影响其他Job？**
+
+答案：不是。过宽的身份、共享宿主卷、特权、网络权限和共享节点资源仍能跨越预期边界，必须检查实际Pod规范。
+
+**问题：Pod已删除，是否证明Job的远端部署被取消？**
+
+答案：不证明。删除本地执行环境不会撤销已经提交给外部系统的操作，应查询目标状态并按业务幂等键处理。

@@ -286,4 +286,13 @@ resources_released
 5. 为什么流式响应仍可能被代理缓冲成“批量到达”？
 6. 业务 token、计算 token 和传输 token 为什么可能不同？
 
+参考答案：
+
+1. 采样后还要输出处理、增量解码、停止判断、SSE 编码、代理和网络；HTTP 首字节甚至可能只是响应头，客户端 TTFT 应以首个有效内容 Token 定义。
+2. Token 与 Unicode 字符不一一对应，子词/字节片段和跨 Token 文本边界需维护状态，不能独立 decode 后随意拼接。
+3. stop token 可在 ID 层判断，stop string 可能跨多个 Token，需增量文本匹配并处理保留/截断边界，具体位置按本篇版本实现。
+4. 关联请求 abort/终态、Scheduler 移除、Block 引用释放与运行水位，确认无持续增长；Prefix 缓存仍可保留字节，不能要求 HBM 必须立即下降。
+5. 反代缓冲、压缩、框架聚合和客户端读取方式都可能攒块，要分段对比服务端发出和客户端到达时间。
+6. 特殊/停止 Token、推测候选、重算、不可见推理内容与网络分块会改变各口径，SSE Chunk 数也不等于 Token 数。
+
 至此，V1 源码主线已经从 `vllm serve`、请求对象、调度与 KV，一直贯通到 GPU 执行和 SSE 返回。下一阶段转入生产性能：怎样把 TTFT、TPOT、吞吐和 GPU Timeline 映射回这些组件。

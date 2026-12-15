@@ -72,6 +72,13 @@ disk full → retention/compaction/MM2/segment → add/move capacity safely
 - 峰值吞吐为何不能用于生产定容？
 - 故障演练怎样证明零缺口或明确 RPO？
 
+参考答案：
+
+1. 两者结合：offset 差描述条数/位置，时间描述业务陈旧，消息大小与处理成本不同，单一数字不足。
+2. Broker 存活不保证副本跟得上，ISR 收缩会削弱确认和可选主保护，需结合有效配置和复制健康。
+3. 峰值常不包含故障恢复、复制、缓存变化、真实消息分布与 P99，生产应按可持续目标和故障余量定容。
+4. 为源事件设置稳定 ID/序号，记录已确认边界、故障点和目标去重/缺口，对账生产、日志与业务副作用，不能只看进程全部恢复。
+
 ## 8. 参考资料 {/* #参考资料 */}
 
 - [Kafka monitoring](https://kafka.apache.org/40/operations/monitoring/)

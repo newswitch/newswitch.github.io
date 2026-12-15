@@ -86,6 +86,16 @@ jcmd <pid> JFR.start name=kafka settings=profile duration=60s filename=/tmp/kafk
 - 为什么明文与普通 TLS Fetch 不能共用同一张零拷贝图？
 - 为什么复制 ACK、Page Cache 写入和 fsync 是三个不同阶段？
 
+参考答案：
+
+1. 网络线程管理连接与字节，Handler 执行请求逻辑；分离后能有界排队并独立观察网络、处理和响应等待，但不消灭背压。
+2. Produce 追加后进入相应复制条件等待，达成要求才完成响应；不是 Socket write 完成就满足 acks=all。
+3. 都通过 Fetch 读取分区日志，但副本推进复制状态，Consumer 按可见边界和消费参数取业务记录，协议用途和提交含义不同。
+4. 请求已入队但迟迟未获处理，可能是 Handler 饱和/阻塞或下游 I/O 等，不能只扩网络线程。
+5. 批量摊薄请求头、系统调用、压缩及调度固定成本，却引入攒批等待、更多在途字节与尾延迟。
+6. 明文可利用受支持的文件到 Socket 路径，普通用户态 TLS 要处理加密字节，不能直接套用同一零拷贝承诺。
+7. 复制确认描述副本进度，Page Cache 写入通常仍有易失缓存，fsync 才是相应本地持久化阶段；acks=all 不自动要求每份副本逐消息 fsync。
+
 ## 6. 参考资料 {/* #参考资料 */}
 
 - [Kafka source](https://github.com/apache/kafka)

@@ -34,6 +34,10 @@ cat trace_pipe
 
 ftrace 使用 per-CPU ring buffer。buffer 满时 overwrite 或丢弃取决于模式；读取和写入也消耗 CPU。分析必须记录 buffer size、overrun/entries 和 clock。
 
+例如观察一次线程从被唤醒到实际运行，可按同一线程身份关联 `sched_wakeup` 与之后将它作为 next task 的 `sched_switch`。两者时间差包含可运行队列等待，不是线程函数的 CPU 执行耗时。还需记录迁核、重复唤醒、过滤范围与 Trace Clock，不能把不匹配的两个事件直接相减。
+
+若 Buffer 覆盖了中间事件，或只采了一个 CPU 而线程迁到另一个 CPU，“没有 switch”不代表线程永远没被调度。先核对每 CPU Buffer 的丢失/覆盖统计和采集区间，再解释负面证据。缩小事件、PID/cgroup 和持续时间，通常比无限增大 Buffer 更有价值。
+
 ## 4. Function Graph
 
 function graph 能显示函数嵌套和持续时间，但 IRQ 抢占、调度和 tracing 本身会影响解读。函数总时长可能包含子调用与被打断时间，不能直接等价为独占 CPU 时间。

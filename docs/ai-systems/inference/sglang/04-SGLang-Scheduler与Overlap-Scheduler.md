@@ -156,6 +156,14 @@ TTFT/TPOT/Goodput
 4. Request Retract会带来什么代价？
 5. Overlap Scheduler优化的是哪段空洞？
 
+参考答案：
+
+1. 可在入口/Tokenizer、调度 CPU、预算限制、缓存分配、路由不均或下游同步等待，需联合队列、KV 与 Host/设备时间线判断。
+2. Longest Prefix Match 倾向选择缓存收益大的请求，减少重算；持续偏好同类请求又可能让冷前缀长等，需要公平性与等待上限。
+3. 分块降低单次长 Prefill 对 Decode 的阻塞，却使长输入分多轮完成；TTFT/TPOT 的取舍取决于负载和调度策略。
+4. 回撤请求可能释放资源，但恢复时要重新准备/计算部分状态，增加有效工作和尾延迟，不能把它当免费排队。
+5. 尝试将 Host 调度/准备与设备执行重叠，减少两步之间提交空洞；不能自动加速计算 Kernel 或解决所有通信/内存瓶颈。
+
 ## 12. 官方资料
 
 - [SGLang Server Arguments](https://docs.sglang.io/advanced_features/server_arguments.html)

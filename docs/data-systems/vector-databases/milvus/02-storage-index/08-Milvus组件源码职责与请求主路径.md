@@ -58,6 +58,13 @@ SDK/gRPC -> Proxy/API -> Root/Data/Query 协调与执行组件
 - QueryNode 看不到新 Segment 时应沿什么事件链追？
 - 为什么源码排障必须固定 tag？
 
+参考答案：
+
+1. Proxy 校验入口并分发查询，再 Reduce 局部候选形成全局结果；入口成功不证明所有分片已完成。
+2. DDL 依赖 Schema/元数据，写入依赖路由和 WAL/流式推进，查询依赖可见时间、索引和加载分布，控制与字节路径不同。
+3. 沿日志位置/时间戳 → 封段持久化 → 索引任务 → 分配加载 → 查询可见性追踪；3.x Growing 路径还要看 Streaming，不能只查 QueryNode。
+4. 组件、字段和函数会演进，固定 Server/SDK tag 才能把日志与实际调用链对应，不能从同名概念推断实现未变。
+
 ## 5. 参考资料 {/* #参考资料 */}
 
 - [Milvus source](https://github.com/milvus-io/milvus)

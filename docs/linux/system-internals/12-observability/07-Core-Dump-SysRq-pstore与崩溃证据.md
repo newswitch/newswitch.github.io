@@ -43,6 +43,12 @@ pstore 可把 panic/oops/console 片段写入固件或预留 RAM 后端，重启
 
 panic 后 kexec 进入 capture kernel，由它读取保留的崩溃内存并写 vmcore。需要提前预留 crashkernel、准备独立存储/网络路径并定期演练。
 
+### 5.1 从故障类型选择证据，而不是寻找同一个文件
+
+应用 SIGSEGV 退出、内核仍工作时，应关联 core、精确二进制/共享库与进程日志；节点突然掉电时，用户态未必有机会生成 core，普通日志也可能没刷盘，应看 BMC、电源与已有持久证据。Kernel Panic 后的 vmcore 则依赖预先配置的 kdump 通道，与应用 core 不是同一产物。
+
+kdump 需要可用的 Capture Kernel、目标驱动、空间与写出路径，仅看到启动参数含 `crashkernel` 还不能证明可成功保存。pstore 后端、容量和覆盖规则也会影响能留下哪些片段；不是任何断电都能保住预留 RAM。恢复后应先保存原始证据并计算校验值，分析副本，不先清理唯一故障材料。
+
 ## 6. 练习与答案
 
 **问题：启用了 core size unlimited，是否一定有 core 文件？**

@@ -35,6 +35,12 @@ map/filter 等窄依赖可在同一 task pipeline；groupBy/join/repartition 等
 
 Task 时间拆解：scheduler delay、deserialize、executor run、GC、result serialize、fetch wait。只看 executor run 会漏掉排队、拉取与结果返回。
 
+### 3.1 从两个 Stage 推导执行波次
+
+假设一个简化 RDD 作业：8 个输入 Partition 经 Map 后，`reduceByKey(..., numPartitions=4)` 再 collect。窄依赖 Map 与上游 Task 流水执行，Shuffle 把它与下游聚合隔开：前一 Stage 有 8 个 Map Task，后一 Stage 有 4 个结果 Task。假设总共只有 4 个 Task Slot，前一阶段至少分两波，后一阶段一波；这里未计重试、拉取等待和调度开销。
+
+若 8 个输入中的一个占一半数据，增加 Executor 不会拆开已经规划好的那个 Task；需要改变分区/数据分布，或依靠适用的 SQL AQE 机制，而不是把所有 RDD 作业都当成自动重新分片。SQL 广播与自适应执行还可能生成额外 Job/Stage，以上只是帮助理解边界的最小模型。
+
 ## 4. 本地性与推测执行
 
 Spark 可等待 process/node/rack locality，再逐步放宽。HDFS 上本地性有价值；对象存储上通常没有 block-local。等待过长会浪费资源，过短增加网络。

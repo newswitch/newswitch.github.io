@@ -40,6 +40,14 @@ tags: [Debezium, Resnapshot, Migration, Recovery]
 
 直接复用旧 Topic 可能把 `op=r` 与旧增量混在一起；新 Topic 更便于对账和回滚。
 
+### 3.1 新旧链路并行，不等于事件可以混合落地
+
+假设旧链路已经写入订单 7 的版本 12，新链路快照却读到版本 11。如果把两路消息无条件按到达顺序 Upsert，同一个旧值可能覆盖新值。需要隔离目标、使用可比较的业务/源版本，或在明确一致边界上切换；不同 Connector 的时间戳和两个 Kafka Topic Offset 不构成天然全局顺序。
+
+并行验证应为新 Connector 配置独立身份和必要的复制资源：例如 MySQL server ID、PostgreSQL Replication Slot/Publication 的选择，要按 Connector 要求避免争用。新名称、新 Prefix 也不保证所有内部状态自动隔离，必须核对 Offset 身份和 Schema History 配置。
+
+切换时选一个可验证边界：暂停目标发布、记录旧链路已生效范围，确认新链路覆盖并追到该范围，再发布新目标。允许上游继续写时需要持续追赶与去重协议；若业务无法提供可比较版本，短暂停写建立切换屏障可能更简单，但会牺牲可用窗口。
+
 ## 4. Offset 重置边界
 
 先确认 Source Partition 的身份字段。仅修改 Offset 而不匹配 Schema History，会在旧日志位置使用错误表结构。任何人工 Offset 操作都必须在支持的 API/工具下完成，保留前后值，并证明目标日志仍存在。

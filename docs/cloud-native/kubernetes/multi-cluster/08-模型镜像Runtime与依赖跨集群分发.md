@@ -53,4 +53,18 @@ KServe ServingRuntime、Kubeflow TrainingRuntime、Slurm 容器基线等都可�
 
 Distribution Lag、Bytes、Cache Hit、Checksum Failure、目标集群 Ready 比例、首次加载时间和回源错误。将这些指标与扩容/切流决策关联。
 
+## 9. 用同一发布单元判断 Ready
+
+设发布 R 同时绑定镜像 I2、模型 M2、Tokenizer T2 和运行配置 C2。A 已有 I2/M2，但缓存仍是 T1；即使模型进程能够启动，也不能把它计为 R 的可用副本。需要在临时目录下载和校验整组对象，确认完整后再发布可见的完成标志，不能让消费者读到半更新目录。
+
+这也是为何缓存键不能只使用模型名字：同名路径可被覆盖，旧文件存在不等于版本命中。原子切换通常局限于单个存储命名空间，不会替所有集群建立分布式事务；每个成员都要独立报告本地验证结果。
+
+**问题：所有集群的 Tag 都叫 `production`，能证明字节相同吗？**
+
+答案：不能，可变 Tag 只是名字。要核对不可变摘要和完整发布清单，以及成员实际加载版本。
+
+**问题：模型 M2 加载失败，只把模型路径改回 M1 就一定能回滚吗？**
+
+答案：不一定。镜像、Tokenizer、模板、量化、Runtime 和驱动兼容性也可能变化，必须回退到验证过的完整组合。
+
 参考：[OCI Distribution Specification](https://github.com/opencontainers/distribution-spec)、[ORAS Documentation](https://oras.land/docs/)、[Sigstore](https://docs.sigstore.dev/)。

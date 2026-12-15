@@ -40,10 +40,12 @@ Ambient 模式：
 ```text
 客户端工作负载
  -> 节点 ztunnel（L4 安全隧道）
+ -> 目标侧 Waypoint（配置了适用的 L7 处理时）
  -> 服务端节点 ztunnel
  -> 服务端工作负载
-             \-> Waypoint（需要 L7 路由/策略时）
 ```
+
+不需要七层处理的路径可由源 ztunnel 直接到目标 ztunnel；Waypoint 在到达目标应用之前执行适用的七层策略，不是应用处理之后的附加旁路。
 
 控制平面 `istiod` 监听 Kubernetes Service、EndpointSlice、Gateway API 和 Istio CRD，计算服务发现、路由、安全及证书配置，再通过 xDS/CA 接口下发。控制面不在正常数据包转发热路径中；短时失联时，代理通常继续使用最后一次有效配置，但新服务或新策略不会及时生效。
 

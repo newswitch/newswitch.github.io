@@ -192,6 +192,16 @@ sh bin/mqadmin getBrokerRuntimeInfo \
 - Broker Heap 不高时，Page Cache 为什么仍可能成为瓶颈？
 - Consumer lag 超过物理保留窗口后为何无法仅靠重置 offset 恢复？
 
+参考答案：
+
+1. ConsumeQueue 以紧凑逻辑条目定位 CommitLog，避免为每个 Topic/Queue 重复保存完整消息，消费时再定位正文。
+2. 同步刷盘将所需本地持久化完成加入确认路径，设备尾延迟会进入发送延迟；不自动等同所有副本落盘。
+3. Key 索引服务检索，可能有重复/碰撞与保留边界，不能原子拒绝业务重复，幂等需独立机制。
+4. 依赖权威日志与受支持恢复/重建流程，先保留证据和版本；不能删逻辑索引后就假定任意数据都会无损找回。
+5. 需结合刷盘模式、复制方式、确认条件、SyncStateSet/最小副本与存储保证，不能只凭 SEND_OK 推出所有副本 fsync。
+6. 消息文件依赖文件页缓存，内存被挤压会增加真实盘读和缺页；Heap 只是主机内存的一部分。
+7. 位点只是位置，物理消息已清理后它不能生成丢失字节；需其他保留副本/备份/业务来源重放，并明确缺口。
+
 ## 13. 参考资料
 
 - [消息存储与清理](https://rocketmq.apache.org/docs/featureBehavior/11messagestorepolicy/)

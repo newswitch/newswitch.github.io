@@ -24,6 +24,14 @@ Broker 无状态但依赖 Metadata Store 与 BookKeeper；Bookie 使用独立 Jo
 
 Tiered Storage 把关闭 Ledger 卸载到对象存储，降低热盘成本，但历史读取受对象存储延迟、带宽和 API 影响。Geo-Replication 在集群间异步复制消息，提供地域容灾，不等于零 RPO；还要同步 Tenant/Namespace/Schema 等管理配置。
 
+### 3.1 本地成功、异地到达、异地消费是三个进度
+
+消息在 A 集群持久化并确认，不代表 B 已经收到。A 的 Replicator 继续异步发送，链路中断会在 A 积累复制 Backlog；若 A 在复制完成前永久丢失，B 可能缺少已向生产者确认的数据。因此 RPO 要看复制水位与落后时间，不能只看本地 Broker 存活。
+
+同名 Subscription 在两个集群也不能直接理解成同一游标。复制消息、配置订阅状态复制、消费者业务去重分别解决不同问题；切换时即使订阅进度已传播，外部数据库提交与 ACK 之间仍可能造成重复。[4.2 系列 Geo-Replication](https://pulsar.apache.org/docs/4.2.x/administration-geo/)。
+
+已 Offload 的关闭 Ledger 仍是 Topic 历史的一部分，只是字节读取转向对象存储；对象存储凭据或网络失效时，新消息可能正常，而回放历史失败。排障要按消息所在的 Ledger/层次区分，不应看到热写入正常就认定所有数据可读。
+
 ## 4. 安全与升级
 
 启用 TLS、Authentication、Authorization；按 Tenant/Namespace 最小授权；管理 API 与数据面分离。升级按 Metadata、Bookie、Broker 的兼容文档滚动，确保写入 Quorum 和 Broker 容量在任一节点下线时仍够用。
@@ -45,4 +53,4 @@ Tiered Storage 把关闭 Ledger 卸载到对象存储，降低热盘成本，但
 
 多租户、海量 Topic、计算存储分离和跨地域是核心需求，且团队能运维 BookKeeper 时可重点评估 Pulsar；若 Kafka 生态、Connector 和团队经验更关键，Kafka 通常风险更低。
 
-参考：[Deploying Pulsar](https://pulsar.apache.org/docs/next/deploy-bare-metal/)、[Tiered Storage](https://pulsar.apache.org/docs/next/tiered-storage-overview/)、[Geo-replication](https://pulsar.apache.org/docs/next/administration-geo/)。
+参考：[Tiered Storage（4.2）](https://pulsar.apache.org/docs/4.2.x/tiered-storage-overview/)、[Geo-replication（4.2）](https://pulsar.apache.org/docs/4.2.x/administration-geo/)。部署参数应与实际正式版本匹配，不以 `next` 开发文档作为生产基线。

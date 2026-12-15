@@ -87,6 +87,15 @@ cat /proc/self/gid_map
 
 内部 root 不能修改宿主网络、模块或任意 mount。能否创建非特权 user namespace还受 sysctl、LSM、发行版和容器 runtime 策略控制。
 
+例如外部用户 UID/GID 为 1000，`--map-root-user` 后的教学输出可能为：
+
+```text
+uid=0(root) gid=0(root) groups=0(root)
+         0       1000          1
+```
+
+第一行来自内部 `id`，第二行为 `uid_map` 的 inside/outside/count：内部 UID 0 映射到外部 1000，仅覆盖一个 ID。它不是把宿主用户变成全局 root。`--pid --fork --mount-proc` 示例中 Shell 打印的 PID 常为 1，`ps` 只看到该 PID 视图，但共享文件、设备和已有 FD 的权限边界仍需单独处理。
+
 ## 7. mount propagation 风险
 
 util-linux 默认在新 mount namespace 把 `/` 递归 private，避免 mount/unmount 传播回宿主。使用 `--propagation unchanged/shared` 前必须读取：

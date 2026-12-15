@@ -63,6 +63,13 @@ FROM system.parts WHERE active GROUP BY partition ORDER BY count() DESC;
 - 小 Part 的首要治理位置在哪里？
 - OPTIMIZE FINAL 有何生产风险？
 
+参考答案：
+
+1. 传统 Mutation 按受影响 Part 生成新版本并后台替换，不是同步、逐行原地更新；完成、可见与旧字节回收也不是同一时刻。新更新路径需按版本另行分析。
+2. TTL 通常随后台合并处理，还受调度、读者引用、备份与对象保留影响；时间条件满足不代表底层字节立刻消失。
+3. 先治理上游批次、分区数量和写入形状，再看后台瓶颈。只增加合并线程往往把成本转移到前台查询。
+4. 强制重合并可能产生巨大读写、临时空间和副本负载，破坏正常节流，甚至使原本可用的系统磁盘或 I/O 饱和。
+
 ## 8. 参考资料 {/* #参考资料 */}
 
 - [Avoid mutations](https://clickhouse.com/docs/managing-data/update_mutations)

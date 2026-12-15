@@ -18,16 +18,16 @@ Scheduler 选择 Node
 → CRI RunPodSandbox
 → 建立 Pod 级 Namespace/基础容器
 → CNI 为 sandbox NetNS 配网
-→ CSI/volume manager 准备并挂载卷
+→ 与卷准备等前置条件汇合（kubelet volume manager / 必要时调用 CSI）
 → CRI CreateContainer/StartContainer
 → probes 与状态回报
 ```
 
-不同运行时、CNI、cgroup driver 和 sandbox 实现会改变具体进程与目录，但 Linux 对象边界一致。
+这是依赖关系示意，不是 kubelet 所有调用的严格串行顺序：卷准备可与其他准备工作并行，创建业务容器前需要相关前置条件就绪。并非所有卷都由 CSI 提供。不同运行时、CNI、cgroup driver 和 sandbox 实现会改变具体进程与目录，但 Linux 对象边界一致。
 
 ## 2. Pod 中共享什么
 
-普通 Pod 容器通常共享 Network Namespace，因此 IP 和端口空间相同；IPC/PID 是否共享取决于配置；Mount Namespace 和 rootfs 通常各自独立，但 volume 可挂载相同后端。
+普通 Linux Pod 容器通常共享 Network 与 Pod 级 IPC Namespace，因此 IP/端口及相应 IPC 对象共享；PID Namespace 默认不在业务容器间共享，可通过 `shareProcessNamespace` 等配置改变。`hostNetwork/hostIPC/hostPID` 又改变与宿主的边界。Mount Namespace 和 rootfs 通常各自独立，但 volume 可挂载相同后端。
 
 pause/sandbox 进程的作用之一是持有 Pod 级 Namespace。业务容器重启时 Namespace 可保持，前提是 sandbox 仍存活。
 
@@ -49,6 +49,8 @@ crictl inspect <container-id>
 ```
 
 再从 inspect 取得宿主 PID，使用 `/proc/PID/ns`、`mountinfo`、`cgroup` 和 `nsenter` 验证。不要根据猜测拼运行时私有目录。
+
+例如 Pod 内 Nginx 已监听 `0.0.0.0:8080`，同 Pod 第二容器不能再绑定同一地址/端口，却可以用 localhost 调用它；两者根文件系统仍可不同。容器内 PID=1 只是其 PID 视图，不是宿主 PID=1。取得运行时返回的宿主 PID 后再进入 Namespace，才能把日志中的容器进程与节点 cgroup/Socket 关联起来。
 
 ## 6. 删除链路
 

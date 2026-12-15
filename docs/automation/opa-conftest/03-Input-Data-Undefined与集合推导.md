@@ -17,10 +17,18 @@ tags: [OPA, Rego, Input, Data, Undefined]
 ## 2. 安全取值
 
 ```rego
-privileged := object.get(input.securityContext, "privileged", false)
+privileged := object.get(input, ["securityContext", "privileged"], false)
 ```
 
-`object.get` 可为缺失字段提供默认值。默认值必须来自真实 API 语义，而不是为了让测试通过随意设置。
+这里假定 `input` 已验证为对象，且本例约定缺失的 `privileged` 按 `false` 处理。路径数组从已存在的根对象开始查找，中间的 `securityContext` 缺失时也能返回默认值。若写成 `object.get(input.securityContext, "privileged", false)`，而 `securityContext` 本身不存在，函数参数就已 Undefined，不能靠函数内的默认值补救。[嵌套路径取值](https://www.openpolicyagent.org/docs/policy-reference/builtins/object#objectget)
+
+| 输入 | 本例结果 | 还需验证什么 |
+| --- | --- | --- |
+| `{}` | `false` | 这种缺失是否符合业务契约 |
+| `{"securityContext":{"privileged":true}}` | `true` | 业务规则是否应拒绝 |
+| `{"securityContext":{"privileged":"false"}}` | 字符串 `"false"` | 类型错误，不能当布尔值放行 |
+
+默认值必须来自真实 API 语义，而不是为了让测试通过随意设置。
 
 ## 3. `input` 与 `data`
 
@@ -80,7 +88,7 @@ decision := {"allowed": count(deny) == 0, "violations": deny} if {
 ## 9. `object.get` 只能解决“缺失默认”
 
 ```rego
-replicas := object.get(input.spec, "replicas", 1)
+replicas := object.get(input, ["spec", "replicas"], 1)
 ```
 
 默认值必须与上游 API 的真实默认一致。它不会检查类型：若 `replicas` 是字符串，还需 Schema 或显式类型规则。对安全敏感字段，不存在时往往应该产生 `INPUT-MISSING`，而不是静默给出宽松默认。

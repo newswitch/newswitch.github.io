@@ -184,6 +184,15 @@ Extended Protocol 需从 Parse/Bind/Execute 消息分别下断点。若通过连
 - Simple Query 与 Extended Query 在哪一层开始分开？
 - 为什么 Core 分析必须保留精确匹配的二进制、`.so` 和 Symbols？
 
+参考答案：
+
+1. Planner 将解析/重写后的查询变成计划，Executor 按计划驱动节点、访问方法和表达式执行；不是 SQL 文本直接对应一个固定扫描函数。
+2. C 扩展在数据库进程内运行，可访问内存和 Server API，错误可破坏进程或数据，安装权限不能按普通业务函数对待。
+3. Hook 常是全局函数指针链，漏调用 previous/standard 会截断原功能或其他扩展；错误调用自己还可能递归，加载顺序与生命周期都要验证。
+4. 关闭优化、启用断言和额外检查会改变指令、时序与成本，应以接近生产的优化构建分析性能，Debug 构建用于正确性与调试。
+5. 在前端协议消息处理层已分开：Simple Query 一条消息驱动查询，Extended 分为 Parse/Bind/Execute 等消息并维护相关状态，不能只追一个 SQL 入口。
+6. 地址、结构布局、内联和符号随精确构建变化，错误版本可能把栈和对象解释错；应保存 Build ID、依赖扩展和必要现场，不能用“同大版本”代替匹配。
+
 ## 11. 参考资料 {/* #参考资料 */}
 
 - [PostgreSQL source](https://github.com/postgres/postgres)

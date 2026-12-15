@@ -160,7 +160,7 @@ deny contains msg if {
 | 错误 | 后果 |
 | --- | --- |
 | 把规则书写顺序当执行顺序 | 错误理解求值结果 |
-| 多个 Complete Rule 产生冲突值 | 求值冲突或 Undefined |
+| 多个 Complete Rule 同时产生不同值 | 求值冲突错误，不是普通的 Undefined |
 | 默认 `allow=true` 再补黑名单 | 新字段/新类型容易漏放 |
 | 依赖 Object/Set 顺序 | 输出不稳定 |
 | Deny 只返回自然语言 | 无法稳定做例外和统计 |

@@ -57,6 +57,13 @@ Breaker 是估算保护，不是绝对内存上限。命中时先确定请求类
 - Fielddata 与 Doc Values 的内存位置差异？
 - 重启后为何可能出现冷缓存延迟？
 
+参考答案：
+
+1. 挤压 Lucene 文件页缓存和堆外/系统内存，增加真实磁盘读取并可能导致容器 OOM；堆变大也不自动缩短 GC。
+2. 它是风险信号，提高限制可能只推迟到更严重 OOM。先定位单请求聚合/字段基数、在途字节和并发，验证保护效果。
+3. text 的 fielddata 主要消耗 JVM Heap；Doc Values 是磁盘列式结构，访问依赖文件缓存等资源，不代表查询完全不使用堆。
+4. 进程级缓存被重建，文件页缓存可能因环境/重调度丢失，还伴随分片恢复；重启不是无代价释放内存。
+
 ## 7. 参考资料 {/* #参考资料 */}
 
 - [JVM settings](https://www.elastic.co/docs/reference/elasticsearch/jvm-settings/)

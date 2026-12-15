@@ -42,6 +42,17 @@ Status 重点看 Endpoint、Member ID、Version、DB Size/In Use、Leader、Lear
 
 `hashkv` 在相同 Revision/Compaction 条件下比较键空间哈希；差异不能直接用复制数据库文件修复。
 
+例如三成员状态可简化为以下教学示意，实际表还含其他列：
+
+```text
+ENDPOINT       IS LEADER  RAFT TERM  RAFT INDEX  RAFT APPLIED INDEX  ERRORS
+https://cp1    true       12         1002        1002
+https://cp2    false      12         1002        1001
+https://cp3    false      12         1002        1002
+```
+
+采样期间 Applied 暂差 1 可能只是应用进度/采样时差，不能认定副本损坏；需看是否持续追平、Leader 是否稳定及请求延迟。Raft Index 不是 MVCC Revision，不能用它作为 Watch 起点。Hash 比较还应固定同一可读 Revision，避免把并发写入造成的不同视图当作内容分歧。
+
 ## 3. 只读键空间审计
 
 ```bash

@@ -79,6 +79,13 @@ readonly/monitor     → separate grants
 - 默认权限为何不改变已有表？
 - 自动化为何要使用 `ON_ERROR_STOP`？
 
+### 5.1 参考答案
+
+1. 连接进入一个 Database，Schema 是该库内的命名空间；同连接可按 `schema.table` 访问已授权对象，不能把另一 Database 当成普通 Schema 直接引用。
+2. User 通常指有 LOGIN 属性的 Role；Owner 拥有对象所有者权限；Membership 让角色具备相应成员关系，但能否继承或 SET ROLE 还需看授权选项。它们不是四套完全独立账号。
+3. 默认权限是为将来由指定创建者建立的对象预设 ACL，不会追溯修改已有对象；已有表需单独授权，并注意 Schema USAGE 等前置权限。
+4. `ON_ERROR_STOP` 让脚本遇到错误停止并返回可检测的失败，而不是前面 SQL 已失败、后续还继续执行。它不自动把整个脚本变成事务，原子性还需显式事务及相应错误处理。
+
 ## 6. 参考资料 {/* #参考资料 */}
 
 - [psql](https://www.postgresql.org/docs/18/app-psql.html)

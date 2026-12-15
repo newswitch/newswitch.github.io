@@ -22,6 +22,16 @@ nerdctl --namespace k8s.io ps -a
 
 nerdctl 2.3 支持 containerd 1.7、2.0～2.3，但具体 Feature 依 Runtime/BuildKit/CNI/Snapshotter。全局常用：`--address`、`--namespace`、`--snapshotter`、`--data-root`、`--cni-path`、`--cgroup-manager`、`--host-gateway-ip`、`--debug`。
 
+例如 Namespace 列表的示意输出为：
+
+```text
+NAME      LABELS
+default
+k8s.io
+```
+
+这是 containerd 元数据隔离维度，不是 Kubernetes Namespace `default/kube-system`。`-n default images` 为空、`-n k8s.io images` 有镜像，可以是正常的对象命名空间差异；还需核对连接的是哪个 Socket/Rootless 实例。底层 Content Store 可存在共享字节，不能反过来假定所有 Namespace 都有相同镜像引用和解包状态。
+
 ## 2. 容器生命周期 `[A/W/D]`
 
 ```bash

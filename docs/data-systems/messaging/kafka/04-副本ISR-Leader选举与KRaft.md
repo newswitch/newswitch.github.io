@@ -36,6 +36,12 @@ Controller 检测 broker/leader 不可用，从允许集合选新 leader并传�
 
 允许不同步副本成为 leader 可提高极端情况下可用性，却可能丢失已确认记录。该取舍必须由数据等级和业务 RPO 决定，不能为“告警恢复”临时打开而无审批。
 
+### 3.1 ISR 之外还要看 ELR
+
+Kafka 4.0 起提供 Eligible Leader Replicas，4.1 起新建集群默认启用；旧集群升级是否启用还要检查 Feature Level。启用后通过更严格的最小 ISR/提交边界保留一组可安全参选的 ELR：不在当前 ISR，并不自动等于“提升它就是 Unclean Election”。ELR 是控制器跟踪的资格状态，不是任意落后副本的白名单。[ELR 机制与配置边界](https://kafka.apache.org/41/operations/eligible-leader-replicas/)
+
+因此排障要一起保存 ISR、ELR、Leader Epoch、High Watermark 与有效 min ISR，不能套用旧版“所有 ISR 外选主都丢数据”的图。ELR 改善的是受约束条件下的安全可选主范围，不替代副本健康、历史备份或故障域规划。
+
 ## 4. Leader Epoch 与截断
 
 Leader epoch 帮助识别不同任期日志，Follower 重新加入时可能截断与当前 leader 冲突的尾部，再继续复制。Offset 单调不代表历史永远不分叉；应用不应把未到可见提交边界的数据当成稳定事实。

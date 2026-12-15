@@ -29,6 +29,18 @@ HTTP 状态只能作为线索，某些服务还会出于安全原因模糊不存
 
 如果只在新节点失败，优先比较凭据、代理、CA、架构、磁盘和预热差异。缓存命中可能掩盖权限失效，不能用一台旧节点成功证明全部节点状态一致。
 
+### 2.1 先确定失败停在哪一阶段
+
+在有只读 Kubernetes 权限的终端，用实际 Namespace/Pod 替换变量：
+
+```bash
+kubectl -n "$NS" get pod "$POD" -o wide
+kubectl -n "$NS" describe pod "$POD"
+kubectl -n "$NS" get pod "$POD" -o jsonpath='{range .status.containerStatuses[*]}{.name}{" "}{.state}{" "}{.imageID}{"\n"}{end}'
+```
+
+例如 Events 出现 `Failed to pull image ... no match for platform in manifest`，应核对节点架构与实际 Manifest，而不是先升级 GPU 驱动；`ImagePullBackOff` 只表示拉取退避，真正错误通常在之前的 Event。若容器已启动并有 imageID，却应用报 CUDA 初始化失败，则转查运行时与设备注入。上述查询不重新拉镜像、不重启 Pod，不能替代后续授权环境中的运行验证。
+
 ## 3. 离线制品清单
 
 离线包应包含实际平台镜像、依赖的辅助镜像、Chart、配置、Digest 与版本记录，以及完整性校验。DOCA 或平台服务还可能需要 Sandbox 镜像和服务脚本；只导出主镜像不是完整部署包。

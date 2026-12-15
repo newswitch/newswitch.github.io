@@ -178,6 +178,16 @@ failure detection
 - 为什么主从切换成功仍可能超过应用 Deadline？
 - Topic 路由从 Broker 到业务客户端经过哪些缓存？
 
+参考答案：
+
+1. NameServer 保存路由等元数据，不保存权威消息体，不能从它恢复 CommitLog。
+2. Local 模式的 Proxy 与 Broker 部署关系更紧，Cluster 模式独立接入并路由多个 Broker；接入进程、故障域和扩展方式不同，需按版本核对。
+3. 不必然。已有有效主角色和路由可能继续收发，但选主/成员变化受影响；不能据此认定控制面长期不可用没风险。
+4. 本地缓存减少每次查路由的依赖与延迟，却可能在主切换/扩容后继续使用旧地址，需要刷新和失败恢复。
+5. Controller 多数派决定角色元数据，SyncStateSet 描述 Broker 复制安全候选，前者不保存业务消息也不证明候选数据齐全。
+6. 检测、共识选主、Broker 角色切换、路由传播、客户端刷新/重连都耗时，应用 Deadline 可能先到。
+7. Broker 注册/心跳进入 NameServer 路由，Proxy 和 SDK 还可能缓存 Topic/后端信息；需分层核对版本和刷新时间。
+
 ## 12. 参考资料
 
 - [RocketMQ 架构术语](https://rocketmq.apache.org/docs/introduction/03terms/)

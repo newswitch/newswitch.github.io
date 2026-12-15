@@ -49,3 +49,46 @@ tags: [External Secrets Operator, ExternalSecret, Template, Refresh, Kubernetes]
 ## 7. 测试
 
 覆盖字段缺失、版本不存在、解码失败、模板错误、目标冲突、后端限流、删除/恢复和值轮换。验证旧 Secret 在每种失败下是否保留以及应用如何响应。
+
+## 8. 从声明推演一次字段映射
+
+下面是资源结构示例，要求集群已安装支持 `external-secrets.io/v1` 的 CRD，`team-a-store` 已配置且只允许对应测试路径；它不会创建后端身份或数据库账号。
+
+```yaml
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: app-db
+  namespace: team-a
+spec:
+  refreshPolicy: Periodic
+  refreshInterval: 1h
+  secretStoreRef:
+    name: team-a-store
+    kind: SecretStore
+  target:
+    name: app-db
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: password
+      remoteRef:
+        key: /prod/team-a/db
+        property: password
+```
+
+`key` 定位后端对象，`property` 从中选字段，`secretKey` 是生成的 Kubernetes Secret 键名。假设后端还有 `admin_password`，本例不会仅因它存在就自动复制它；这是显式映射相对批量提取的取舍。
+
+`Periodic` 用于周期同步；`OnChange` 主要响应声明对象变化；`CreatedOnce` 不做普通周期更新，其修复删除/目标变化的细节应核对安装版本。刷新并不保证精确每小时生效，后端限流、控制器队列和失败重试都会延迟。[刷新策略](https://external-secrets.io/latest/api/externalsecret/)
+
+本例的 `Owner` 让目标与 ExternalSecret 建立所有者关系，删除 ExternalSecret 可能经垃圾回收删除目标；`Retain` 针对远端值删除时的处理，不是“任何情况下永远保留 Secret”。二者不要混淆。[目标生命周期](https://external-secrets.io/latest/guides/ownership-deletion-policy/)
+
+## 9. 理解检查与答案
+
+**问题：后端密码已更新，但环境变量还是旧的，是否一定是 ESO 失败？**
+
+答案：不是。先看目标 Secret 是否已同步；环境变量通常在进程启动时注入，即使 Secret 已更新也需要协调进程重建或改变应用取值方式。
+
+**问题：`deletionPolicy: Retain` 能阻止删除 ExternalSecret 后目标被回收吗？**
+
+答案：不能据此保证。要区分远端数据删除策略与 Kubernetes OwnerReference/垃圾回收，后者还受 `creationPolicy` 等配置影响。

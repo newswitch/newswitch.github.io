@@ -70,7 +70,21 @@ sidecar/日志写满共享卷
 
 删除 Pod、drain 节点、断开单 AZ、卷 detach/attach 延迟、Operator 暂停、Router 重启、备份恢复和多数派丢失。记录数据安全、RTO、调度事件、连接恢复和人工步骤。
 
-## 9. 参考资料 {/* #参考资料 */}
+## 9. 从节点失联推演恢复边界
+
+旧节点与控制面失联后，API 中 Pod 状态异常不证明旧 mysqld 已停止。若它仍能访问存储和客户端，同时新节点启动另一写实例，单纯“重建 Pod”可能制造双写。安全恢复要同时确认旧实例被隔离、卷挂载所有权、数据库成员关系和路由，不能把删除 API 对象当作物理停止证明。
+
+随后还可能有三个等待：调度器找匹配卷拓扑的节点、CSI 完成挂载、MySQL 完成 Crash Recovery。Pod 已绑定但数据库未 Ready 时，应沿这三层定位；过短 liveness 会不断打断最后一层，形成恢复循环。Operator 的调谐是触发与维护机制，不能突破存储/共识协议的安全要求。
+
+**问题：StatefulSet 身份稳定，为什么仍需要数据库级 fencing？**
+
+答案：稳定名字不等于旧进程已被停止。网络分区时要防止两个实际执行者同时承担同一写角色。
+
+**问题：数据库 Pod Pending，是否一定是 CPU/内存不够？**
+
+答案：不是，还可能受 PVC 绑定、卷可用区、访问模式、节点亲和和污点限制，要结合事件判断。
+
+## 10. 参考资料 {/* #参考资料 */}
 
 - [MySQL Operator for Kubernetes](https://dev.mysql.com/doc/mysql-operator/en/)
 - [Kubernetes StatefulSets](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/)

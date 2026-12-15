@@ -24,6 +24,14 @@ kubectl rollout undo deployment/inference -n ai-prod --to-revision=11
 
 子命令包括 `status`、`history`、`pause`、`resume`、`restart`、`undo`。History 是否保留取决于 `revisionHistoryLimit`；回滚还可能引用已被 Registry 删除的镜像。`restart` 通过修改 Pod Template Annotation 触发新 Revision，不是重启现有容器。
 
+例如 `rollout status` 完成时可能显示如下示意文本：
+
+```text
+deployment "inference" successfully rolled out
+```
+
+它证明控制器观察到相应发布完成条件，不证明数据库迁移、模型生成质量或真实请求 SLO 正确。`history` 的 Revision 标识 Pod Template 历史，也不包含任意外部 Secret/数据库状态的完整快照。
+
 ## 2. scale 与 autoscale `[W]`
 
 ```bash
@@ -51,6 +59,8 @@ kubectl uncordon gpu-01
 - `cordon` 设置 Unschedulable，不驱逐已有 Pod。
 - `drain` 先 Cordon，再通过 Eviction API 驱逐 Pod，正常情况下尊重 PDB。
 - `uncordon` 恢复可调度，不会自动把原 Pod 调回。
+
+`get node` 在 Cordon 后的示意状态可能是 `Ready,SchedulingDisabled`：前者是节点就绪条件，后者是禁止普通新调度，两者并不矛盾。Drain 提示忽略 DaemonSet 不是“所有 Pod 都已清空”，更不能据此直接断开存储/网络；应按维护目标核对仍留在节点的组件与数据依赖。
 
 ## 4. Drain 参数与风险 `[D]`
 

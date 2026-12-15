@@ -51,6 +51,13 @@ POST /_security/user/_has_privileges
 - 共享索引租户隔离有哪些失效风险？
 - Snapshot Repository 为什么也是安全边界？
 
+参考答案：
+
+1. HTTP TLS 保护客户端到 REST 入口，Transport TLS 保护节点间通信及相应身份，开启前者不代表内部链路自动可信。
+2. 独立 Key 可限定权限、过期并单独撤销/审计，降低共享长密码的影响范围；仍要避免泄露和过宽授权。
+3. 漏加过滤、错误索引别名、其他查询入口、导出/快照及运维权限都可能绕过应用约定，必须验证可信端的权限执行。
+4. 快照含业务数据及按范围保存的状态，仓库读取可泄密，删除可破坏恢复；需独立身份、加密、保留和访问审计。
+
 ## 8. 参考资料 {/* #参考资料 */}
 
 - [Elasticsearch security](https://www.elastic.co/docs/deploy-manage/security)

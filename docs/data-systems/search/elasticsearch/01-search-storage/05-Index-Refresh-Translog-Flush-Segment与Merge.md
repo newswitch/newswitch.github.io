@@ -48,7 +48,7 @@ POST write_lab/_doc/1
 GET write_lab/_search?q=value:before-refresh
 POST write_lab/_refresh
 GET write_lab/_search?q=value:before-refresh
-GET write_lab/_stats?filter_path=indices.*.primaries.{docs,refresh,flush,translog,segments,merges}
+GET write_lab/_stats?filter_path=indices.*.primaries
 GET _cat/segments/write_lab?v
 ```
 
@@ -62,6 +62,13 @@ GET _cat/segments/write_lab?v
 - Refresh 与 Flush 有何差异？
 - 更新为何增加删除标记？
 - 强制 Refresh 如何制造 Merge 压力？
+
+参考答案：
+
+1. 写入确认和 Search 打开的可见 Segment 是不同阶段，尚未 Refresh 的成功写可能能实时 GET 却不能 Search。
+2. Refresh 打开新搜索视图，Flush 建立 Lucene Commit 并推进 Translog 代次；前者不等同完整持久化提交。[近实时机制](https://www.elastic.co/docs/manage-data/data-store/near-real-time-search)
+3. Lucene Segment 基本不可变，更新通常是新文档加旧文档删除标记，旧字节以后随 Merge 回收，不是原地覆盖。
+4. 过于频繁 Refresh 易产生很多小 Segment，后续搜索扇出与合并读写、CPU 和临时空间成本上升。
 
 ## 7. 参考资料 {/* #参考资料 */}
 

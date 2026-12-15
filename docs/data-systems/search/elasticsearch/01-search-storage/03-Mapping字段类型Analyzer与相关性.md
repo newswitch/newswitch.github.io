@@ -62,6 +62,13 @@ POST logs-lab-000001/_doc
 - Mapping 为什么难以原地改类型？
 - 动态字段怎样影响 master 节点？
 
+参考答案：
+
+1. object 数组常被展平，跨对象属性可能错误组合命中；nested 保留每个对象的相关边界，但增加隐藏文档和查询成本。
+2. 写入与搜索分析器可为同义词、搜索时扩展等需求不同，但必须保证词项能够匹配并测试语料，不能任意不一致。
+3. 已写入字段的索引结构按原类型构造，改 Mapping 不能重编码旧 Segment，通常需新索引、Reindex 和受控切换。
+4. 动态字段进入 Mapping 和 Cluster State，持续增长增加控制面内存、序列化、发布和各节点应用开销，不只是某一文档更大。
+
 ## 7. 参考资料 {/* #参考资料 */}
 
 - [Mapping](https://www.elastic.co/docs/manage-data/data-store/mapping)

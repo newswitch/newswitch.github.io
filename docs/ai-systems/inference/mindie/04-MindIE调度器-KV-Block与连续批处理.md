@@ -158,6 +158,14 @@ MindIE部分版本提供基于TTFT/TPOT预测的阶段选择和动态Batch调整
 4. 为什么相同请求数的HBM压力可能差异很大？
 5. Prefix Cache容量为什么要包含冷启动场景？
 
+参考答案：
+
+1. 连接可能空闲、排队或复用，真正执行还受序列、Token、KV 和设备预算约束，HTTP 数量不等于在途模型工作。
+2. Prefill 处理输入，主要影响 TTFT；Decode 逐步生成，主要影响 TPOT/ITL，混合批次共享资源会互相干扰，不能完全割裂。
+3. 新请求需要历史和新增 Token 的 KV Block，空间不足时调度必须等待、限制接纳或按策略回收/抢占，计算空闲也不能忽略缓存约束。
+4. 输入长度、已生成长度、模型 KV 布局与共享前缀不同，同样十个请求可对应截然不同驻留字节。
+5. 热缓存收益不是保证，重启、新副本、路由改变和淘汰会使前缀重算，容量承诺应覆盖冷态下的工作量与延迟。
+
 ## 12. 官方资料
 
 - [MindIE LLM架构](https://www.hiascend.com/document/detail/zh/mindie/230/LLMframe/llmdev/mindie_llm0001.html)

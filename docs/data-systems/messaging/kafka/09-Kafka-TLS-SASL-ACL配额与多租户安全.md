@@ -50,6 +50,13 @@ kafka-consumer-groups.sh --bootstrap-server broker:9093 --command-config app.pro
 - 配额触发如何在客户端体现？
 - 证书轮换为何需要双信任窗口？
 
+参考答案：
+
+1. TLS 保护传输并可承载证书身份，SASL 验证主体，ACL 决定主体可对哪些资源做哪些动作；只加密不等于授权正确。
+2. 除读取 Topic 外，消费组协调、加入和提交位点还涉及 Group 资源，应按客户端所需操作设置最小权限。
+3. Broker 可能延迟响应/报告节流时间，表现为吞吐下降和延迟增加，并不一定是传输丢包，需结合客户端与 Broker 指标。
+4. 分批轮换时新旧证书会共存，双方需在受控时间内信任相应链，再撤销旧信任；直接替换可能让部分组件失联。
+
 ## 8. 参考资料 {/* #参考资料 */}
 
 - [Kafka security](https://kafka.apache.org/40/security/)

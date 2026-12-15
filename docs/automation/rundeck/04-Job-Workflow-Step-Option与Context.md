@@ -41,3 +41,41 @@ Execution、Job、Option、Node 和 Step 产生 Context 变量。引用前确认
 ## 6. 版本管理
 
 Job 定义导出到 Git，变更经过 Review、测试和审批；生产导入由 CI/API 完成。UI 紧急修改要回写源码并审计，防止运行配置漂移。
+
+## 7. 两台节点与两步命令的顺序
+
+设A、B两台节点执行“检查 → 修改”。Node-oriented强调每个节点自身的步骤链；Step-oriented强调同一步先分发到各节点再推进下一步。节点调度还受线程数与失败策略影响，不能只凭图中的先后推断全局串行。[Workflow策略](https://docs.rundeck.com/docs/manual/jobs/job-workflows.html)。
+
+下面是只读Job的YAML结构示例，目标为预先授权的实验节点；读取结构不要求导入或运行：
+
+```yaml
+- name: read-hostname
+  description: Read the hostname on approved lab nodes
+  loglevel: INFO
+  executionEnabled: true
+  scheduleEnabled: false
+  nodeFilterEditable: false
+  nodefilters:
+    filter: 'tags: lab'
+    dispatch:
+      threadcount: '2'
+      keepgoing: false
+      rankOrder: ascending
+  sequence:
+    keepgoing: false
+    strategy: node-first
+    commands:
+      - exec: hostname
+```
+
+线程上限2表示最多并发分发到两个合格目标，不表示两个Workflow Step可任意并行。真实环境还需相应Executor、节点来源和ACL；字段以目标版本导出结构为准。[Job YAML格式](https://docs.rundeck.com/docs/manual/document-format-reference/job-yaml-v12.html)。
+
+## 8. 理解检查与答案
+
+**问题：数据库迁移写成Node Step，匹配10台节点会怎样？**
+
+答案：它可能按节点执行多次；全局业务操作应使用合适的Workflow Step或单一受控执行目标，并由数据库迁移契约去重。
+
+**问题：同名Context值能否在所有Step中同样取到？**
+
+答案：不能假定，需核对节点/全局作用域与产生时间；全局Step没有天然对应的单一Node属性。

@@ -32,6 +32,14 @@ Exchange 把 plan 切成 stages；每个 stage 在多个 Worker 上有 task；sc
 
 Split 太少并行不足，太多会增加 planning/scheduling 和对象请求。Iceberg 小文件首先表现为 split 和 metadata 膨胀。
 
+### 2.1 一次按地区统计订单的执行过程
+
+假设 `orders` 有 1 TiB Parquet，查询只取某日的 `region, amount` 并按地区求和。Connector 先从 Catalog 获取表和文件元数据，利用分区/文件统计淘汰不相关文件，再给剩余读取范围生成 Split。Split 是待执行工作，不是一台 Worker，也不固定等于一个线程。
+
+扫描 Stage 的 Task 用 Driver 执行扫描、过滤和局部聚合；同一 Task 可有多个 Driver。按 `region` 分区的 Exchange 将中间结果发给下游聚合 Stage，最后由结果链路返回客户端。若局部聚合有效，网络传的是每地区的部分和，而不是全部订单；若分组键几乎每行唯一，局部聚合收益就很小。
+
+这里能分别定位：Catalog 慢会卡规划，文件多会增加元数据和 Split 开销，读取慢会卡扫描，热地区会让一个聚合分区拖尾。Worker CPU 平均很低，不能排除单 Task 倾斜或等待远端数据。
+
 ## 3. Pushdown
 
 Connector 能力决定 predicate、projection、aggregation、join、limit 等是否下推。下推可减少远端读取/传输，但并非所有表达式和数据源都支持。使用 `EXPLAIN`、scan input bytes/rows 和远端 SQL/指标证明。
@@ -39,6 +47,8 @@ Connector 能力决定 predicate、projection、aggregation、join、limit 等�
 对 Iceberg/Parquet，partition/file/row-group统计裁剪与 Trino filter 是多个层次；查询写了 WHERE 不代表每层都生效。
 
 ## 4. Join 与 Exchange
+
+例如 10 GiB 的 build side 广播到 20 个执行节点，内存需求并不是“全局只占 10 GiB”：各接收节点都要建立自己的 Hash Table，且内存布局、其他算子和并发查询还会放大占用。Partitioned Join 减少每节点需要保留的分片，却付出两侧数据按键重分布的网络代价。统计失真和严重倾斜都会使估算失效。
 
 Broadcast/replicated Join 复制小侧到各 Worker；partitioned Join 让两侧按 key 重分布。错误统计可能广播过大或选择低效顺序。动态过滤可用 build side 值减少 probe scan，效果取决于生成时机和 connector支持。
 
@@ -60,6 +70,22 @@ Hash Join、aggregation、sort消耗 query memory。资源组限制并发与队�
 - split count、skew 和 failed task；
 - Coordinator/Worker heap、GC、HTTP/request。
 
+### 7.1 用计划和运行证据分清裁剪是否有效
+
+以下假定已存在 `iceberg.analytics.orders`，日期列为 `order_date`，只展示分析方法。`EXPLAIN` 查看计划；`EXPLAIN ANALYZE` **会真正执行查询**，大表不能随意运行。
+
+```sql
+EXPLAIN (TYPE DISTRIBUTED)
+SELECT region, sum(amount)
+FROM iceberg.analytics.orders
+WHERE order_date = DATE '2026-12-01'
+GROUP BY region;
+```
+
+预期检查的是扫描列、日期约束、局部/最终聚合与 Exchange 分区键，不是匹配某个固定版本的节点名称。运行后再比 physical input、文件/Split 数和实际输出；只看到计划中有 Filter，不足以证明文件已经少读。
+
+`EXPLAIN ANALYZE` 的 CPU、Scheduled、Blocked 时间可能是多个 Task 的累计值，不能直接相加当成用户耗时；先看查询级 Planning/Execution，再找异常 Task。[执行与统计语义](https://trino.io/docs/current/sql/explain-analyze.html)。
+
 ## 8. 实验
 
 对同一 Iceberg 表执行全扫、列裁剪、分区过滤、高选择性过滤和 Join。保存 EXPLAIN、files/splits、physical input和时间。制造小文件后再 compaction，对比 planning 与执行。
@@ -68,7 +94,7 @@ Hash Join、aggregation、sort消耗 query memory。资源组限制并发与队�
 
 - 画出 Coordinator、Worker、Connector 与存储；
 - 区分 Stage、Task、Split；
-- 用实际 input 证明 pushdown/c裁剪；
+- 用实际 input 证明 pushdown/裁剪；
 - 判断 planning 慢还是 execution 慢；
 - 从物理计划选择 broadcast/partitioned Join。
 

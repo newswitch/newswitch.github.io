@@ -18,11 +18,13 @@ pipeline {
     stage('Test') {
       agent { label 'linux-small' }
       steps { sh './scripts/test.sh' }
+      post { always { junit 'reports/*.xml' } }
     }
   }
-  post { always { junit 'reports/*.xml' } }
 }
 ```
+
+示例要求Agent具备仓库脚本、报告文件以及JUnit等对应插件。报告归档放在Test阶段的`post`，使它仍处于该阶段的Agent/Workspace上下文；顶层`agent none`下不能假定全局`post`天然拥有这个工作目录。
 
 ## 2. Declarative 与 Scripted
 
@@ -47,3 +49,21 @@ Pipeline 恢复取决于 Step 可持久化语义、Controller 状态和外部副
 ## 7. Shell
 
 `sh` 中固定脚本进入仓库，使用安全参数和退出码。不要把用户参数直接插入 Groovy 字符串再交给 Shell。
+
+## 8. 一条Pipeline包含两种执行语义
+
+Declarative先规定合法结构和阶段，再由Pipeline引擎调度具体Step；Scripted直接使用Groovy控制流程。两者都依赖Step与插件，不能把“像Groovy”理解成可自由序列化所有Java对象。
+
+等待Agent、输入审批或外部命令时，Pipeline可能挂起并保存继续执行所需状态。跨挂起点保存不可序列化的大对象，会造成恢复或序列化问题；用普通外部工具处理数据，Pipeline只保留小型标识与结果更稳妥。[Jenkinsfile模型](https://www.jenkins.io/doc/book/pipeline/jenkinsfile/)、[CPS边界](https://www.jenkins.io/doc/book/pipeline/cps-method-mismatches/)。
+
+`post`是结果处理，不是自动回滚。测试失败时仍可归档已有报告，但报告缺失、Agent丢失和归档失败应保留各自原因。不能为强行绿色而把所有异常捕获后忽略，也不能让清理异常抹去最初的失败。
+
+## 9. 理解检查与答案
+
+**问题：顶层没有Agent，为什么仍可以等待人工输入？**
+
+答案：输入是编排等待，不一定需要构建Workspace；需要执行`sh`、读文件或归档时才应分配相应执行上下文。
+
+**问题：Pipeline恢复后继续运行，是否意味着所有外部Step只发生一次？**
+
+答案：不意味着。持久化编排与外部副作用不是统一事务，仍需稳定操作身份、查询确认和幂等边界。

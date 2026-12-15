@@ -31,6 +31,8 @@ app = ModelAPI.bind()
 
 只有当阶段需要独立资源、独立扩缩或复用时再拆分。
 
+上例的 `load_model()` 和 `parse()` 是应用自行提供的函数，代码展示 Deployment 边界，不是可直接运行的完整模型服务。
+
 ## 2. 组合图
 
 ```text
@@ -90,12 +92,20 @@ class Model:
 
 资源在 Replica 生命周期内占用。模型内部线程、显存、Object Store 和子 Actor 需要额外建模。
 
-## 5. Replica 放置
+这里是 Ray 的逻辑资源声明，不等于操作系统强制隔离：`num_cpus` 参与调度，并不会单独给进程建立独占 CPU；`memory` 用于调度预算，不是容器内存硬限制；`num_gpus: 1` 也不代表自动把模型显存限制在固定字节数。节点/Pod 的 cgroup、GPU 可见性、框架分配器和应用并发还要分别控制。[Deployment 资源配置](https://docs.ray.io/en/latest/serve/configure-serve-deployment.html)
+
+## 5. 拆分是否值得：一个输入案例 {/* #41-拆分是否值得一个输入案例 */}
+
+假设每次请求预处理 5 ms、GPU 推理 40 ms、后处理 2 ms。如果拆成三个 Deployment 后，每条边增加 3 ms 排队与传输，单请求并不会因为拆分自动变快；它换来的是预处理可按 CPU 独立扩容、GPU 模型可单独更新。若每步还传递数百 MiB 中间结果，网络和对象存储压力可能盖过收益。
+
+判断时应同时比较端到端延迟、各阶段吞吐、传输字节和故障范围。把输入解析为最小业务对象再调用 Handle，避免为了分层复制整个 HTTP Request 或巨大张量。
+
+## 6. Replica 放置 {/* #5-replica-放置 */}
 
 `max_replicas_per_node` 可限制同一 Deployment 在单节点的 Replica 数，提高故障分散。Placement Group 可表达单个
 Replica 内多个 Worker 的资源。不要混淆“Replica 间反亲和”和“Replica 内多 GPU 成组放置”。
 
-## 6. FastAPI Ingress
+## 7. FastAPI Ingress {/* #6-fastapi-ingress */}
 
 ```python
 from fastapi import FastAPI
@@ -113,22 +123,22 @@ class API:
 
 协议验证、文档和 Middleware 可用 FastAPI；容量保护仍应在网关和 Serve 队列层完成。
 
-## 7. 配置文件优先
+## 8. 配置文件优先 {/* #7-配置文件优先 */}
 
 开发使用 Decorator，生产用 Serve Config/RayService 覆盖 Replica、资源、Autoscaling、Route 和日志。代码定义默认值，
 部署配置定义环境差异，避免为副本数修改源码。
 
-## 8. 多 Application
+## 9. 多 Application {/* #8-多-application */}
 
 多 Application 可以共享 Ray Cluster，但仍共享 Head、网络、对象存储和 Worker 容量。强隔离、不同信任租户或
 版本冲突时使用不同集群。
 
-## 9. DeploymentHandle
+## 10. DeploymentHandle {/* #9-deploymenthandle */}
 
 Handle 调用应设置明确的请求类型、超时和错误契约。不要把 HTTP Request 对象跨多个 Deployment 传递；入口解析成
 最小业务对象，减少耦合和序列化。
 
-## 10. 状态与缓存
+## 11. 状态与缓存 {/* #10-状态与缓存 */}
 
 Replica 内缓存会随重启丢失，各 Replica 内容可能不同。缓存必须：
 
@@ -138,7 +148,7 @@ Replica 内缓存会随重启丢失，各 Replica 内容可能不同。缓存必
 - 不保存唯一业务状态；
 - 监控命中率和内存。
 
-## 11. 初始化
+## 12. 初始化 {/* #11-初始化 */}
 
 构造函数加载模型或连接时：
 
@@ -149,17 +159,17 @@ Replica 内缓存会随重启丢失，各 Replica 内容可能不同。缓存必
 - 健康检查区分进程和业务 Ready；
 - 构造重试有上限。
 
-## 12. 更新策略
+## 13. 更新策略 {/* #12-更新策略 */}
 
 代码、Runtime Env、Deployment Config 和 RayCluster Config 的变更路径不同。每次发布保存生成后的 Serve Config，
 并通过新 Replica 预热、灰度和真实请求验证。
 
-## 13. 故障设计
+## 14. 故障设计 {/* #13-故障设计 */}
 
 入口失败、预处理失败、模型失败和后处理失败应返回可分类错误。Handle 调用重试必须理解下游是否有副作用。模型
 推理通常只读可重试，计费、写库和通知不应隐式重放。
 
-## 14. 验收清单
+## 15. 验收清单 {/* #14-验收清单 */}
 
 - [ ] 每个 Deployment 有明确资源和扩缩容理由；
 - [ ] 大对象没有在图中重复传输；
@@ -171,7 +181,17 @@ Replica 内缓存会随重启丢失，各 Replica 内容可能不同。缓存必
 
 下一篇：[Ray Serve 路由、批处理与自动扩缩容](./22-Ray-Serve路由批处理与自动扩缩容.md)。
 
-## 15. 官方资料 {/* #官方资料 */}
+## 16. 理解检查与答案 {/* #15-理解检查与答案 */}
+
+**问题：为 Replica 声明 `memory=16 GiB`，是否就能保证进程超过 16 GiB 被 Ray 按该值硬隔离？**
+
+答案：不能据此保证。逻辑调度预算与操作系统内存限制不同，还需检查 Pod/cgroup、Ray 内存管理及实际工作集。
+
+**问题：两个 GPU Replica 是否必然具有节点级高可用？**
+
+答案：不是。还要验证它们实际落在哪些节点/故障域、资源是否足够，以及失去一份后剩余容量能否承接业务。
+
+## 17. 官方资料 {/* #官方资料 */}
 
 - [Configure Deployments](https://docs.ray.io/en/latest/serve/configure-serve-deployment.html)
 - [Model Composition](https://docs.ray.io/en/latest/serve/model_composition.html)

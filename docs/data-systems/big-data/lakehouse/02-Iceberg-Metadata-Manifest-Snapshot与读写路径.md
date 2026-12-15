@@ -43,6 +43,12 @@ Writer 并行生成 data/delete files及指标 → 写 manifest/manifest list �
 
 若其他 writer 先提交，当前 commit 可能冲突；引擎重新加载最新 metadata，按操作隔离规则验证并重试。乐观并发不等于所有冲突都可安全重试，例如覆盖同一数据范围需要检测。
 
+### 3.1 两个 Writer 同时写时，真正原子的是什么
+
+假设 A、B 都从基线 M10 规划，分别上传 FA、FB。A 先将 Catalog 指向 M11。B 不能不检查就把基于 M10 的 M12 覆盖上去，否则会丢失 A 的提交；它需刷新基线、验证自己的操作仍可应用，再重新构建提交。独立 Append 常可复用已上传文件，而覆盖相同范围、删除或重写要检查冲突条件，不保证都能成功重试。
+
+读者在提交前绑定 S10，会继续按 S10 的文件集合读；提交后绑定 S11 的读者才能看见 FA。原子切换的是表元数据可见性，不是把所有对象文件一起移动，也不意味着跨多张表或多个外部系统自动事务提交。[并发写与重试验证](https://iceberg.apache.org/docs/latest/reliability/)。
+
 ## 4. Snapshot 操作
 
 Summary 中 operation 可区分 append、replace、overwrite、delete 等。Compaction 通常是 replace：更换物理文件而不改变逻辑数据。Snapshot ID、parent、sequence number 和 timestamp共同描述历史。
@@ -60,6 +66,15 @@ Time travel 固定 snapshot；读“当前”可能在不同查询时刻变化�
 ## 7. 元数据表与诊断
 
 使用引擎提供的 snapshots、history、files、manifests、partitions 等 metadata tables 查看历史和文件分布。记录 snapshot 提交延迟/冲突、manifest/file 数、planning time、scan bytes/files 和 delete-file ratio。
+
+例如在支持 Iceberg 元数据表的 Trino Catalog 中，可只读查看（替换 Catalog/Schema/表名）：
+
+```sql
+SELECT snapshot_id, parent_id, operation
+FROM iceberg.analytics."orders$snapshots";
+```
+
+示意两次 Append 后能看到父子 Snapshot 关系；它用于关联提交，不是业务完整性校验。要判断“文件已经上传但用户看不到”，先找当前 Snapshot 是否引用该批文件；只在对象存储 LIST 到文件并不能证明提交成功。
 
 ## 8. 实验
 

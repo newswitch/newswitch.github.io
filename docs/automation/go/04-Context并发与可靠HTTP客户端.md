@@ -86,6 +86,8 @@ func CollectIncident(ctx context.Context, target Target) (Report, error) {
 如果 Kubernetes 只用了 2 秒，可由实现决定是否把剩余时间让给其他阶段；不要无意中把串行子超时加成
 不可预测的总时长。
 
+注意 `WithTimeout` 在创建时就开始计时，不是在第一次使用时开始。上面同时创建两个子 Context，适合并行阶段的骨架；若串行执行 Kubernetes 后才调用 Prometheus，应在第二阶段开始时创建它自己的子 Context，否则其 8 秒预算可能已经在等待前一阶段时耗尽。总 Context 始终限制整条链路。
+
 ## 3. 每个 Goroutine 都要有退出证明
 
 Goroutine 生命周期检查表：
@@ -381,8 +383,15 @@ if err != nil {
 }
 defer resp.Body.Close()
 
-limited := io.LimitReader(resp.Body, 8<<20) // 最多 8 MiB
+const maxBody = 8 << 20 // 8 MiB
+limited := io.LimitReader(resp.Body, maxBody+1)
 body, err := io.ReadAll(limited)
+if err != nil {
+    return err
+}
+if len(body) > maxBody {
+    return errors.New("response body exceeds 8 MiB")
+}
 ```
 
 注意：
@@ -393,6 +402,8 @@ body, err := io.ReadAll(limited)
 - 连接复用要求正确消费/处理 Body；具体行为以当前 Go 文档为准。
 - JSON Decoder 需要处理未知字段策略和尾随数据。
 - 状态码非 2xx 时也限制错误体大小。
+
+多读一个字节是为了区分“响应恰好 8 MiB”和“更长的响应被本地截断”。只用 `LimitReader(..., maxBody)` 再忽略截断，会把不完整数据误当完整响应。提前停止读取可能使连接无法复用，这是限制不可信响应的资源保护取舍，不应为复用连接无界读完巨大响应。
 
 ## 10. 重试必须受幂等性约束
 

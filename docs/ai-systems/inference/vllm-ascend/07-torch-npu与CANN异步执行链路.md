@@ -217,6 +217,14 @@ find /var/log /root/ascend -type f \
 4. 关闭Graph后故障消失，为什么还不能直接断言Graph有Bug？
 5. UCE发生后最先应该保存哪些证据？
 
+参考答案：
+
+1. Host 提交与设备完成解耦，错误可在后续 Event/同步、拷贝或通信等待才被观察，最后报错栈不一定是最早出错调用。
+2. 按本文官方环境变量语义会切到同步路径、关闭 Task Queue，TASK_QUEUE_ENABLE 不再按普通异步模式生效，且影响性能；仅用于受控定位。[环境变量说明](https://www.hiascend.com/document/detail/zh/Pytorch/latest/comref/Envvariables/Envir_006.html)
+3. 保存 Rank→进程→容器可见设备→物理设备映射，在单变量对照中确认错误是否跟随同一物理设备，而不是只比较逻辑编号。
+4. 关闭 Graph 同时改变提交、算子/通信与内存时序，可能避开其他依赖错误或硬件触发条件；要进一步缩小路径并保留证据，不能直接归因。
+5. 保存首个错误前后 Worker/Pod 日志、npu-smi 健康与物理映射、驱动/CANN/torch-npu版本及 plog/slog、内核/设备事件，避免立即重启抹掉现场。
+
 ## 12. 官方资料
 
 - [ASCEND_LAUNCH_BLOCKING环境变量](https://www.hiascend.com/document/detail/zh/Pytorch/latest/comref/Envvariables/Envir_006.html)

@@ -23,13 +23,19 @@ tags: [Schema Registry, Compatibility, Deployment, Troubleshooting]
 
 在 Pull Request 中生成 Schema Diff；调用兼容 API；用历史消息做消费者测试；先发布能兼容双版本的一侧；注册新 Schema；灰度生产者；观察反序列化失败和 DLQ；最后清理旧字段。禁止临时改为 `NONE` 后忘记恢复。
 
+### 2.1 用读写双方理解兼容，不背发布口号
+
+以 Avro 为例，旧消息只有 `order_id`，新 Reader Schema 增加带默认值的 `currency`，新消费者可读取旧消息并补默认值，这是 Backward 检查关注的方向。若删掉新 Reader 仍必须依赖的字段且无法补值，就可能破坏读取。Protobuf、JSON Schema 的字段与兼容规则不同，不能把 Avro 的默认值规则直接套给所有格式。
+
+非 Transitive 规则通常只与最近版本比较：V3 能读 V2 不保证能读 V1，而保留历史消息的 Topic 仍可能包含 V1。兼容通过还不能证明金额单位、时区和业务枚举语义没变，需历史消息回放和业务断言共同验证。
+
 ## 3. 部署与安全
 
 Registry 多实例部署在负载均衡后，后端状态存储按产品架构做 HA。启用 TLS、认证、Subject 级授权和审计；生产/测试环境彻底隔离；客户端凭据进入 Secret Manager。监控请求率、P95、错误码、Schema 注册失败、缓存和后端状态。
 
 ## 4. 备份与迁移
 
-备份必须保留 Subject、Version、Schema 内容、全局 ID、兼容配置和引用关系。仅重新注册 Schema 可能分配不同 ID，历史消息将无法按原 ID 解码。跨集群迁移要么保持 ID，要么明确重写所有历史消息。
+备份必须保留 Subject、Version、Schema 内容、全局 ID、兼容配置和引用关系。以消息携带 Schema ID 的 Confluent Wire Format 为例，源 ID 17 在目标若对应了另一份 Schema，即使两边都“注册成功”，历史消息也不能据此正确解码。迁移可使用产品支持的保留 ID 导入/同步；不能保持 ID 时，则需设计明确的映射读取或重写消息方案，不能直接换 Registry 地址。[Confluent 迁移与 IMPORT 模式边界](https://docs.confluent.io/platform/current/schema-registry/installation/migrate.html)。
 
 ## 5. Runbook
 

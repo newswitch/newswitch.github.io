@@ -89,7 +89,9 @@ PEP 构造/序列化 Input
 deny contains msg if {
   input.kind == "Deployment"
   input.metadata.namespace == "prod"
-  # 再执行容器遍历
+  some c in input.spec.template.spec.containers
+  c.securityContext.privileged == true
+  msg := {"id": "PRIV-001", "container": c.name}
 }
 ```
 

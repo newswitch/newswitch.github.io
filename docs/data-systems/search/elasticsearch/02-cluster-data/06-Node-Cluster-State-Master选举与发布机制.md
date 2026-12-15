@@ -52,6 +52,15 @@ GET _cluster/settings?include_defaults=true&flat_settings=true
 - 三个 master 节点能容忍几个故障？
 - 失去多数派时为何不能强行写 metadata？
 
+参考答案：
+
+1. 包含成员、索引配置/Mapping、路由等控制信息，不保存全部业务文档字节；文档在各 Shard 的数据路径中。
+2. 更多元数据使新状态计算、序列化、发布、确认和节点应用更重，放大 Heap/GC 和控制面延迟。
+3. 在三名有效投票成员且其他条件正常时，多数派为二，可容忍一名失效；不是任意写着 master 角色的三节点配置都无条件安全。
+4. 两侧若各自接受不同元数据就会分叉，多数派协议宁可限制操作也不能任意形成两个合法控制面。
+
+例如一次新增动态字段改变 Mapping，需要先由 master 提交并传播，业务数据节点才能按一致定义使用它。单个字段通常很小，但把每个用户输入键都变成新字段，会持续放大共享 Cluster State。数据节点磁盘正常并不能排除控制面发布瓶颈，应该对照 pending tasks 和节点应用状态。
+
 ## 6. 参考资料 {/* #参考资料 */}
 
 - [Cluster state](https://www.elastic.co/docs/deploy-manage/distributed-architecture/cluster-state-overview)

@@ -109,8 +109,8 @@ cuda-gdb ./kernel-debug
 ```bash
 nvcc -dc -arch=sm_80 a.cu -o a.o
 nvcc -dc -arch=sm_80 b.cu -o b.o
-nvcc -dlink -arch=sm_80 a.o b.o -o device_link.o
-g++ a.o b.o device_link.o -L/usr/local/cuda/lib64 -lcudart -o app
+# 使用 nvcc 驱动最终链接，自动处理适用的 CUDA 运行库/设备链接依赖
+nvcc -arch=sm_80 a.o b.o -o app
 ```
 
 更常见的是让最后一步也由 `nvcc` 驱动，以便自动选择 CUDA Runtime 与设备链接参数。CMake 项目应声明 CUDA language 和目标架构，不要把一长串机器相关路径写死。

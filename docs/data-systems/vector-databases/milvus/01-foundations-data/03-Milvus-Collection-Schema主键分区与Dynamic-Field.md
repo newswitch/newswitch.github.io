@@ -19,7 +19,7 @@ scalar: tenant, time, type, ACL, version
 dynamic field: unmodeled JSON-like fields（谨慎）
 ```
 
-主键用于 get/delete/upsert 和幂等。若上游已有业务 ID，保存稳定 ID；自动 ID 需另存业务唯一键并处理重复。
+主键用于 get/delete/upsert 并为业务幂等提供稳定身份，但不能把普通重复 Insert 当成关系数据库 UNIQUE 冲突拒绝。若上游已有业务 ID，保存稳定 ID，并明确 Insert/Upsert、版本和乱序处理；自动 ID 需另存业务唯一键并处理重复。
 
 ## 2. Partition {/* #partition */}
 
@@ -62,6 +62,13 @@ print(c.describe_collection("schema_lab"))
 - 每租户一个 Partition 为什么不可无限扩展？
 - Dynamic Field 何时应转为显式字段？
 - 模型换维度为何需要新 Collection？
+
+参考答案：
+
+1. 稳定主键让重试指向同一业务对象，但真正幂等还依赖操作类型、版本和去重协议；重复 Insert 不会仅因有主键就自动获得唯一约束语义。
+2. 分区有元数据、加载和调度成本，租户无界增长会放大管理与查询开销，应选择受控分区键或其他模型。
+3. 字段成为稳定高频过滤、类型约束或索引对象时，应显式建模并版本化迁移。
+4. 向量维度和语义属于契约，新维度不能与旧索引直接比较；通常需要新 Collection/字段、回填并评测后切换。
 
 ## 7. 参考资料 {/* #参考资料 */}
 

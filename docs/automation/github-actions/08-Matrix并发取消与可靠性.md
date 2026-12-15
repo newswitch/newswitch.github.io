@@ -49,3 +49,44 @@ Shell 中的一行 `retry 10` 不是可靠性设计。
 ## 6. 部分失败
 
 聚合 Job 读取 `needs` 中每个组合的结果，生成结构化摘要；区分 Failed、Cancelled、Skipped 和 Infrastructure Error。只有业务规定可接受的组合失败才允许继续，并留下带过期时间的豁免。
+
+## 7. 从任务数量推到同时运行数量
+
+下面只演示矩阵展开和并发限制，命令输出组合名称，不声称执行了项目测试。
+
+```yaml
+name: matrix-shape
+on: workflow_dispatch
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        target: [api, worker]
+        runtime: [stable, candidate]
+    env:
+      TARGET: ${{ matrix.target }}
+      RUNTIME: ${{ matrix.runtime }}
+    steps:
+      - run: printf '%s / %s\n' "$TARGET" "$RUNTIME"
+```
+
+矩阵生成四个 Job，`max-parallel: 2` 限制本矩阵同时运行的数量；组织额度、Runner 标签和可用槽位还可能让实际并发更低。`fail-fast: false` 是为了收集完整组合结果，不是允许失败；没有 `continue-on-error` 等放宽时，失败组合仍会影响整体结果。
+
+## 8. 并发组不是业务事务锁
+
+组名用于仓库内协调，大小写不区分。默认行为并非保留无限历史待执行任务；当前平台还提供不同排队选项，使用前应核对文档和实际服务能力。不论是否保留等待队列，都不能把组内等待顺序等同于业务版本顺序。[并发组与排队语义](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+
+生产发布若 V1 比 V2 晚到，串行执行仍可能让旧版本覆盖新版本。目标侧需要发布版本检查和稳定操作 ID；取消旧 Run 后，还应确认外部部署是否继续执行。跨仓库或脱离 Actions 的写操作也不受同一组自动保护。
+
+## 9. 理解检查与答案
+
+**问题：四个 Matrix Job、`max-parallel: 2`，是不是只执行两个组合？**
+
+答案：不是，四个组合都会创建，最多两个同时运行，其余等待；平台资源不足时并发还会更低。
+
+**问题：取消旧 Run 是否等于回滚旧 Run 已发出的写操作？**
+
+答案：不是。取消调度与目标系统事务是两回事，必须查询副作用并按操作 ID 和版本约束恢复。

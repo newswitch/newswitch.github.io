@@ -123,6 +123,14 @@ etcdctl --endpoints="$ETCD_ENDPOINT" del /healthcheck/nospace-recovery
 - 在线快照与复制 db 文件有何差异？
 - total 很高而 in-use 很低时，为什么继续删 Key 未必能释放主机磁盘？
 
+参考答案：
+
+1. Compaction 清理 MVCC 历史，让页可内部复用；Defrag 重组后端文件释放空洞，二者不等于清理 Raft WAL 或任意 OS 文件。
+2. 在线 Defrag 对目标成员有阻塞和资源影响，逐个并确认健康可保留多数派与服务能力，还需预留临时空间。
+3. 持续异常写会消耗刚释放的空间并放大恢复负载，先限制来源、保留证据，再按 quota/物理磁盘/多数派状态选择维护步骤。
+4. 在线 Snapshot 通过受支持接口采集一致工件并有完整性信息；直接复制运行中的 db 文件存在最新数据/日志与校验边界，不是同等备份协议。
+5. total 描述文件占用，in-use 描述有效使用量，删 Key/压缩后内部空闲可能增加但文件不缩小；还要判断是否适合逐成员 Defrag，而不是继续删业务数据。
+
 ## 8. 参考资料 {/* #参考资料 */}
 
 - [Maintenance](https://etcd.io/docs/v3.6/op-guide/maintenance/)

@@ -74,6 +74,13 @@ ReplacingMergeTree 是最终去重，不保证写入即唯一；Summing/Aggregat
 - Aggregating 表为何存 state 而非最终值？
 - Collapsing 丢一个取消事件会怎样？
 
+参考答案：
+
+1. Replacing 在后台合并相同排序键时选择版本，写入并没有同步唯一约束，合并前可存在多行；跨分区数据也不能指望后台相互去重。
+2. FINAL 在查询时执行额外的合并/去重语义，增加 CPU、读取和内存开销，具体取决于排序、范围与实现，不能作为所有查询的统一补丁。
+3. 部分结果要跨 Part/线程/分片继续合并，必须保留可合并状态。例如平均数需要 sum/count，不能平均各批均值。
+4. 未抵消的旧正向行仍贡献数值和计数。例如 10 的旧状态未取消、再加 15 的新状态，会错误得到 25，而不是 15。
+
 ## 6. 参考资料 {/* #参考资料 */}
 
 - [MergeTree family](https://clickhouse.com/docs/engines/table-engines/mergetree-family)

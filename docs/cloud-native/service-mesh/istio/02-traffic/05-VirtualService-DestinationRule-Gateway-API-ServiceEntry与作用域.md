@@ -38,6 +38,12 @@ subsets:
 
 Subset Label 必须匹配真实 Endpoint Pod。Subset 没有成员时，路由会生成但请求失败。发布前查询 Endpoint，而不是只核对 Deployment Label 模板。
 
+### 3.1 YAML 接受后，还要走完数据面配置链
+
+假设路由写 `reviews.default.svc.cluster.local` 的 Subset `v2`，DestinationRule 却为另一个 Namespace 的短名定义了 `v2`。两个对象都能通过 API 校验，不代表它们指向同一目标。控制面要解析 Host、作用域和标签，再生成实际代理的 Route/Cluster/Endpoint；最终请求还必须经过那台代理。
+
+检查顺序是资源引用→目标代理的 Route→对应 Cluster→Endpoint→实际请求。Route 存在但 Endpoint 为空，与请求根本没命中 Route 是不同故障。Gateway API 的 HTTPRoute 也不是换名的 VirtualService，后端引用、权重和跨 Namespace 授权要按自身 API 解释，不能机械照抄 Subset 字段。
+
 ## 4. Gateway API 与 Istio API
 
 两套 API 可在同一平台存在，但团队应规定入口、网格内路由和迁移标准。不要为同一 Host 同时配置重叠规则，避免优先级和所有权不清。新功能支持度按固定 Istio/Gateway API 版本验证。

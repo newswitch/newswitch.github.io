@@ -124,6 +124,15 @@ Secret 轮换需要验证：新实例能启动、老实例能续用或按计划�
 - 为什么 `auth.enabled=true` 不能证明 Admin 和 Console 已受保护？
 - Server Identity 与业务 Client Token 分别解决什么问题？
 
+参考答案：
+
+1. 内网也有被控制应用、误配置、横向访问与人员风险，网络位置不是可信身份，需要最小权限与审计。
+2. 业务客户端只需发现/读取或受控写，Admin 能管理更大范围资源，混用会让普通应用成为管理入口。
+3. Namespace 提供逻辑定位，RBAC 才约束主体动作；名字不同不阻止有权身份跨区访问。
+4. 已建立连接可能不立即重新握手，新旧信任和重连/证书过期行为需分批验证，换文件不证明所有会话已切换。
+5. 版本可能把 Client/Admin/Console 身份入口拆开，必须逐入口验证有效配置和拒绝行为，单个开关不能证明所有路径安全。
+6. Server Identity 面向受信服务端之间的内部调用，业务 Token 证明客户端访问身份，两者不该互相复用或向普通业务暴露。
+
 ## 10. 参考资料 {/* #参考资料 */}
 
 - [Nacos authentication](https://nacos.io/en/docs/latest/manual/admin/auth/)

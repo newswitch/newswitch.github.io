@@ -59,6 +59,13 @@ curl -v -H 'X-Request-ID: path-lab' https://api.example.com/health
 - 控制面断开时旧流量为何可能继续？
 - 一次请求会经过哪些 Filter/Cluster 层？
 
+参考答案：
+
+1. API 接受/持久化声明、控制器观察与校验、翻译配置、xDS 分发、代理校验/激活，再到真实请求命中；每段都可能有延迟或失败。
+2. 代理拒绝某次配置并返回错误，需关联资源、版本/nonce 和原因；通常仍可能使用已知旧配置，不能从 NACK 推出业务已全部停止。
+3. 已激活的路由、连接和发现缓存可继续服务，但新配置、证书/端点变化可能无法推进，可用性与新鲜度不同。
+4. Listener/Filter Chain 接入，HCM 解析 HTTP，认证/限流等 Filter 与 Route 匹配，Router 选 Cluster/Endpoint 并调用上游，结果沿响应过滤链返回；实际启用链以配置为准。
+
 ## 6. 参考资料 {/* #参考资料 */}
 
 - [Higress architecture](https://higress.cn/en/docs/latest/overview/what-is-higress/)

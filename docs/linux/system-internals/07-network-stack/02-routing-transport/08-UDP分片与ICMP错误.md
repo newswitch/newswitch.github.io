@@ -38,6 +38,12 @@ IPv4 数据报大于路径 MTU 时，在允许条件下可能分片；任一分�
 
 IPv6 中间路由器不执行传统分片，源端根据 PMTU 等机制控制大小。
 
+### 4.1 MTU 1500 不代表 UDP Payload 可以是 1500
+
+以没有 IP 选项的 IPv4 为例，1500 字节 MTU 减 20 字节 IP 头和 8 字节 UDP 头，UDP Payload 上限是 1472 字节；隧道封装还会继续占空间。发送 2000 字节 UDP Payload，不是“自动变成两个独立 UDP 消息”：允许分片时 IP 层可能拆成片，目的端先重组，UDP 层才接收到原始数据报。
+
+一个分片缺失会导致整份数据报无法交付，放大丢失概率。另一种路径是内核依据已知 PMTU 拒绝发送并报 `EMSGSIZE`，不一定实际发出分片。因此排查要同时看 send 的返回值、抓包是否有分片/ICMP、重组与 Socket 丢弃计数。接收应用提供的 Buffer 太小而截断报文，又是不同于链路 MTU 的一层。
+
 ## 5. PMTU 黑洞
 
 发送端使用 DF/IPv6，路径某处 MTU 更小，需要 ICMP Packet Too Big/Fragmentation Needed 通知。如果 ICMP 被错误过滤，发送端无法学习较小 PMTU，大包反复失败，小包却正常，形成 PMTU 黑洞。

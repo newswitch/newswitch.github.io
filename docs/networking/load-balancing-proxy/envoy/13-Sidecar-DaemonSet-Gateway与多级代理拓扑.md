@@ -24,11 +24,11 @@ Ambient/无 Sidecar 等具体产品形态可能使用节点隧道和 L7 waypoint
 ## 2. 多级请求
 
 ```text
-client → cloud LB → edge Envoy
-       → source sidecar/node proxy
-       → destination sidecar/waypoint
-       → application
+外部请求：client → cloud LB → edge Envoy → frontend 入站代理 → frontend 应用
+内部调用：frontend 应用 → frontend 出站代理 → backend 入站代理/waypoint → backend 应用
 ```
+
+两行是应用处理与后续调用的不同段，不是所有代理都在同一跳串联。未启用相应代理时路径更短；Ambient 的具体四层/七层执行点也应按目标绑定展开，不能把 Sidecar、节点代理、Waypoint 同时当每个请求必经节点。
 
 每级都可能 TLS 终止/重建、重试、超时、限流、写访问日志。必须规定每项策略由哪一级负责，避免三层重试造成尝试数相乘、多个代理都缓冲大 Body，或每层都生成不关联的 Request ID。
 

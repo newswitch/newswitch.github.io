@@ -104,6 +104,12 @@ generatorOptions:
 
 默认内容哈希进入名称，内容变化会形成新对象并触发引用它的 Pod Template 更新。关闭哈希会失去这一滚动机制。明文 Secret 文件仍是明文，Kustomize 不提供加密；应在受控流水线结合外部 Secret 系统，避免提交仓库。
 
+### 5.1 为什么内容变化会走到 Deployment 新版本
+
+假设 Deployment 的 `envFrom.configMapRef.name` 指向 `inference-config`。Generator 为内容 C1 生成 `inference-config-<hash1>`，名称引用变换同时更新 Pod Template；内容改成 C2 后，名称和 Pod Template 一起变化，Deployment 才会创建新 ReplicaSet。Kustomize 只生成对象，真正调谐由集群控制器完成。
+
+若把配置名称写进不能识别的 CRD 字段，名称引用没有变换，可能生成了新 ConfigMap 却仍引用旧名称。关闭哈希并原名更新时，Env 注入的老容器也不会自动重新获取环境变量；挂载文件刷新与应用重新读取又是另外的机制。应检查最终 YAML 中具体引用，不只看生成器有没有输出。
+
 ## 6. 远程资源与安全
 
 Kustomize 可引用 Git/URL 资源，但远程内容会引入网络、可用性与供应链风险。生产固定不可变 commit，不引用分支 HEAD；在 CI 中预取、扫描和缓存。Exec/Alpha Plugin 能执行代码，应默认禁用，只有受控构建镜像允许。

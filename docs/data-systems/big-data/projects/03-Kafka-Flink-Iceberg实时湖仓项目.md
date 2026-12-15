@@ -43,6 +43,12 @@ Dedup TTL必须大于最大重放窗口，否则历史重放会重复。为每�
 
 Checkpoint storage用持久对象/HDFS，JM HA开启。记录 source offset、state、Iceberg待提交文件。选择 interval要同时满足新鲜度、小文件和恢复回退；每次完成后应有表 snapshot推进。
 
+### 5.1 把恢复边界串成一条链
+
+设 Checkpoint C20 记录各 Source Partition 的位置向量 O20 和相应算子状态，Sink 把该批文件提交为 Snapshot S30。故障可能发生在“表已提交，但恢复端尚未确认”的交接处；恢复必须依赖具体 Connector 的提交标识和协议识别已提交批次，而非看到文件就再 Append 一次。Checkpoint ID 与 Snapshot ID 没有数值相等关系，也不是跨多张表的统一事务号。
+
+记录 `作业身份 → Checkpoint → 各分区Offset → 各目标表Snapshot`，才能判断恢复从哪里重放、哪些输出已经可见。如果明细表 S30 成功、汇总表尚未到对应批次，两张表分别查询成功仍可能口径不一致；需要发布共同的业务水位或明确各表新鲜度，而不能把单表原子提交说成全链路原子提交。
+
 ## 6. 表设计
 
 Changelog/当前状态的表语义分开。按事件日期 transform分区，避免省份等低数据量组合产生细分区。监控 data/delete files、P50/P90大小、manifest、commit latency和冲突。
@@ -55,7 +61,7 @@ Flink高频写后由 Spark在低峰 rewrite data/delete/manifests。Maintenance�
 
 ## 8. 新鲜度预算
 
-将 60 秒拆为 CDC、Kafka、Flink处理、checkpoint/file rolling、Iceberg commit/Catalog。统一时间戳，在 Dashboard显示每段P50/P99。若 Kafka lag为0但 snapshot不推进，问题在 Flink下游。
+将 60 秒拆为 CDC、Kafka、Flink处理、checkpoint/file rolling、Iceberg commit/Catalog。统一事件关联与时间戳，在 Dashboard 显示每段分布；各段 P99 不能直接相加当成端到端 P99，最终需按同一事件从源提交到可查询的实测分布验收。Kafka Lag 为 0 但 Snapshot 不推进时，继续检查 Flink 下游以及 Lag 使用的是抓取位置还是安全提交位置。
 
 ## 9. 故障注入
 

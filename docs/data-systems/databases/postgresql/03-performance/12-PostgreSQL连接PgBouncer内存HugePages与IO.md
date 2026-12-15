@@ -62,6 +62,13 @@ PgBouncer transaction pooling 会改变 session 状态、临时表、LISTEN/NOTI
 - Shared Buffers 与 OS Page Cache 如何共存？
 - CPU 低但连接池等待高说明什么？
 
+参考答案：
+
+1. 事务结束后下次可能换 Backend，跨事务 Session 变量、临时对象、锁和部分协议状态不再有原连接保证；具体功能还需核对池版本配置。
+2. work_mem 主要按执行中的排序/哈希节点使用，一个查询可有多个节点和并行 Worker，空闲连接又不一定分配这份工作内存，不能按连接数简单乘。
+3. Shared Buffers 是数据库自己的页缓存，OS Page Cache 还可缓存文件数据，两者和进程内存共同占主机预算，不能都按全部内存配置。
+4. 可能是池大小、长事务、锁、I/O 或下游等待，CPU 低不能排除排队，需分开看池等待、数据库执行与事务时间。
+
 ## 6. 参考资料 {/* #参考资料 */}
 
 - [Resource consumption](https://www.postgresql.org/docs/18/runtime-config-resource.html)

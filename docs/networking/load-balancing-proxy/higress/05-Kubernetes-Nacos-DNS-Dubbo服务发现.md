@@ -54,6 +54,13 @@ kubectl logs -n higress-system deploy/higress-gateway-controller --since=10m
 - 控制面缓存如何交换可用性与新鲜度？
 - Nacos Namespace 错误怎样定位？
 
+参考答案：
+
+1. 同一服务若无合并规则地接受多个来源并发定义，会产生覆盖、重复或错误端点；应明确权威与同步方向，而非禁止所有多来源设计。
+2. 地址、端口、协议、健康、权重、地域/版本及子集标签等可能参与匹配，但只有实际被控制器/代理使用的字段才影响流量。
+3. 缓存让控制面断连时继续按旧状态服务，同时延迟反映端点变更；需监控版本、最后成功同步与最大可接受陈旧。
+4. 核对实际 Namespace ID、Group/Service、凭据和客户端生效配置，再查控制面抓取、代理端点与真实请求，不能只看 Console 显示名称。
+
 ## 7. 参考资料 {/* #参考资料 */}
 
 - [Higress service sources](https://higress.cn/en/docs/latest/user/service-source/)

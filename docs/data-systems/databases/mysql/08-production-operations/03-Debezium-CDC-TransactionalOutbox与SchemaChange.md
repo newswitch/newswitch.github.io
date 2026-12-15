@@ -54,6 +54,12 @@ COMMIT;
 
 Debezium 发布 outbox 行，避免“数据库提交成功但消息没发”双写窗口。消费者仍需幂等；outbox 还需要分区键、Schema 版本、归档和敏感 payload 治理。
 
+### 5.1 Outbox 消除了哪一个窗口
+
+普通双写是“提交订单 → 发 Kafka”，进程在二者之间退出就会漏事件；反过来“先发 Kafka → 提交订单”，数据库回滚又会留下不存在的订单事件。同一本地事务保存订单和 outbox，使它们一起提交或回滚，把后续发布变成可恢复工作。
+
+但发布成功、连接器 offset 尚未持久化时仍可能重发；消费者扣库存成功、确认消息前退出也可能重复消费。稳定 `event_id` 要贯穿下游，必要时把去重记录与副作用放进同一事务。不能把数据库原子提交自动扩展为所有外部系统原子提交。
+
 ## 6. Schema Change
 
 遵循 expand/contract：先新增兼容列/事件字段 → 生产者双兼容 → 消费者升级 → 回填 → 最后删除旧字段。DDL 工具生成的影子表/rename 可能影响捕获规则和 Schema History，必须在预生产用真实变更演练。
@@ -66,7 +72,17 @@ Debezium 发布 outbox 行，避免“数据库提交成功但消息没发”双
 
 连接器停机先保护 Binlog；保存 offset、配置和 history 状态；判断是数据库、权限、DDL 解析、Kafka 还是消费者；禁止未经验证地清 offset/history 触发全量重放。恢复后检查重复、缺口和下游一致性。
 
-## 9. 参考资料 {/* #参考资料 */}
+## 9. 理解检查与答案
+
+**问题：Outbox 已解决双写，消费者还能不做幂等吗？**
+
+答案：不能。它解决业务行与事件事实的一致保存，传输和消费确认仍可能重试。
+
+**问题：offset 指向的 Binlog 已清理，直接清 offset 重启安全吗？**
+
+答案：不安全。会改变基线和重放范围，需先保存状态、判断缺口并选择受支持的重快照/迁移方案，对账重复与遗漏。
+
+## 10. 参考资料 {/* #参考资料 */}
 
 - [Debezium MySQL Connector](https://debezium.io/documentation/reference/stable/connectors/mysql.html)
 - [Debezium Outbox Event Router](https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html)

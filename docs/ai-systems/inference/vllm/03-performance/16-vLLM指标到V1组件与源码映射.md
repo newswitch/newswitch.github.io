@@ -297,4 +297,13 @@ Profile: 进程/Kernel 热点
 5. 为什么 request ID 不应成为 Prometheus Label？
 6. vLLM 升级后怎样防止 Dashboard 静默失效？
 
+参考答案：
+
+1. running 反映接纳/执行集合，waiting 反映未获准工作，KV 反映缓存约束；联合变化才能分辨到达不足、执行瓶颈或资源饱和。
+2. 显存未必是先耗尽预算，可能是序列/Token 上限、Host 饥饿或路由问题，应验证 Block 分配和时间线再扩资源。
+3. 结合设备空洞、Host 单核/限流、调度步间隔、Tokenize 阶段和提交轨迹；单个 CPU/GPU 百分比不能独立证明因果。
+4. 两者都可记录，但 Token 命中更接近节省的 Prefill 工作；短请求大量命中可能把请求比率抬高而节省很少字节/计算。
+5. 每请求新 Label 会产生无界时间序列，具体请求放日志/Trace，通过低基数字段聚合并关联下钻。
+6. 对照新版本指标名、类型、单位、桶和标签，做真实请求的采集/PromQL 回归，处理 missing/重命名，不能把无数据当零。
+
 下一篇专门进入 CPU：Tokenizer、事件循环、EngineCore 与 GPU 饥饿怎样形成。

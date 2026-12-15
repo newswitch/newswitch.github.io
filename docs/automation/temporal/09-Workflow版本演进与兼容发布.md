@@ -52,3 +52,21 @@ tags: [Temporal, Versioning, Determinism, Deployment, Compatibility]
 ## 7. 清理
 
 通过可见性查询、指标和业务台账确认没有旧版本执行/任务，再移除旧 Worker、Activity 和兼容分支。保留发布版本到 Build/Commit/Worker 的映射。
+
+## 8. 用一个已启动Timer判断兼容性
+
+旧代码已产生“检查A完成 → 启动Timer”的历史，新代码若在Timer之前无条件插入变更B，Replay会在对应历史Timer的位置产生另一种决定。只验证新启动Workflow跑通，不能覆盖这条旧历史。
+
+安全演进可选择受支持的Patch机制保留旧路径，或把旧执行路由到相容Worker版本。Patch标记区分历史是否进入新分支，版本路由让任务找到能解释它的代码。二者仍需旧Payload兼容与外部幂等。[Python版本演进](https://docs.temporal.io/develop/python/workflows/versioning)。
+
+至少准备“分支前、已调度Activity、已启动Timer、已进入新分支”几类历史，用新代码逐一重放并检查后续决定。新分支已产生历史后，回滚到不认识该分支的代码也可能失败；换旧镜像不是完整回退方案。
+
+## 9. 理解检查与答案
+
+**问题：新Workflow测试通过，为什么仍不能下线旧Worker？**
+
+答案：旧执行仍可能有新代码不能解释的历史或旧Activity类型，需要先验证兼容、路由和在途任务清点。
+
+**问题：兼容分支什么时候能删？**
+
+答案：需确认可能重放到该分支的执行和保留恢复路径均已按方案迁移，并通过历史样本验证，而非只看上线天数。

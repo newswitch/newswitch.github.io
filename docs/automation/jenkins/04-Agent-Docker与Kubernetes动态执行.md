@@ -35,3 +35,32 @@ tags: [Jenkins, Agent, Docker, Kubernetes, CI]
 ## 5. 连接与回收
 
 监控 Agent Provision 时间、离线率、Executor 使用、Pod Pending 和残留资源。Controller/Agent 网络中断时任务结果可能未知，发布动作需要幂等确认。
+
+## 6. 动态Pod的准备路径
+
+Kubernetes插件按Pod模板创建Agent Pod，Kubernetes负责调度、挂卷、拉镜像；Agent通信进程再连接Controller，满足Label的`node/agent`步骤才能使用它。Build容器与Agent容器的工具、用户和共享卷需要相容，Pod Running不等于通信通道已建立。[Kubernetes插件机制](https://plugins.jenkins.io/kubernetes/)。
+
+```text
+Queue申请Label → 插件选择模板 → 创建Pod
+→ Kubernetes准备容器/卷 → Agent建立连接
+→ 分配Executor与Workspace → 构建步骤 → 保留证据并回收
+```
+
+| 卡住位置 | 代表性证据 | 不能用什么替代 |
+| --- | --- | --- |
+| 没创建Pod | Label/模板、云配置、创建权限 | 只看工作节点CPU |
+| Pod Pending | 调度事件、PVC、镜像拉取 | 只看Controller在线 |
+| Pod Running但Agent离线 | 容器日志、Controller地址、CA、网络 | 只看Pod Phase |
+| Agent在线但工具失败 | 实际容器、PATH、UID、卷权限 | 只看镜像名称 |
+
+临时卷减轻残留状态，但Agent丢失后本地文件也可能丢失。构建结果应在阶段边界进入Artifact或受控制品库；为方便排障永久保留所有Pod，反而会积累凭据和磁盘占用。
+
+## 7. 理解检查与答案
+
+**问题：拉镜像很慢，增加Controller Executor有帮助吗？**
+
+答案：它不增加Registry带宽、节点磁盘或镜像缓存能力，应定位镜像准备路径和并发拉取压力。
+
+**问题：两个容器共享Workspace时，需要考虑什么？**
+
+答案：文件所有权、路径和工具输出兼容；共享卷不代表不同UID都能读写，也不应让Secret混入可归档目录。

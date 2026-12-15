@@ -30,7 +30,7 @@ Index-Only Scan 仍可能访问 Heap：若 VM 未标记 all-visible，需要检�
 
 ## 3. HOT Update {/* #hot-update */}
 
-更新未被索引引用的列且页面有空间时可形成 HOT 链，减少索引写放大。Fillfactor 留空间可提高 HOT 机会，但增加表大小，需按更新模式测量。
+更新不改变普通索引所引用列、且原页有足够空间时可形成 HOT 链，减少索引写放大。PostgreSQL 18 对汇总型索引有例外，内核中的 BRIN 属于这一类，其摘要仍可能要更新，不能概括为“任何索引列变化都绝无 HOT”。Fillfactor 留空间可提高 HOT 机会，但增加表大小，需按更新模式测量。[HOT 条件](https://www.postgresql.org/docs/18/storage-hot.html)
 
 ## 4. 观察 {/* #观察 */}
 
@@ -49,7 +49,7 @@ SELECT blkno, all_visible, all_frozen FROM pg_visibility_map('public.heap_lab') 
 EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM heap_lab WHERE id BETWEEN 1 AND 100;
 ```
 
-扩展函数可能读取底层页并需要高权限，只在受控环境使用。HOT update 依赖被更新列不在索引且页面有空间；TOAST 只处理可变长大值，不会让宽行没有代价。VM 的 all-visible 位让 index-only scan 少访问 heap，VACUUM/写入会改变它。
+扩展函数可能读取底层页并需要高权限，只在受控环境使用。HOT update 的索引引用和空间边界见上节；TOAST 只处理可变长大值，不会让宽行没有代价。VM 的 all-visible 位让 index-only scan 少访问 heap，VACUUM/写入会改变它。
 
 膨胀治理先找长事务、autovacuum 进度、更新模式和 fillfactor，再决定 VACUUM、repack 或重建。直接 `VACUUM FULL` 会持有强锁并需要额外磁盘，不是默认修复。
 
@@ -59,6 +59,13 @@ EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM heap_lab WHERE id BETWEEN 1 AND 100;
 - TOAST 对宽列查询有何影响？
 - VM 如何帮助 Index-Only Scan？
 - Fillfactor 与 HOT 的权衡是什么？
+
+参考答案：
+
+1. 索引主要提供键与 TID，普通扫描仍需到 Heap 获取其他列并判断行版本；物理位置不是可见性证明。
+2. TOAST 把部分大值压缩或移到外部，避免每次都塞进主行；读取这些值仍有额外 I/O/解压/传输，更新也有版本成本。
+3. 覆盖所需列的索引结合页面 all-visible 标记，可省去部分 Heap 可见性检查；页面频繁修改时仍会出现 Heap Fetches。
+4. 较低 Fillfactor 为同页新版本留空间，提高 HOT 机会并减少索引维护，但扩大表和扫描工作集，须按更新模式比较。
 
 ## 7. 参考资料 {/* #参考资料 */}
 

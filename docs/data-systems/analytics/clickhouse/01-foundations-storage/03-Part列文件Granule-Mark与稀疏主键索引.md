@@ -70,6 +70,13 @@ FROM system.parts WHERE table = 'events' AND active ORDER BY rows DESC;
 - ORDER BY 前缀如何影响裁剪？
 - Granule 太小的代价是什么？
 
+### 6.1 参考答案
+
+1. MergeTree 稀疏主键帮助排除不可能匹配的范围，并不逐条拒绝重复键；是否合并/去重还取决于具体表引擎与查询语义。
+2. Mark 把逻辑 Granule 位置映射到列文件的压缩块与块内偏移，不是每一行的独立物理地址。
+3. 字典序首先按前列组织，固定前缀后后续范围通常更集中；仅限制后列时可能跨越很多前缀段，仍需结合分布与其他索引判断。
+4. 小 Granule 可减少窄范围读放大，却增加 Mark/索引元数据和调度开销；全表扫描未必受益，还要考虑行宽与自适应字节阈值。
+
 ## 7. 参考资料 {/* #参考资料 */}
 
 - [MergeTree storage](https://clickhouse.com/docs/engines/table-engines/mergetree-family/mergetree)

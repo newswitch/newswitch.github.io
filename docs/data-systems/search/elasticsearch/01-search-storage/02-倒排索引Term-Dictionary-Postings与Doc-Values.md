@@ -12,7 +12,8 @@ tags: [Elasticsearch, Lucene, Inverted Index, Doc Values]
 
 ```text
 text → analyzer → terms → term dictionary → postings(docID, freq, positions)
-keyword/numeric/date → inverted index + doc values
+keyword → term index + doc values
+numeric/date → point/range indexing structures + doc values
 _source → stored original JSON（通常压缩）
 ```
 
@@ -63,6 +64,13 @@ GET lab_terms/_search
 - text 为何不能直接做常规聚合？
 - Phrase query 为什么比 term query 需要更多索引信息？
 - Query 快但 Fetch 慢可能是哪层？
+
+参考答案：
+
+1. Postings 从词项找到文档集合，Doc Values 从文档读取某字段列值，分别适合检索与排序/聚合，两者不是同一结构的两个名字。
+2. text 分析后是词项流，默认没有适合原值聚合的 Doc Values；通常配 keyword 子字段，不能为方便随意打开高堆开销的 fielddata。
+3. term 只需确认词项存在，phrase 还要验证词序和相邻关系，因此依赖 positions 等信息；offset/highlight 的用途又有不同。
+4. 可能是巨大 `_source` 的读取/解压、存储或网络与客户端消费；应把 Query 与 Fetch 阶段分开，不能只优化检索条件。
 
 ## 7. 参考资料 {/* #参考资料 */}
 

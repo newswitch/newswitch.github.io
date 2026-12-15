@@ -34,6 +34,12 @@ Spark 执行内存用于 Shuffle/Join/aggregation，存储内存用于 cache/bro
 
 观察 memory bytes spilled、disk bytes spilled、peak execution memory、GC 和最大 partition。只增加 executor memory可能降低并发 task 数或扩大 GC，需与 core/partition 同调。
 
+### 3.1 同样 16 GiB Heap，为什么多开 Core 后反而 Spill
+
+假设每个正在聚合的 Task 在峰值需要约 2 GiB 执行内存，Executor 从同时跑 2 个 Task 改为 8 个，潜在需求从约 4 GiB 升到 16 GiB；而 16 GiB Heap 中并非全部可供执行，还要留给存储区和用户对象。因此单 Task 的数据量没变，也可能因并发争抢产生 Spill/GC。
+
+可选方向分别是减少每 Task 分区大小、降低并发 Task 数、改善聚合结构或增加可用内存；它们对调度开销、吞吐和尾延迟的影响不同。`memory bytes spilled` 与 `disk bytes spilled` 反映的内存表示/序列化压缩表示不同，不能把两者简单相加当成本地盘容量。容量应看实际磁盘峰值与并发作业叠加。
+
 ## 4. Cache
 
 Cache 适合多次复用、计算昂贵且可容纳的数据。决定前问：复用几次、重算成本、预计大小、命中率、是否挤压 Shuffle。缓存后应 materialize 并在生命周期结束 unpersist。

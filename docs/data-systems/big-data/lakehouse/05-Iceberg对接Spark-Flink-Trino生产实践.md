@@ -48,6 +48,12 @@ Coordinator 从 Catalog/metadata规划 splits，Worker 直接读对象。关注 
 | concurrent commit | 冲突重试无丢重 |
 | time travel | 按 ID 返回固定结果 |
 
+### 5.1 读错时先固定四个坐标
+
+假设 Spark 查询 100 万行，Trino 只有 90 万行。先比较是否为同一个 Catalog、表 UUID、Snapshot ID 与读取语义，而不是立刻判断引擎 Bug。一个引擎读当前表、另一个固定旧 Snapshot，结果不同是预期；同名表指向不同 Warehouse 更不会自动一致。
+
+固定同一 Snapshot 后，按分区比较主键集合、删除后的行数、Decimal 精度与时间边界。若只有更新/删除后的数据有差异，再核查引擎是否支持该表格式的 Delete 表达。文件可下载、Schema 可解析、结果语义正确是三层验收，不能以 `SELECT count(*)` 能跑通替代所有兼容性检查。
+
 ## 6. 权限与凭据
 
 Catalog 权限与对象存储权限必须同时控制。只给 Catalog SELECT 但对象凭据可列整个 warehouse，仍可能绕过治理。短期身份、最小前缀权限、加密、审计与密钥轮换要跨引擎统一。

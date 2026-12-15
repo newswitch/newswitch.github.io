@@ -60,4 +60,18 @@ tags: [Dataset, Checkpoint, 多集群, 复制, RPO]
 
 处理复制积压、对象覆盖、版本删除、Hash 不一致、密钥不可用和目标容量不足。保留策略必须等待所有必要副本完成，避免源版本删除后只剩损坏目标。
 
+## 9. 用字节预算推演复制积压
+
+假设每 10 分钟产生 300 GiB 完整 Checkpoint，长期有效吞吐至少需要 `300 / 600 = 0.5 GiB/s`，还没包含协议、校验和其他流量。若链路实际上只有 0.3 GiB/s，每周期只能搬 180 GiB，积压增加 120 GiB；并发调大无法突破总链路容量。
+
+故障时的可恢复点取决于最近一个完整验证的远端版本，不是最新文件的上传时间。假设 step 100 已完成，step 110 仍缺一个 Rank 文件，应选择 100，不能混合 100 和 110 的分片。即使文件齐全，也要核对优化器/RNG/数据游标和框架恢复约束，不能只恢复权重后声称训练无损续跑。
+
+**问题：远端目录里已有 99% 文件，是否可以作为灾备成功？**
+
+答案：不可以。完整性必须按版本 Manifest、全部必需分片和校验确认，缺少关键文件就不是可用恢复点。
+
+**问题：复制成功是否意味着训练能在另一种卡数下直接续跑？**
+
+答案：不是。World Size、分片方式、框架重分片能力和优化器状态都有限制，要按目标配置验证恢复语义。
+
 参考：[PyTorch Distributed Checkpoint](https://docs.pytorch.org/docs/stable/distributed.checkpoint.html)、[S3 Replication](https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication.html)。

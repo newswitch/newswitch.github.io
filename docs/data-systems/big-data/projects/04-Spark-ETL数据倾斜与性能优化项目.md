@@ -42,6 +42,12 @@ tags: [Spark, ETL, 数据倾斜, 性能优化, 项目]
 
 预期只加 partition不能拆一个热 key。每种方案验证业务粒度未改变。
 
+### 5.1 Salting 的正确性先于速度
+
+例如热租户金额求和，先按 `(tenant_id, salt)` 求部分和，再按 `tenant_id` 求和，可以保持加法聚合的语义。平均值不能直接平均各 Salt 的均值，而应汇总 `sum` 与 `count` 再相除；精确去重数也不能随意把各桶 distinct count 相加，除非分桶保证同一待去重对象只进入一个桶。
+
+Join 加盐还要让另一侧按相同匹配规则复制/分配，否则会漏匹配或成倍重复。需要分别记录第一阶段数据是否均衡、第二阶段汇总是否成为新瓶颈，以及复制维表增加多少网络/内存。只展示最大 Task 变快，不能证明最终结果仍对。
+
 ## 6. 假设 D：内存与 Spill
 
 查看大 partition、peak execution memory、memory/disk spill、GC。调 executor memory/overhead/cores和 partition大小时，保持总资源可比。更大 executor可能降低并发并增加GC，不能只看单task。

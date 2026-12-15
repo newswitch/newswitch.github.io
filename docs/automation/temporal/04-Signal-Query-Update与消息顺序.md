@@ -41,3 +41,27 @@ Workflow 完成或 Continue-As-New 前确认未处理 Handler/消息和正在执
 ## 7. 安全
 
 消息 Payload 经过 Schema、大小和身份授权；不把 Token/Secret 放入 History。调用方只可操作其业务范围内的 Workflow ID，防止枚举和跨租户 Signal。
+
+## 8. 送达、接受和业务完成分别是什么
+
+以等待审批的发布Workflow为例，Signal适合异步告知审批意图，Update适合调用者需要获知校验和执行结果，Query只读当前Workflow视图。消息被Service接受，不等于Worker已执行Handler，更不等于外部集群已发布。
+
+```text
+客户端提交审批消息 → Service记录/路由
+→ Workflow Task处理Handler → approved
+→ 调度部署Activity → 外部系统完成 → deployed
+```
+
+接口应区分两个完成点。网络超时后重发时携带同一业务事件身份，处理方保存已应用结果或按序号拒绝重复。Update服务端去重与业务事件去重也不能自动视为跨任意Run和外部系统的同一保证。[Python消息传递](https://docs.temporal.io/develop/python/workflows/message-passing)。
+
+Handler包含SDK可等待操作时，主流程或其他Handler可能在等待间隙推进。它不是Python单进程就自动串行的业务事务；应定义并发修改策略，并在结束或Continue-As-New前等待必要Handler完成。Query不应借“查询进度”执行外部写入。
+
+## 9. 理解检查与答案
+
+**问题：Signal调用成功能否当作发布成功？**
+
+答案：不能。送达、Handler应用、Activity完成、业务验收是不同阶段，接口应表达实际确认到哪一层。
+
+**问题：两个Handler检查阶段后等待，再写状态，是否必然安全？**
+
+答案：不必然。等待可能让状态变化，需要SDK支持的协调或重新校验不变量，不能假定首次检查一直有效。

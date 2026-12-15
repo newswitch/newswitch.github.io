@@ -52,6 +52,15 @@ Milvus 3.0 的 Storage V3 使用对象存储上的 manifest、column group 与 d
 - Delete 何时真正回收空间？
 - Compaction 为什么需要额外对象空间？
 
+参考答案：
+
+1. Growing 接收新变更，常用实时/增量路径；Sealed 不再普通追加，可构建加载索引。实际算法和执行组件随版本变化，查询需合并各自结果。
+2. 频繁封段使小段增多，增加索引、元数据、加载和查询扇出，不是 Flush 越多可见性越可靠。
+3. 逻辑删除应用后，还要等有效数据重写、安全引用退出及 GC 保留条件满足，删除响应不等于立即释放字节。
+4. 新 Segment/索引完成前旧对象仍需服务读者与恢复，两代共存需额外空间、重建和上传带宽。
+
+例如 S1、S2 合并成 S3：先生成并验证 S3，再发布有效 Segment 视图，最后等旧引用安全退出才清理 S1/S2。先删输入再造输出会破坏查询与恢复。图中 binlog 名词用于理解旧版资料；3.0 Storage V3 的对象布局应沿 manifest/column group 核对，不能据此手工删对象。
+
 ## 7. 参考资料 {/* #参考资料 */}
 
 - [Milvus architecture](https://milvus.io/docs/architecture_overview.md)

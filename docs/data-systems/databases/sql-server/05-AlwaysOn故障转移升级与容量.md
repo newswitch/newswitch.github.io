@@ -20,6 +20,27 @@ Always On 是功能集合，不是一项可以自动解决所有故障的单一�
 
 不要把“两个数据库状态都是在线”当成同步完成证据；需要检查副本角色、同步状态、发送/重做队列和错误。
 
+### 2.1 用日志队列区分“还没发送”与“尚未重做”
+
+在已配置 AG 的 SQL Server 实例上，可由获授权的监控角色只读查询：
+
+```sql
+SELECT DB_NAME(database_id) AS database_name,
+       is_local, synchronization_state_desc,
+       synchronization_health_desc,
+       log_send_queue_size, redo_queue_size
+FROM sys.dm_hadr_database_replica_states;
+```
+
+以下是教学示意，不是现场数据；主/次副本可见行和部分列的可用性不同，远端状态也可能滞后：
+
+```text
+database_name  is_local  synchronization_state_desc  health   send_KB  redo_KB
+orders         0         SYNCHRONIZING               HEALTHY  102400   2048
+```
+
+`log_send_queue_size` 表示尚未发送的日志量，`redo_queue_size` 表示已在次副本日志中、但尚未重做的量，单位 KB；后者不是“还没复制”。持续发送积压与持续重做积压应分别关联网络/发送路径和次副本执行能力。单次大小不能精确推出 RPO 秒数，更不能用 HEALTHY 一列替代故障转移资格检查。[DMV 字段、可见范围与权限](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-hadr-database-replica-states-transact-sql?view=sql-server-ver17)。
+
 ## 3. 客户端也参与可用性
 
 监听器/DNS 指向的是接入方式，不会让已断开的事务自动成功。客户端要区分查询可重试、写入结果未知、连接池失效和业务幂等。故障前发送的写入若超时，不能默认未提交；重新执行可能造成重复。

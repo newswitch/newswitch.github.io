@@ -54,6 +54,13 @@ disk full → parts/mutations/TTL/temp → protect writes → add/move capacity
 - Replica lag 应查看哪些系统表？
 - 回滚为何要验证 Part 格式？
 
+参考答案：
+
+1. 误删和错误 Mutation 可能被复制到所有副本，复制维护当前一致状态，不提供独立历史恢复点。
+2. 配额和设置限制读取、运行时间、内存与并发，防止单租户挤占共享资源；不同限制应按真实身份和工作负载验证，不能只建 Role 不测试执行效果。
+3. 先看 `system.replicas` 的只读、延迟、队列，再看 `system.replication_queue` 的任务类型和错误，结合 Keeper、网络与磁盘定位，而不是只重启副本。
+4. 新版本可能写入旧版本无法理解的 Part/元数据，切回旧二进制并不撤销格式变化；需兼容证据或恢复到配套备份。
+
 ## 7. 参考资料 {/* #参考资料 */}
 
 - [Backup and restore](https://clickhouse.com/docs/operations/backup)

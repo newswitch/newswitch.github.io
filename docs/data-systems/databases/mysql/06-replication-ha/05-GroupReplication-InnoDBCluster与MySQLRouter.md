@@ -37,6 +37,12 @@ member receives transaction
 
 它不是共享存储；每个成员有自己的 InnoDB 数据。多数派丢失时不能继续安全决策，这正是防止分裂写入的代价。
 
+### 2.1 排序、认证和回放不是同一时刻
+
+设事务 T 修改键 K，组内认证解决的是并发写集合能否按组顺序接受；各成员实际将 T 回放到本地 InnoDB 还有自己的进度。因此“已被组接受”不能不加条件地解释为“任意成员立刻读到 T”。一致性设置会在事务前后或主故障切换时增加等待，以换取相应可见性保证，应核对目标 8.4 配置，而不是只记住默认名称。[事务一致性保证](https://dev.mysql.com/doc/refman/8.4/en/group-replication-consistency-guarantees.html)
+
+Router 负责选择后端，不能替慢成员完成回放，也不能把已经断开的事务无损搬到新连接。主切换后应用拿不到 COMMIT 回包时，仍要按业务键查询结果；自动重连只恢复传输入口，不提供业务 exactly-once。
+
 ## 3. 前置要求
 
 部署前按目标版本核对：GTID、binlog、Row 格式、唯一 server_id、网络端口、DNS、时间、TLS、InnoDB 表主键/唯一键要求、成员数量与故障域。不要直接复制配置模板。
@@ -89,7 +95,17 @@ SELECT * FROM performance_schema.replication_group_member_stats;
 
 Group Replication 适合希望官方集成、自动成员管理和较强 HA 的场景；它不替代跨地域灾备、备份/PITR、容量规划和应用幂等。比较传统异步拓扑时，应基于 RPO/RTO、写延迟、操作复杂度和团队能力，而非“节点数量”。
 
-## 10. 参考资料 {/* #参考资料 */}
+## 10. 理解检查与答案
+
+**问题：三个成员都 ONLINE，能否省略复制队列与写后读检查？**
+
+答案：不能。成员状态、回放进度和业务一致性不同，仍需观察队列并验证所需读取保证。
+
+**问题：Router 已把新连接送到新主，旧连接中的事务会自动接着执行吗？**
+
+答案：不会。旧会话状态和未确认事务需要应用处理；重试应有稳定业务键和事务级边界，不能盲目续发剩余语句。
+
+## 11. 参考资料 {/* #参考资料 */}
 
 - [MySQL Group Replication](https://dev.mysql.com/doc/refman/8.4/en/group-replication.html)
 - [MySQL InnoDB Cluster](https://dev.mysql.com/doc/mysql-shell/8.4/en/mysql-innodb-cluster.html)

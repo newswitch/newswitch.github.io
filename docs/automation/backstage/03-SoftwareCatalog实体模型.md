@@ -45,3 +45,35 @@ Label 用于分类和筛选；Annotation 保存插件集成引用，如源码、
 ## 7. 建模验收
 
 从一个业务系统开始，画出 Domain → System → Component → API/Resource，并能从任一组件找到 Owner、源码、文档、运行环境和依赖。
+
+## 8. 从一份实体定义到关系图
+
+```yaml
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: orders-api
+  namespace: default
+  description: Order query service
+spec:
+  type: service
+  lifecycle: production
+  owner: group:default/platform-team
+  system: system:default/commerce
+  dependsOn:
+    - resource:default/orders-db
+```
+
+这是目录对象示例，Group、System和Resource还需由各自来源定义；它不会创建数据库或授予团队权限。完整引用`component:default/orders-api`标识目录对象，标题只是展示文本。Owner和依赖经处理形成关系，消费者据此查询，不需要人工再维护一份相反方向的关系列表。[实体格式](https://backstage.io/docs/features/software-catalog/descriptor-format/)。
+
+重命名不是改标题：若实体引用变化，CI关联、文档位置、权限条件和其他实体的依赖都可能断开。应先列出引用者和迁移策略；若只是改善展示，优先调整展示字段而保留稳定身份。
+
+## 9. 理解检查与答案
+
+**问题：增加dependsOn会自动部署相应数据库吗？**
+
+答案：不会，它描述目录关系；创建资源是独立的授权操作和执行流程。
+
+**问题：Owner改变是否应自动赋予新团队生产管理员权限？**
+
+答案：不应直接推出。目录所有权是治理关系，实际授权还需可信来源、权限策略和目标系统的检查。

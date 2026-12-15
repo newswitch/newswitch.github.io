@@ -27,6 +27,12 @@ cgroup 把任务组织为层级，并让各资源控制器在层级中记账、�
 
 对 domain controller，非根节点若要把控制器分发给子 cgroup，通常不能同时留有普通进程。这保证父节点作为资源分配边界，工作负载放在叶子或独立 child。
 
+### 2.1 父限制为什么不能被孩子放宽
+
+假设父级服务组的 CPU 配额相当于 2 核时间，两个子服务各配置相当于 2 核。它们不是合计拿到 4 核保证：父约束仍限制整棵子树，子服务还会互相竞争。配置文件出现在叶节点，也不能跳过祖先限制解释实际节流。
+
+例如父节点 `cgroup.controllers` 包含 cpu，仅表示可向孩子分发；要由父的 `cgroup.subtree_control` 启用 cpu，孩子才具备对应接口。Domain 非根节点若同时承载普通进程与向下分发控制器，会遇到 No Internal Process 约束，应把工作进程放入独立子节点，而不是任意移动宿主进程来“解锁”。[统一层级与委派规则](https://www.kernel.org/doc/html/latest/admin-guide/cgroup-v2.html)。
+
 ## 3. systemd 管理
 
 systemd 把 service、scope、slice 映射为 cgroup。手工在 `/sys/fs/cgroup` 建目录可能与 PID 1 的生命周期管理冲突；服务资源策略优先用 unit 属性或获得显式 `Delegate=yes` 的子树。

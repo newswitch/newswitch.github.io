@@ -80,6 +80,15 @@ sudo kubeadm config images pull --config kubeadm.yaml
 
 证书续期后，相关控制面组件必须重新加载新证书。不要默认 `renew all` 就完成；确认外部 CA、Kubeconfig Embedded Cert、Static Pod 重启和每个 Endpoint 的证书序列号/有效期。
 
+`check-expiration` 的关键列为证书对象、到期时间、剩余有效期、CA 与是否外部管理，示意如下，日期并非本集群实测：
+
+```text
+CERTIFICATE   EXPIRES                  RESIDUAL TIME  CERTIFICATE AUTHORITY  EXTERNALLY MANAGED
+apiserver     Dec 15, 2027 00:00 UTC    364d           ca                     no
+```
+
+多控制面要逐节点核对，LB 后一次成功连接只能证明命中的那个后端。外部管理证书不应默认由 kubeadm 自动续期；磁盘证书更新也不证明进程已经加载它。验收需比较各实际 Endpoint 呈现的证书与磁盘记录。
+
 ## 6. reset `[D]`
 
 ```bash
