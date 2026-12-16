@@ -258,6 +258,8 @@ Pending 汇总依次表示总数、最小 ID、最大 ID、各消费者持有数
 
 ## 6. 参考资料 {/* #参考资料 */}
 
+需要 Job 状态、锁续约、延迟、重试和 Worker 管理时，可继续阅读 [BullMQ 任务队列](../../../messaging/bullmq/00-BullMQ任务队列学习路线.md)。Streams 是数据结构与消费机制，不自动等同于完整任务系统；BullMQ 同样需要业务幂等与持久化设计。
+
 - [Redis Streams](https://redis.io/docs/latest/develop/data-types/streams/)
 - [Pub/Sub](https://redis.io/docs/latest/develop/pubsub/)
 - [XREADGROUP：读取模式与版本选项](https://redis.io/docs/latest/commands/xreadgroup/)

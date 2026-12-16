@@ -1,0 +1,9 @@
+{
+  "label": "场景排障",
+  "position": 3,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "linux/troubleshooting/Linux场景排障学习路线"
+  }
+}

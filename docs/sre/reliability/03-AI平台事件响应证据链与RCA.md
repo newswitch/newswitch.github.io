@@ -545,4 +545,4 @@ Evidence: pipeline run + Prometheus query + rollback test
 - [Google SRE Book：Postmortem Culture](https://sre.google/sre-book/postmortem-culture/)
 - [Kubernetes：Debug Pods](https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/)
 
-下一篇把事件中反复发生的证据采集、诊断和处置步骤转化为安全自动化。
+反复发生的证据采集、诊断和处置步骤可以转化为安全自动化；需要进一步定位代码时，阅读[从日志、堆栈到源码调用链与根因验证](./05-从日志堆栈到源码调用链与根因验证.md)，先匹配构建身份，再区分报错位置与触发原因。

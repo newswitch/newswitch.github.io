@@ -87,6 +87,8 @@ Logical Replication：按对象发布/订阅逻辑变化
 
 PostgreSQL 自身不提供完整的故障检测、fencing 和客户端路由系统；自动高可用必须把 DCS、代理、旧主隔离和应用重连一起设计。
 
+另一条常见组合是 [repmgr 与 Pgpool-II](./04-ha-dr/repmgr-pgpool/00-repmgr与Pgpool-II学习路线.md)：分别学习复制管理、代理路由、切换决策、旧主隔离以及 Kubernetes 封装。它不是 Patroni 方案的附加控制器，不应让两套独立控制者同时管理同一实例的晋升。
+
 ### 3.5 阶段五：生产与源码 {/* #阶段五生产与源码 */}
 
 完成 P17～P18，从 SLO 定位到 Backend、Lock、Planner、WAL、Vacuum、CPU/内存/磁盘，再进入源码和 Extension。

@@ -1,0 +1,9 @@
+{
+  "label": "BullMQ 任务队列",
+  "position": 6,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "data-systems/messaging/bullmq/BullMQ任务队列学习路线"
+  }
+}

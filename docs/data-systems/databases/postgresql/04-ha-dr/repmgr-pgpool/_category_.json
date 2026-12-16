@@ -1,0 +1,9 @@
+{
+  "label": "repmgr 与 Pgpool-II",
+  "position": 20,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "data-systems/databases/postgresql/ha-dr/repmgr-pgpool/repmgr与Pgpool-II学习路线"
+  }
+}

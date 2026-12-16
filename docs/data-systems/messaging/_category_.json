@@ -4,6 +4,6 @@
   "collapsed": true,
   "link": {
     "type": "generated-index",
-    "description": "Kafka、RocketMQ 与 RabbitMQ：消息日志、工作队列、路由、消费、事务、复制、容量和灾备。"
+    "description": "Kafka、RocketMQ、RabbitMQ、Pulsar、Redpanda 与 BullMQ：消息日志、事件、后台任务、路由、消费、复制、容量和灾备。"
   }
 }

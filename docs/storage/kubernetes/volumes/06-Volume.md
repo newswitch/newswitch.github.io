@@ -17,23 +17,22 @@ tags: [Kubernetes, 存储, 学习路线]
 1. **容器崩溃时文件丢失**：当容器崩溃并被 kubelet 重启时，容器内的文件会丢失，因为容器会以全新状态启动。
 2. **Pod 内多容器文件共享**：同一 Pod 内的多个容器需要共享文件时，临时存储无法满足需求。
 
-为了解决这些问题，Kubernetes 引入了 Volume（卷）的概念。虽然 Docker 也有 [volume](https://docs.docker.com/storage/volumes/)（卷），但其管理和生命周期与 Kubernetes 有所不同。在 Kubernetes 中，卷的生命周期与 Pod 一致，且支持多种类型，能够满足不同场景下的存储需求。
+为了解决这些问题，Kubernetes 引入了 Volume（卷）的概念。虽然 Docker 也有 [volume](https://docs.docker.com/storage/volumes/)（卷），但其管理和生命周期与 Kubernetes 有所不同。`emptyDir` 等临时卷通常与 Pod 生命周期关联；通过 PVC 使用的持久存储可以超出 Pod 生命周期，是否保留还取决于 PVC/PV、回收策略和存储后端。
 
 卷本质上是一个目录，可能包含数据，Pod 内的容器可以访问。卷的实现方式、底层介质和内容取决于具体类型。要在 Pod 中使用卷，需要在 `spec.volumes` 字段声明卷，并在 `spec.containers[].volumeMounts` 字段指定挂载路径。
 
-容器进程看到的文件系统由镜像和挂载的卷组成。卷无法相互嵌套挂载，每个容器需独立声明挂载路径。
+容器进程看到的文件系统由镜像和挂载的卷组成。每个容器需独立声明自己使用的挂载；Pod 声明了卷，不表示所有容器自动都能访问。挂载还可能遮住镜像路径原有内容，`subPath` 与嵌套目录关系需要单独设计。
 
 ## 2. 卷的类型 {/* #卷的类型 */}
 
-Kubernetes 支持多种卷类型，适用于不同的存储场景：
+应把 Kubernetes API 中的卷入口与实际存储产品分开理解：
 
-- **临时卷类型**：`emptyDir`、`configMap`、`downwardAPI`、`secret`、`projected`
-- **持久卷类型**：`persistentVolumeClaim`、`local`、`hostPath`
-- **网络存储卷类型**：`nfs`、`cephfs`、`glusterfs`、`iscsi`、`fc`
-- **云存储卷类型**：`awsElasticBlockStore`、`azureDisk`、`azureFile`、`gcePersistentDisk`、`vsphereVolume`
-- **特殊用途卷类型**：`csi`、`gitRepo`（已弃用）
+- **临时数据与配置**：`emptyDir`、`configMap`、`downwardAPI`、`secret`、`projected`，用途和更新语义不同。
+- **持久存储引用**：Pod 的 `persistentVolumeClaim` 引用 PVC，PVC 绑定 PV；底层可由 CSI 驱动动态供给，也可静态配置。
+- **节点或协议入口**：如 `hostPath`、NFS；`local` 通过 PV 表达节点本地存储约束，不能把所有 PV 字段直接当作 Pod inline 字段。
+- **CSI**：持久卷通常走 PVC/PV；Pod inline `csi` 只适用于支持相应临时卷能力的驱动，不是任意持久盘的通用写法。
 
-**注意**：部分卷类型（如 `gitRepo`、`flocker`、`quobyte`、`storageos`）已被弃用，建议优先使用 CSI 驱动或主流存储方案。
+**版本边界**：in-tree `glusterfs` 在 Kubernetes 1.26 移除，in-tree `cephfs/rbd` 在 1.31 移除；这些旧 YAML 不能在新集群直接使用。Ceph 通常通过 Ceph CSI 接入。旧云盘驱动也已陆续移除或转向对应 CSI 迁移路径，不能把旧名称列成当前原生支持清单。存量 GlusterFS 的接入和迁移需核对实际维护中的适配方案，不能假设有同等自动迁移。详情见[官方卷类型与移除列表](https://kubernetes.io/docs/reference/storage/volume-types/)。
 
 ## 3. 常用卷类型详解 {/* #常用卷类型详解 */}
 
@@ -223,9 +222,9 @@ spec:
 
 ### 3.7 csi {/* #csi */}
 
-CSI（Container Storage Interface）是容器存储接口标准，支持第三方存储插件。通过 CSI 卷，Pod 可使用任意符合规范的存储驱动。
+CSI（Container Storage Interface）是容器存储接口标准。驱动支持的持久卷、临时卷、访问模式、快照和扩容能力不同，不能仅凭“实现了 CSI”就认为所有功能都可用。
 
-**示例配置**：
+下面是 inline 临时 CSI 卷的结构示意，`my-csi-driver` 和属性是占位值，不可直接部署。前提是驱动已安装并声明支持相应临时卷模式；持久卷应使用 PVC，而非照抄此例。
 
 ```yaml
 apiVersion: v1
@@ -244,7 +243,7 @@ spec:
     csi:
       driver: my-csi-driver
       volumeAttributes:
-        storage.kubernetes.io/csiProvisionerIdentity: my-provisioner
+        example-attribute: example-value
 ```
 
 ## 4. 使用 subPath {/* #使用-subpath */}
