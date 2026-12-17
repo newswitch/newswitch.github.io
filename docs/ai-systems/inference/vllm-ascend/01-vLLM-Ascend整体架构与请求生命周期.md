@@ -126,6 +126,8 @@ Profile HBM 与创建 KV Cache
 
 版本号“看起来接近”不够，必须来自官方兼容矩阵中的同一行。
 
+上面的启动阶段不是严格互斥的调用区间。画像中的首次前向就可能触发编译，而后续预热仍可再次调用虚拟前向。需要追踪 `determine_available_memory → profile_run → _dummy_run`、继承路径及错误传播时，进入[启动画像专项](./14-启动画像融合Pass与算子加载链路.md)，不要把阶段图当作跨版本固定函数时序。
+
 ## 5. NPUPlatform 的职责
 
 Platform 是 upstream 引擎理解硬件的入口。NPUPlatform 通常需要回答：

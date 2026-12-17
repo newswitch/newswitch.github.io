@@ -52,7 +52,7 @@ NPU:                 op1 op2 op3 op4
 | npugraph_ex | 对Ascend FX图执行编译期优化 | Backend日志、生成图、融合算子 |
 | ACLGraph | 按Shape捕获、缓存并Replay | Capture列表、Replay Timeline、回退计数 |
 
-错误出现在Pass函数中，说明发生在编译变换阶段；错误出现在Replay或设备同步处，则可能已经进入运行时。
+栈经过 Pass 时，应进一步区分其构造、规则注册、图匹配和重写。只有看到类名，不能证明改写后的 Kernel 已经执行；错误在 Replay 或设备同步处被观察到，也可能来自更早的异步任务。
 
 ## 3. Graph模式怎样影响执行路径
 
@@ -99,6 +99,46 @@ Norm + Quantize → fused_norm_quant
 - 降低Decode小Batch的Host开销。
 
 但它也引入版本与Pattern边界。模型结构稍有变化、量化Scale布局不同或某个Shape未覆盖，都可能导致不匹配、回退或编译失败。
+
+### 4.1 注册、跟踪、匹配与改写分别做什么
+
+| 动作 | 输入与产物 | 需要避免的误读 |
+| --- | --- | --- |
+| 注册规则 | 准备原始 Pattern 与替换实现 | 规则存在不代表模型已经命中 |
+| 跟踪模式 | 用相应样本或元信息形成可匹配的图 | 不等于已经推理了一条用户请求 |
+| 匹配 | 在目标图中找满足结构及约束的区域 | 仅相似名称或 Shape 不代表可替换 |
+| 改写 | 将命中子图替换为目标实现 | 改写完成不证明设备执行成功 |
+| 执行 | 生成或调用实现，提交相应任务 | 错误可能在后续同步时才报告 |
+
+这些操作可能嵌套在启动的首次前向内。若 `__init__ → register_replacement → make_fx` 出现在栈中，应先分析模式准备，而不是直接认定“模型已执行融合算子”。具体名称依后端实现与版本变化。
+
+### 4.2 QK Norm 与 RoPE：从数学关系看图重写
+
+某些模型包含如下概念路径：
+
+```text
+QKV 分拆
+ → Q/K 按头组织
+ → 对 Q/K 做相应归一化
+ → 应用 RoPE 位置编码
+ → 供后续 Attention 使用
+```
+
+融合尝试减少中间 Tensor 搬运及调用开销，但前提是替换保持所需的数值、布局和位置语义。epsilon、dtype、头维度、旋转形式等都可能影响匹配与支持，不能把“模型有 Attention”当作充分条件。
+
+upstream v0.23.0 的 `QKNormRoPEFusionPass` 把模式注册与对目标图应用模式分开，并在构造阶段使用 Fake 模式；它是理解这两类职责的[源码样本](https://github.com/vllm-project/vllm/blob/v0.23.0/vllm/compilation/passes/fusion/qk_norm_rope_fusion.py)，不是 Ascend 同名或相似实现的逐行替代。现场应以实际加载文件为准。
+
+### 4.3 为什么跟踪中也可能出现张量创建
+
+编译需要推导 Shape、dtype、device 和别名等信息。FakeTensor 可以描述这些性质而不持有真实数据；但执行路径还可能有真实输入准备、常量或后端初始化。不能笼统地说“编译一定不执行算子”，也不能说“出现算子接口就一定执行了设备 Kernel”。
+
+若在这个阶段遇到 `OnesLike` 或库加载失败，先确定调用点、Tensor 模式和加载域。算子选择与 Host/设备侧二进制的区别见 [AI Core/AICPU 的选择、加载与执行](../../../gpu/ascend-npu/06-PyTorch算子到AI-Core-AICPU的选择加载与执行.md)。完整启动上下文见 [启动画像与融合 Pass](./14-启动画像融合Pass与算子加载链路.md)。
+
+### 4.4 Ascend 的 QK 融合不是 upstream 样本的别名
+
+vLLM-Ascend v0.30.0 的 `qknorm_rope_fusion_pass.py` 使用 `QKNormRopeFusionPass` 和相应 Pattern，样本准备中存在 NPU Tensor 创建；`BasePattern.register` 再把模式交给匹配器及后端。应把这条路径与上面的 upstream Fake 模式样本区分开，不能据后者推断 Ascend 的注册完全不会触发设备准备。
+
+对应配置是 `ascend_compilation_config.fuse_qknorm_rope`，不是 `fuse_norm_quant`。开关开启仍不保证模式适用、匹配成功和设备执行成功。具体源码、条件与配置片段集中在[启动画像第 6 节](./14-启动画像融合Pass与算子加载链路.md#6-qk-norm-与-rope-融合要分三次判断)，避免把两个独立融合的排查方法混在一起。
 
 ## 5. Capture Size与Shape Bucket
 

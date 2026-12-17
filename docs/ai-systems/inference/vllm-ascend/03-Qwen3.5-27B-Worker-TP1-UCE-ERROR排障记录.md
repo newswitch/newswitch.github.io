@@ -177,6 +177,8 @@ AddRMSNormDynamicQuantPattern
 
 另外，堆栈位于 Pattern 注册和 `make_fx` 跟踪期间，只能证明编译器正在构造 Norm-Quant 融合匹配模式。即使模型权重最终是 BF16，这一融合模式也可能在初始化时被注册；因此不能反过来用这条堆栈证明模型一定加载了量化权重。
 
+注册、匹配和执行的系统解释见[启动画像与融合 Pass](./14-启动画像融合Pass与算子加载链路.md)。本案例保留 UCE、Norm-Quant 与原始环境的证据边界，不将其他日志中的 `OnesLike` 或 `libcpu_kernels.so` 错误拼接为本次事故的新根因。
+
 ### 3.3 异步执行会让 Python 堆栈发生偏移
 
 当前设置了 `TASK_QUEUE_ENABLE=1`，算子下发和设备执行可能是异步的。前一个算子在设备侧失败，错误可能到后续同步点或队列检查时才被抛出，于是 Python 堆栈看起来停在 `npu_add_rms_norm`。

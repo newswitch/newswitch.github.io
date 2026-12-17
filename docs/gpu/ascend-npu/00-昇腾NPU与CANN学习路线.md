@@ -27,16 +27,18 @@ Atlas服务器
 2. [Atlas 800I A2 与 Ascend 910B 软硬件架构](../servers/huawei-atlas/01-Atlas-800I-A2与Ascend-910B软硬件架构.md)
 3. [Ascend 910B AI Core、Cube、Vector、UB 与 HBM 执行路径](./03-Ascend-910B-AI-Core与片上存储执行路径.md)
 4. [CANN 软件栈组件与计算调用链](./04-CANN软件栈组件与计算调用链.md)
-5. [CANN 安装形态与环境隔离](./05-CANN安装形态版本证据与环境隔离.md)
-6. [PyTorch 后端选择与 torch-npu 适配](../../ai-systems/runtime/01-PyTorch后端选择CUDA与torch-npu适配.md)
-7. [昇腾容器运行时设备注入与权限边界](../driver-runtime/08-昇腾容器运行时设备注入与权限边界.md)
-8. [torch-npu 与 CANN 异步执行链路](../../ai-systems/inference/vllm-ascend/07-torch-npu与CANN异步执行链路.md)
-9. [CUDA、CANN、PyTorch 与推理框架版本兼容](../../ai-systems/inference/startup-troubleshooting/06-CUDA-CANN-PyTorch与推理框架版本兼容.md)
+5. [PyTorch 算子到 AI Core/AICPU：选择、加载与执行](./06-PyTorch算子到AI-Core-AICPU的选择加载与执行.md)
+6. [CANN 安装形态与环境隔离](./05-CANN安装形态版本证据与环境隔离.md)
+7. [PyTorch 后端选择与 torch-npu 适配](../../ai-systems/runtime/01-PyTorch后端选择CUDA与torch-npu适配.md)
+8. [昇腾容器运行时设备注入与权限边界](../driver-runtime/08-昇腾容器运行时设备注入与权限边界.md)
+9. [torch-npu 与 CANN 异步执行链路](../../ai-systems/inference/vllm-ascend/07-torch-npu与CANN异步执行链路.md)
+10. [CUDA、CANN、PyTorch 与推理框架版本兼容](../../ai-systems/inference/startup-troubleshooting/06-CUDA-CANN-PyTorch与推理框架版本兼容.md)
 
 完成这一阶段后，应能区分：
 
 - Atlas 服务器、Ascend NPU、HBM、HCCS 和 HCCL；
 - AI Core、AIC/AIV、Cube、Vector、Scalar、MTE、L0/L1/UB 与 Global Memory；
+- Host CPU、设备侧 AICPU、算子语义与实际 Kernel，以及 Host/设备侧加载域；
 - Driver/Firmware、CANN、torch-npu 和推理框架；
 - 容器逻辑设备、宿主机物理 NPU 和 Tensor Parallel Rank；
 - Python 错误观察点与异步设备首错。
@@ -49,6 +51,7 @@ Atlas服务器
 4. [ACLGraph 与 npugraph_ex 源码执行路径](../../ai-systems/inference/vllm-ascend/08-ACLGraph与npugraph_ex源码执行路径.md)
 5. [Qwen3.5 混合模型在 910B 上的内存结构](../../ai-systems/inference/vllm-ascend/09-Qwen3.5混合模型在910B上的内存结构.md)
 6. [HCCL、HCCS 与 TP 慢 Rank 故障排查](../../ai-systems/inference/vllm-ascend/12-HCCL-HCCS与TP慢Rank故障排查.md)
+7. [启动画像、融合 Pass 与算子加载](../../ai-systems/inference/vllm-ascend/14-启动画像融合Pass与算子加载链路.md)
 
 ## 3. 可观测性、容量与生产运维
 

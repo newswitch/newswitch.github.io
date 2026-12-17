@@ -40,6 +40,8 @@ Python / vLLM-Ascend / PyTorch
 
 Host CPU 负责 Python、请求解析、调度、图构建和 Runtime 调用。NPU 负责执行已下发的设备任务。因为下发与执行通常异步，真正的设备错误可能在后续同步、取结果或另一个 API 上才暴露。
 
+上面的链路专门展开 AI Core，不表示设备上的所有工作都使用 AI Core。AICPU 是另一类设备侧资源，与 Host CPU、AI Core 内的 Scalar 单元均不能混为一谈。任务选择与代码加载关系见[从 PyTorch 算子到 AI Core/AICPU](./06-PyTorch算子到AI-Core-AICPU的选择加载与执行.md)。
+
 ## 3. AI Core 的抽象组成
 
 CANN 公开文档把 AI Core 抽象为三类组件：
