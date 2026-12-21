@@ -10,6 +10,8 @@ categories: 云原生
 
 # Kubernetes GPU 集群学习路线
 
+如果集群已经运行，从资源名开始选择读法。看到 `aliyun.com/gpu-mem`，先读[共享显存单位与单卡碎片](./sharing/12-ACK共享GPU与cGPU显存计量和选卡.md)；想核对设备到底交给了哪个进程，读[kubelet 设备分配检查点](./device-management/10-kubelet设备分配检查点与进程对账.md)。需要把这两步接回模型发布和访问，读[算力集群运行原理](../../projects/ai-cluster-internals/00-统一学习路线.md)。
+
 组织资源与产品调度可继续阅读[Run:ai 资源管理与调度](./scheduling/run-ai/00-Runai资源管理与调度学习路线.md)。学习时区分配额资格、节点放置、设备分配、内核隔离和应用就绪，不把它们合并为一个“调度成功”。
 
 设备发现之后，可沿 [GPU 与 NPU 资源池化](./pooling/00-GPU-NPU资源池化学习路线.md)理解物理设备、逻辑份额、实例与进程之间的映射，再分别学习 NVIDIA 共享模式、昇腾 vNPU/vCANN-RT 与拓扑放置。统一纳管不等于统一显存或跨厂商混合执行。

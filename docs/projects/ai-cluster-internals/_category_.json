@@ -1,0 +1,9 @@
+{
+  "label": "AI 算力集群架构与运行原理",
+  "position": 4,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "projects/ai-cluster-internals/统一学习路线"
+  }
+}

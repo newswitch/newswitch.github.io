@@ -8,6 +8,8 @@ tags: [Kubernetes, 扩展, PartII, 学习路线]
 
 # Kubernetes Scheduler Framework 插件机制
 
+先确认谁在等待：任务还未出队时，看[ElasticQuota 与作业队列](./15-ElasticQuota与Koordinator和ACK任务队列.md)；已经创建 Pod、还没有绑定节点时，用[三台候选机的过滤与加权计算](../../../../projects/ai-cluster-internals/05-副本选址与调度打分.md)区分不满足硬条件和分数较低。
+
 > Scheduler Framework 插件机制让 Kubernetes 调度器具备真正的可编程化扩展能力，是实现 AI 原生、GPU 智能调度的基础，也是云原生架构师必备技能。
 
 ## 1. Scheduler Framework 插件开发与应用实践 {/* #scheduler-framework-插件开发与应用实践 */}
