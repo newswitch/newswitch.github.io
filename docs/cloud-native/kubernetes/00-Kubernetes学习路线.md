@@ -10,6 +10,18 @@ categories: 云原生
 
 # K8s 学习路线
 
+如果从 [Kubernetes 官方文档](https://kubernetes.io/docs/home/)过来，可以按下面五种目的选入口。这里沿技术问题组织内容，示例独立编写。官方任务中的命令和字段先对照目标集群版本，再判断是否依赖插件、特性门控和权限。
+
+| 要弄懂什么 | 官网入口 | 站内先从哪里读 |
+|---|---|---|
+| 谁负责把节点变成可用容量 | [Getting started](https://kubernetes.io/docs/setup/) | [集群纳管](./operations/cluster/05-多环境集群新增节点纳管与验收.md)与[托管和自建对照](../public-cloud/alibaba-cloud/ack/02-从ACK手册到自建集群.md) |
+| API 写成功后控制器如何得知变化 | [Concepts](https://kubernetes.io/docs/concepts/) | [版本与监听](./architecture/05-API对象版本与ListWatch.md) → [控制器实现](./extensions/development/05-client-go-informer源码分析.md) |
+| 跨命名空间访问为何失败 | [Tasks](https://kubernetes.io/docs/tasks/) | [DNS 分层检查](../../networking/kubernetes/service-routing/09-Pod域名解析与CoreDNS排障.md) → [Service](../../networking/kubernetes/service-routing/02-Service.md) |
+| 滚动发布时旧请求会不会断 | [Tutorials](https://kubernetes.io/docs/tutorials/) | [端点终止时间线](./pods-workloads/10-Pod终止与EndpointSlice摘流.md) |
+| 字段属于哪个版本、谁管理这项配置 | [Reference](https://kubernetes.io/docs/reference/) | [API 发现与 explain](./commands/01-kubectl配置发现与字段解释.md) → [变更与字段冲突](./commands/03-kubectl声明式变更与安全删除.md) |
+
+也可以沿一次失败的扩容来读：没有新 Pod，先看[准入配额](./scheduling/10-LimitRange默认值与ResourceQuota准入.md)；有 Pod 但没有节点，算[故障域](./scheduling/11-拓扑分布约束与故障域.md)和[节点供给](./operations/cluster/09-节点池与自动扩缩容.md)；绑定后拿不到地址，查[IPAM](../../networking/kubernetes/cni/05-Pod地址分配与IPAM容量.md)；跑过又消失，辨别[驱逐与 OOM](./pods-workloads/11-节点压力驱逐与OOM辨别.md)。如果连这些查询都开始排队，回到 [API 并发隔离](./architecture/06-APF请求排队与并发隔离.md)。
+
 本专栏按 **Part I · 基础架构与核心抽象 → Part II · 平台能力与生产实践 → Part III · 扩展机制与新范式** 组织。
 
 与 [Kubernetes GPU 集群专栏](../../gpu/cluster/00-Kubernetes-GPU集群学习路线.md) 可并行：本专栏打 K8s 底座，GPU 专栏侧重算力与推理。
@@ -27,6 +39,8 @@ categories: 云原生
 | [设计理念](./architecture/02-设计理念.md) | 分层与 API |
 | [Etcd 解析](./architecture/03-Etcd解析.md) | 存储与一致性 |
 | [资源对象](./architecture/04-资源对象.md) | 对象模型 |
+| [API 对象版本与 List-Watch](./architecture/05-API对象版本与ListWatch.md) | 观察进度、重连、冲突和字段归属 |
+| [APF 与 API 排队](./architecture/06-APF请求排队与并发隔离.md) | 优先级、并发席位与等待指标 |
 
 ### 1.2 开放接口 {/* #开放接口已完成 */}
 
@@ -52,6 +66,8 @@ categories: 云原生
 | [Pod Hook](./pods-workloads/07-Pod-Hook.md) | postStart / preStop |
 | [中断预算](./pods-workloads/08-Pod中断预算.md) | PDB 与自愿中断 |
 | [探针](./pods-workloads/09-存活与就绪探针.md) | Liveness / Readiness / Startup |
+| [终止与端点摘流](./pods-workloads/10-Pod终止与EndpointSlice摘流.md) | preStop、旧连接与终止时间线 |
+| [驱逐与 OOM](./pods-workloads/11-节点压力驱逐与OOM辨别.md) | 用事件和容器状态区分中断来源 |
 
 ### 1.4 集群资源管理 {/* #集群资源管理已完成 */}
 
@@ -67,6 +83,8 @@ categories: 云原生
 | [垃圾收集](./scheduling/07-垃圾收集.md) | GC |
 | [资源调度](./scheduling/08-资源调度.md) | 调度 |
 | [服务质量等级](./scheduling/09-服务质量等级.md) | QoS |
+| [默认请求与配额准入](./scheduling/10-LimitRange默认值与ResourceQuota准入.md) | 副本缺失、默认值与滚动峰值 |
+| [拓扑分布与故障域](./scheduling/11-拓扑分布约束与故障域.md) | minDomains、maxSkew 与接替条件 |
 
 ### 1.5 控制器 {/* #控制器已完成 */}
 
@@ -83,6 +101,7 @@ categories: 云原生
 | [Ingress 控制器](./controllers/08-Ingress控制器.md) | 入口 |
 | [HPA](./controllers/09-HPA.md) | 水平扩缩 |
 | [准入控制器](./controllers/10-准入控制器.md) | Admission |
+| [VPA](./controllers/11-VPA推荐更新模式与HPA协作.md) | 推荐值、更新方式与 HPA 协作 |
 
 ### 1.6 服务发现与路由 {/* #服务发现与路由已完成 */}
 
@@ -97,6 +116,7 @@ categories: 云原生
 | [Gateway API 推理扩展](../../networking/kubernetes/service-routing/06-Gateway-API推理扩展.md) | 推理扩展 |
 | [迁移到 Gateway API](../../networking/kubernetes/service-routing/07-迁移到Gateway-API.md) | 从 Ingress 迁移 |
 | [LoadBalancer 与 MetalLB](../../networking/kubernetes/service-routing/08-LoadBalancer与MetalLB地址通告.md) | VIP 分配、通告、转发与 Local 策略 |
+| [Pod DNS 与 CoreDNS](../../networking/kubernetes/service-routing/09-Pod域名解析与CoreDNS排障.md) | 跨命名空间解析、缓存与网络策略 |
 
 ### 1.7 身份与权限认证 {/* #身份与权限认证已完成 */}
 
@@ -224,6 +244,10 @@ categories: 云原生
 | [调度与资源管理](./operations/cluster/02-调度与资源管理.md) | 调度与资源 |
 | [集群生命周期管理](./operations/cluster/03-集群生命周期管理.md) | kubeadm 创建 / 升级 / 维护 |
 | [版本发布管理](./operations/cluster/04-版本发布管理.md) | 版本与发布 |
+| [新增节点](./operations/cluster/05-多环境集群新增节点纳管与验收.md) | 接入条件与验收 |
+| [kubeadm 高可用部署](./operations/cluster/06-kubeadm高可用集群部署实战.md) | 节点与控制面组件 |
+| [升级前检查与回退](./operations/cluster/07-Kubernetes生产集群升级前检查与故障回退.md) | API 与插件兼容性 |
+| [分层排障](./operations/cluster/08-Kubernetes常见故障分层定位与只读取证.md) | 只读证据与下一步判断 |
 | [节点池与自动扩缩容](./operations/cluster/09-节点池与自动扩缩容.md) | 从 KEDA、HPA 到节点组供给 |
 | [应用备份与跨集群恢复](./operations/cluster/10-应用备份与跨集群恢复.md) | 资源对象、快照、Velero 数据搬运 |
 
