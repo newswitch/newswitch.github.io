@@ -22,6 +22,8 @@ kubelet 进程重启时，容器不一定跟着退出。若设备管理器只记
 | ResourceName、DeviceIDs | 把资源键与设备 ID 关联，可按 NUMA 组织 | ID 一定等于设备序号或物理卡数 |
 | AllocResp | 保存插件分配响应相关数据 | 可以当作实时进程清单 |
 
+例如 `"DeviceIDs":{"-1":["B","D","F","H"]}` 中，外层的 `-1` 是没有已知拓扑分组的键，值数组才列出分给这个容器的设备。不能用这一行统计全机有几张卡。对比[故障与恢复两个窗口](../../../projects/ai-cluster-internals/06-从设备注册到用卡.md)，即使值数组不变，节点上报数量也可能已经恢复。
+
 ## 2. 从哪一层查
 
 优先使用授权的节点采集器查询 kubelet 的 PodResources gRPC 接口。Linux 常见套接字为 `/var/lib/kubelet/pod-resources/kubelet.sock`。`List` 可按命名空间、Pod 名和容器名查看分配；`GetAllocatableResources` 描述可分配集合，不是扣除已用后的余量。不要假定接口必有 Pod UID，应与同一时间的 API、CRI 对齐。
