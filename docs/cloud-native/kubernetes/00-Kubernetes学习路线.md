@@ -96,6 +96,7 @@ categories: 云原生
 | [Gateway API](../../networking/kubernetes/service-routing/05-Gateway-API.md) | Gateway API |
 | [Gateway API 推理扩展](../../networking/kubernetes/service-routing/06-Gateway-API推理扩展.md) | 推理扩展 |
 | [迁移到 Gateway API](../../networking/kubernetes/service-routing/07-迁移到Gateway-API.md) | 从 Ingress 迁移 |
+| [LoadBalancer 与 MetalLB](../../networking/kubernetes/service-routing/08-LoadBalancer与MetalLB地址通告.md) | VIP 分配、通告、转发与 Local 策略 |
 
 ### 1.7 身份与权限认证 {/* #身份与权限认证已完成 */}
 
@@ -107,6 +108,7 @@ categories: 云原生
 | [RBAC](./security/identity/03-RBAC.md) | 基于角色的访问控制 |
 | [SPIFFE](./security/identity/04-SPIFFE.md) | 工作负载身份 |
 | [SPIRE](./security/identity/05-SPIRE.md) | SPIFFE 运行时 |
+| [工作负载身份联邦](./security/identity/06-工作负载身份联邦与临时凭证.md) | OIDC、角色信任、临时凭证与轮换 |
 
 ### 1.8 网络 {/* #网络已完成 */}
 
@@ -114,9 +116,10 @@ categories: 云原生
 | --- | --- |
 | [本章导读](../../networking/kubernetes/cni/00-本章导读.md) | 章节引言与目录 |
 | [概述](../../networking/kubernetes/cni/01-概述.md) | 网络模型总览 |
-| [Flannel](../../networking/kubernetes/cni/02-Flannel.md) | 覆盖网络 |
-| [Calico](../../networking/kubernetes/cni/03-Calico.md) | 策略 / 非 Overlay |
+| [Flannel](../../networking/kubernetes/cni/02-Flannel.md) | 子网分配与不同转发后端 |
+| [Calico](../../networking/kubernetes/cni/03-Calico.md) | 路由、封装选择与网络策略 |
 | [Cilium](../../networking/kubernetes/cni/04-Cilium.md) | eBPF 网络 |
+| [Pod 地址与 IPAM](../../networking/kubernetes/cni/05-Pod地址分配与IPAM容量.md) | 地址池、弹性网卡、路由和跨节点通信 |
 
 ### 1.9 存储 {/* #存储已完成 */}
 
@@ -190,6 +193,8 @@ categories: 云原生
 | [Scheduler Framework](./extensions/03-scheduling/12-Scheduler-Framework插件.md) | 调度插件 |
 | [DRA](./extensions/03-scheduling/13-动态资源分配-DRA.md) | 动态资源分配 |
 | [GPU 与 AI 调度](./extensions/03-scheduling/14-GPU与AI调度.md) | GPU / AI |
+| [队列与配额](./extensions/03-scheduling/15-ElasticQuota与Koordinator和ACK任务队列.md) | ElasticQuota 与任务准入 |
+| [Koordinator 混部](./extensions/03-scheduling/16-Koordinator混部与资源回收.md) | 批资源、干扰、CPU 抑制和驱逐 |
 
 ### 2.4 多集群管理 {/* #多集群管理已完成 */}
 
@@ -219,6 +224,8 @@ categories: 云原生
 | [调度与资源管理](./operations/cluster/02-调度与资源管理.md) | 调度与资源 |
 | [集群生命周期管理](./operations/cluster/03-集群生命周期管理.md) | kubeadm 创建 / 升级 / 维护 |
 | [版本发布管理](./operations/cluster/04-版本发布管理.md) | 版本与发布 |
+| [节点池与自动扩缩容](./operations/cluster/09-节点池与自动扩缩容.md) | 从 KEDA、HPA 到节点组供给 |
+| [应用备份与跨集群恢复](./operations/cluster/10-应用备份与跨集群恢复.md) | 资源对象、快照、Velero 数据搬运 |
 
 ### 2.7 部署应用 {/* #部署应用已完成 */}
 
