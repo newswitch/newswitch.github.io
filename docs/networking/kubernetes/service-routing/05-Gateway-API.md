@@ -197,7 +197,7 @@ Route 引用其他 Namespace 的 Service 等后端，则需在目标 Namespace �
 两种许可不能互相替代，也不等于授予修改对方资源的 RBAC 权限。
 
 ```yaml
-apiVersion: gateway.networking.k8s.io/v1beta1
+apiVersion: gateway.networking.k8s.io/v1
 kind: ReferenceGrant
 metadata:
   name: allow-gateway-access
@@ -213,9 +213,131 @@ spec:
     name: production-api
 ```
 
+上例按[当前 ReferenceGrant 定义](https://gateway-api.sigs.k8s.io/reference/api-types/referencegrant/)书写。用 `kubectl get crd referencegrants.gateway.networking.k8s.io -o json | jq '.spec.versions[] | {name,served,storage}'` 查集群提供的版本，旧包可能只提供 v1beta1。`from` 允许的是来源命名空间中这一类资源，不能靠它只授权一条指定名称的路由。`to.name` 则把目标收窄到这一个 Service。
+
 ## 5. 路由绑定与限制机制 {/* #路由绑定与限制机制 */}
 
 路由绑定需满足 parentRefs、监听器允许、命名空间策略和主机名匹配等条件。可通过监听器配置主机名、命名空间和路由类型限制。
+
+### 5.1 Gateway 有地址，为什么一条路由仍然不可用
+
+假设 `infra/public` 的 HTTPS Listener 允许 `shop` 附加路由，`shop/orders` 的后端却是 `data/orders-api`。这里有两次独立授权：Listener 接受哪个命名空间的路由；后端命名空间是否允许这类跨空间引用。第一道通过不会自动通过第二道。
+
+```bash
+kubectl get gateway public -n infra -o json | jq '{addr:.status.addresses,conditions:.status.conditions,listeners:.status.listeners}'
+kubectl get httproute orders -n shop -o json |
+  jq '{generation:.metadata.generation,parents:[.status.parents[]? | {parentRef,controllerName,conditions}]}'
+kubectl get referencegrant -n data
+kubectl get endpointslice -n data -l kubernetes.io/service-name=orders-api
+```
+
+假设匹配该 parent 和控制器的状态如下，且 observedGeneration 与当前代次一致：
+
+```text
+Gateway    Programmed=True
+HTTPRoute  Accepted=True  ResolvedRefs=False  Reason=RefNotPermitted
+```
+
+先在 data 核对是否有 ReferenceGrant 允许来自 shop 的 HTTPRoute 引用对应 Service。不要先重启 Pod，也不要放宽所有命名空间。若引用已解析而网关仍返回错误，再检查目标 Service 端口、就绪端点、协议及真实请求的 SNI 和 Host。
+
+**问题：** 用 LoadBalancer 或 Ingress 能不能跳过这一步？
+
+**答案：** 三者分工不同。LoadBalancer Service 对接外部入口与端口转发，本身不表达 HTTP 路径。标准 Ingress 的 Service 后端在同一命名空间，路由生效依赖相应控制器。Gateway API 把监听器、路由和引用授权拆开，不应拿一个入口 IP 当成全部配置已生效的证据。按所安装的 [Gateway API 状态定义](https://gateway-api.sigs.k8s.io/reference/api-spec/)和控制器支持范围核实。
+
+### 5.2 用三份配置判断究竟缺哪一方的许可
+
+沿用 `infra/public → shop/orders → data/orders-api`，仅展示决定引用关系的字段。假定已有可用的 GatewayClass、控制器及 Service。为排除证书变量，这里只列 HTTP 监听器，HTTPS 的附加授权规则相同。
+
+```yaml
+# infra/public 的 spec.listeners 中的一项
+- name: web
+  protocol: HTTP
+  port: 80
+  hostname: orders.example.com
+  allowedRoutes:
+    namespaces:
+      from: Selector
+      selector:
+        matchLabels:
+          kubernetes.io/metadata.name: shop
+```
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: orders
+  namespace: shop
+spec:
+  parentRefs:
+  - name: public
+    namespace: infra
+    sectionName: web
+  hostnames: [orders.example.com]
+  rules:
+  - backendRefs:
+    - name: orders-api
+      namespace: data
+      port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata:
+  name: shop-orders
+  namespace: data
+spec:
+  from:
+  - group: gateway.networking.k8s.io
+    kind: HTTPRoute
+    namespace: shop
+  to:
+  - group: ""
+    kind: Service
+    name: orders-api
+```
+
+| 只改变一处 | 应检查哪一个对象 | 故障位置 |
+|---|---|---|
+| 将命名空间选择器改成只允许 `infra` | Gateway 的 `web` 监听器、路由对应的 parent | 路由不能附加；把标签贴到 HTTPRoute 上无效 |
+| 把授权对象放到 `shop` | 在 `data` 查授权 | 目标方没有批准引用；附加成功也可能 `ResolvedRefs=False` |
+| 把后端端口改为容器的 8080，Service 只暴露 80 | Service 的 `spec.ports[].port` | 授权正确但找不到该服务端口，不需要扩大权限 |
+| 保留所有配置，撤下最后一个健康副本 | EndpointSlice 和数据面 | 引用仍能解析，实际请求却可能失败 |
+
+**自测：** 如果 `orders` 还有另一个 parent 的 `Accepted=True`，能证明 `public/web` 已接收吗？
+
+不能。按控制器、parent 的命名空间与名称、`sectionName` 找到匹配项，再看条件中的 `observedGeneration` 是否跟得上这条路由。附加成功、引用能解析、代理已配置、后端能响应要逐层确认。参见[跨命名空间路由](https://gateway-api.sigs.k8s.io/guides/multiple-ns/)与[Kubernetes Gateway API 概念](https://kubernetes.io/docs/concepts/services-networking/gateway/)。
+
+### 5.3 引用失败与无可用端点，响应有什么区别
+
+沿用上面的订单服务。假设一条普通 HTTP 规则没有过滤器，两个后端权重分别是 90 和 10，只有后者跨命名空间。下面的比例描述大量请求下的分配语义，不是每十次一定有一次失败。
+
+| 故障 | 控制面看到什么 | 匹配这条规则的请求 |
+| --- | --- | --- |
+| 第二个引用缺少许可 | 对应 parent 可能仍接受附加，但 `ResolvedRefs=False`，检查 `RefNotPermitted` | 按规范，原本分给无效后端的份额应返回 500，不应把 90 份静默改成 100 份 |
+| 有许可，但第二个 Service 不存在 | 引用未解析，查 `BackendNotFound` | 同属无效后端，先纠正引用 |
+| 两个引用都能解析，第二个 Service 没有就绪端点 | 不必出现引用错误 | 规范建议给分到该后端的请求返回 503，实际行为看实现 |
+| 两个后端都能接流量，应用自己返回 503 | 资源条件可能全正常 | 对比网关访问日志中的上游地址、响应来源与应用日志 |
+
+这套判断针对 [Gateway API 的 HTTPBackendRef](https://gateway-api.sigs.k8s.io/reference/api-spec/main/spec/#httprouterule)，不应倒推所有代理的错误码。若应用接到请求后又去调用别的服务，入口看到的 503 可能来自下一跳，见[跨命名空间请求逐跳排障](../../../cloud-native/service-mesh/istio/04-production/15-跨命名空间请求逐跳排障.md)。
+
+### 5.4 同是引用 Service，放在父对象和后端有什么区别
+
+在支持 Gateway API Mesh 的实现中，HTTPRoute 还可以直接附着到 Service。下面只是 `spec` 中的父对象片段，**不是**把 Service 当成一个监听网关。
+
+```yaml
+parentRefs:
+  - group: ""
+    kind: Service
+    name: price
+    namespace: catalog
+    port: 80
+```
+
+- `parentRefs` 表示规则作用于“对谁发起的请求”。这里写核心 API 组和 Service 端口。路由也放在 `catalog` 时属于提供方路由，给访问该服务的客户端定义默认规则。
+- 若实现支持消费者路由，把它放在 `shop`，则只影响来自 `shop`、原目标为该服务的调用，不能替其他命名空间制定规则。跨空间的 Service 父引用不靠 ReferenceGrant 扩成全局规则。
+- `backendRefs` 表示命中后实际送往哪里，例如 `price-v2`。跨空间引用该后端仍要单独验证授权。引用许可也不会放开 NetworkPolicy 或授予调用者业务权限。
+
+先查实现对 Mesh、消费者路由和端口绑定的支持。只安装了入口控制器，即使能提交这种 HTTPRoute，也不表示应用出站流量经过它。参见 [ParentRefs 定义](https://gateway-api.sigs.k8s.io/reference/api-spec/main/spec/#commonroutespec)与[网格绑定设计](https://gateway-api.sigs.k8s.io/geps/gep-1294/)。
 
 ## 6. 策略附件系统 {/* #策略附件系统 */}
 
@@ -256,6 +378,49 @@ Gateway API 支持下游（客户端到网关）和上游（网关到后端服�
 
 排查时先看 `Accepted`、`ResolvedRefs`、`Programmed` 等适用状态与 `observedGeneration`，再检查真实请求。
 API 对象创建成功，不代表监听器、引用和数据面都已就绪。
+
+### 8.1 给 HTTPRoute 加一个请求头，就能传真实来源吗
+
+[请求头修改过滤器](https://gateway-api.sigs.k8s.io/guides/http-header-modifier/)能给匹配请求添加、设置或删除指定字段。下面仅为一条 `HTTPRoute` 规则内的片段：
+
+```yaml
+filters:
+  - type: RequestHeaderModifier
+    requestHeaderModifier:
+      set:
+        - name: X-Entry-Class
+          value: public
+```
+
+它表达的是一个固定入口标记。标准过滤器没有在这里定义从套接字读取对端地址、递归解析可信代理或展开 Nginx 变量的行为。把 `value` 写成 `$remote_addr`，不能跨控制器地取得真实 IP。
+
+迁移时分别查监听器如何接收连接、网关如何处理已有转发头、路由有无再覆盖、应用最终信谁。即使路由已经 Accepted，也要对照[两段连接的日志](./13-客户端真实IP与多级代理信任边界.md)。云实现示例见[ALB Gateway 的监听字段](../../../cloud-native/public-cloud/alibaba-cloud/ack/01-ACK控制面节点池网络存储身份与升级.md)，不要把这些字段直接当成 HTTPRoute 的标准字段。
+
+### 8.2 明明每秒都返回数据，为什么十秒就结束
+
+按 [HTTPRoute 超时定义](https://gateway-api.sigs.k8s.io/reference/api-types/httproute/#timeouts-optional)，以下是规则片段。先核对控制器支持情况；字段已进入标准发布渠道，不表示所有控制器都实现它。省略字段的行为也取决于实现。
+
+```yaml
+rules:
+  - matches:
+      - path:
+          type: PathPrefix
+          value: /reports
+    timeouts:
+      request: 25s
+      backendRequest: 10s
+    backendRefs:
+      - name: reports
+        port: 8080
+```
+
+- `request` 尽可能覆盖网关处理整次下游请求和响应的时间；实现也可以从请求体接收完开始计时。
+- `backendRequest` 从网关开始向某个后端发送请求，计到收完该次后端响应。不是相邻两次读取的最大间隔。
+- 例中后端第 1 秒开始持续输出，预计第 18 秒才结束。单次后端预算仍会在第 10 秒耗尽。若已向下游发送部分内容，不能指望收到一份新的完整 504 响应。
+
+两个有限值同时设置时，单次后端预算不得超过请求总预算。这两个字段本身不启用重试。假设对可安全重放的读取另有重试策略，首轮等待和退避已花 17 秒，整次请求只剩约 8 秒，第二轮不会重新得到完整的 25 秒。
+
+为长流路由单独考虑总时限、静默、取消与最大并发；将这些字段与[Nginx 相邻读取间隔](../../load-balancing-proxy/nginx/03-protocols/16-Nginx-WebSocket-SSE-gRPC-FastCGI与流式代理.md)及[Envoy 单流空闲](../../load-balancing-proxy/envoy/07-HTTP-gRPC-WebSocket与TCP-UDP协议代理.md)逐项比较。
 
 ## 9. 最佳实践 {/* #最佳实践 */}
 

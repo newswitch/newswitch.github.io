@@ -78,6 +78,19 @@ memoryManagerPolicy: None
 - **内存**：Linux 的 `Static` Memory Manager 给符合条件的 Guaranteed 工作负载提供拓扑提示。要核实 `reservedMemory`、系统预留和各域已有分配。调度请求、允许内存域和实际驻留页是三种数据。
 - **设备**：传统插件通过 `TopologyInfo` 表达设备邻近域，Device Manager 据此生成提示。如果缺失，CPU 和内存即使成功对齐，也不能证明卡在同域。共享显存单位还需先映射回物理卡。
 
+### 3.1 各自够用，为什么仍被拒绝
+
+按常见的 Linux 容器级配置推演，假设三位资源提供者都提供有效提示，以下是扣除系统预留和已分配资源后的联合快照。一份符合独占条件的容器需要 8 个逻辑 CPU、48 GiB 内存、两张卡：
+
+| 域 | 可独占 CPU | 可分配主存 | 同域设备 | 单独不满足哪一项 |
+|---|---:|---:|---:|---|
+| 0 | 12 | 32 GiB | 2 | 内存 |
+| 1 | 4 | 96 GiB | 2 | CPU |
+
+CPU 单域候选只有 0，内存单域候选只有 1，两张设备可以任选一域，三者没有共同单域。即使再加两张卡也不解决。如果域 1 释放四个合适的逻辑 CPU，或域 0 释放 16 GiB 合适的内存，才有机会通过；若还要求完整物理核、大页或特定设备，再做下一层过滤。这里的余量是资源管理器可分配的量，不是 `free` 的空闲值。
+
+对应配置分别见 [CPU Manager](https://kubernetes.io/docs/tasks/administer-cluster/cpu-management-policies/)、[Memory Manager](https://kubernetes.io/docs/tasks/administer-cluster/memory-manager/) 和 [Topology Manager](https://kubernetes.io/docs/tasks/administer-cluster/topology-manager/)。
+
 ## 4. 查的是哪一次失败
 
 ```bash

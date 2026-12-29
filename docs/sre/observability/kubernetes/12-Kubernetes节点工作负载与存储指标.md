@@ -166,6 +166,21 @@ min by (cluster, namespace, persistentvolumeclaim) (
 
 缺失卷统计可能是 CSI 不支持、卷类型不适用、未挂载或采集出错；不能认为 0% 使用。Bound 仅说明控制面绑定完成，无法证明后端 I/O 正常、挂载成功或数据库数据一致。
 
+### 7.2 PVC 还剩一半，为什么节点却报磁盘压力
+
+例如 PVC 剩 500 GiB，运行时的镜像文件系统剩 96 GiB，而存放节点日志的根文件系统只有 8 GiB。**这三份空间不能相互抵扣。** 如果 PVC 后端是共享存储，节点日志甚至不经过它。
+
+先按[节点指标数据来源](https://kubernetes.io/docs/reference/instrumentation/node-metrics/)区分 `kubectl top` 与 kubelet Summary API，再用 [Summary 统计结构](https://kubernetes.io/docs/reference/kubelet-api/stats.v1alpha1/)选择字段：
+
+| 要回答的问题 | 观察项 | 缺失或异常时 |
+| --- | --- | --- |
+| 哪个文件系统快满了 | `node.fs`、`node.runtime.imageFs`、可选的 `node.runtime.containerFs` | 用挂载点和设备核实是否指向同一文件系统 |
+| 是空间还是文件数不够 | `availableBytes / capacityBytes`、`inodesFree / inodes` | 分母无效或统计缺失时显示未知，不填 0 |
+| 哪个 Pod 的本地用量上升 | 按 `podRef.uid` 对齐 `ephemeral-storage.usedBytes` | 新旧 UID 分开，不能按同名 Pod 连一条趋势 |
+| 是哪个目录变大 | 容器 `rootfs`、`logs` 和匹配卷名的 `volume` | 检查挂载来源、采样时间和未归入 Pod 的节点级写入 |
+
+告警图保留节点、文件系统角色、实际设备和采样新鲜度。如果多个角色指向同一文件系统，只计一次容量。不要用 `capacityBytes - usedBytes` 随意替代 `availableBytes`：在某些统计对象上，`usedBytes` 只统计该任务的用量。见[同一快照按容器与卷拆账的完整查询](../../../storage/kubernetes/volumes/13-节点临时存储计量与磁盘空间追查.md)。
+
 ## 8. 告警与故障关联
 
 | 应呼叫/预警的现象 | 必要上下文 | 第一层检查 |

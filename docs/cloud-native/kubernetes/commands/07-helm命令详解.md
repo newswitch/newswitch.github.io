@@ -58,6 +58,8 @@ kubectl apply --dry-run=server -f rendered.yaml
 
 ## 4. 安装与升级 `[W]`
 
+下面是两种写操作示例，按需选用。使用 Helm 4 语法；旧脚本中的 `--atomic` 和 `--force` 不要机械复制。先用 `helm upgrade --help` 核实客户端能力。
+
 ```bash
 helm install inference oci://registry.example.com/charts/inference \
   --version 2.4.1 -n ai-prod --create-namespace \
@@ -65,23 +67,37 @@ helm install inference oci://registry.example.com/charts/inference \
 
 helm upgrade --install inference oci://registry.example.com/charts/inference \
   --version 2.4.1 -n ai-prod \
-  -f values-prod.yaml --atomic --timeout 10m
+  -f values-prod.yaml --rollback-on-failure --timeout 10m
 ```
 
-关键参数：`--wait` 等待 Kubernetes 就绪条件；`--wait-for-jobs` 还等待 Job；`--atomic` 在失败时回滚/清理；`--cleanup-on-fail` 清理本次升级新建资源；`--reuse-values` 复用旧值，容易携带已废弃配置；`--reset-values` 回到 Chart 默认；`--force` 可能采用替换策略并造成中断。
+按 [Helm 4 升级参数](https://helm.sh/docs/helm/helm_upgrade/) 逐项看：
+
+- `--wait` 单独使用时选择 watcher 等待策略，省略时通常只等钩子；配合 `--wait-for-jobs` 可等待普通 Job。这里的等待范围不是全部应用状态。
+- `--rollback-on-failure` 在升级失败时尝试退回之前成功的发布，默认启用 watcher 等待。首次安装没有历史成功版本可恢复。`--cleanup-on-fail` 针对本次升级中新建的资源，两者不是同一操作。
+- `--reuse-values` 可能带回废弃参数；`--reset-values` 从 Chart 默认值重新合并。`--force-conflicts` 涉及服务端应用的字段冲突，`--force-replace` 采取替换更新，风险不同，不用它们掩盖管理权冲突。
 
 等待成功不等于业务 SLO 正常。CRD 的升级/删除、Hook、不可变字段和数据库迁移必须单独设计。
 
 ## 5. Release 证据、测试与回滚
 
 ```bash
-helm list -n ai-prod --all
-helm status inference -n ai-prod --show-resources
+helm list -n ai-prod
+helm status inference -n ai-prod
 helm history inference -n ai-prod
 helm get values inference -n ai-prod --all
 helm get manifest inference -n ai-prod
 helm get hooks inference -n ai-prod
+```
+
+[Helm 4 列表](https://helm.sh/docs/helm/helm_list/)默认包含各状态，注意命名空间和分页。读取 Values、Manifest、Hook 可能暴露敏感配置，仅在授权环境使用，分享时要脱敏。
+
+接下来是两种独立写操作，测试可能创建工作负载；回退前须确认历史修订号和数据兼容性：
+
+```bash
 helm test inference -n ai-prod --logs --timeout 10m
+```
+
+```bash
 helm rollback inference 11 -n ai-prod --wait --timeout 10m
 ```
 
@@ -91,6 +107,11 @@ helm rollback inference 11 -n ai-prod --wait --timeout 10m
 
 ```bash
 helm uninstall inference -n ai-prod --dry-run
+```
+
+下面才是会删除资源的命令。`--keep-history` 保留的是发布记录，不是运行中的实例。
+
+```bash
 helm uninstall inference -n ai-prod --wait --timeout 10m --keep-history
 ```
 
@@ -119,6 +140,36 @@ helm push inference-2.4.1.tgz oci://registry.example.com/charts
 | 回滚失败 | 不可变字段、Hook、外部迁移、历史 Chart/镜像不可用 |
 | Values 未生效 | 合并优先级、类型、数组覆盖、模板是否实际引用 |
 | CRD 没升级 | Helm 对 `crds/` 生命周期有特殊处理，按 Chart 文档独立管理迁移 |
+
+### 8.1 升级控制器后，新字段为什么仍被拒绝
+
+例如安装一个带自定义资源的存储插件。Chart 有三组独立状态：Release 保存的模板和参数、API Server 已登记的 CRD、控制器与 Webhook 正在运行的版本。先在有权限的环境核对：
+
+```bash
+helm history storage-driver -n storage-system
+helm show crds ./storage-driver
+kubectl get crd datasets.example.org -o jsonpath='{.spec.versions[*].name}{" / "}{.status.storedVersions}{"\n"}'
+kubectl get deploy -n storage-system -o wide
+```
+
+以上名称是示例。`helm show crds` 读取本地包，不是查询在线 CRD。按 [Helm 的 CRD 管理规则](https://helm.sh/docs/chart_best_practices/custom_resource_definitions/)，放在 `crds/` 中的定义有特殊安装顺序，已存在的定义不会因普通升级而自动更新。还要检查是否由独立 Chart 或外部流程接管；不能把这个规则套到所有模板化安装方式上。
+
+若发布记录为 deployed，新控制器也已就绪，先比较在线 schema 是否接受该字段、目标版本是否 served、转换服务是否可达，再核对控制器是否真的处理该字段。反向回滚 Deployment 也不会自动把已经写入的新格式对象转换回旧格式。涉及存储版本变更时，先验证旧控制器能读写、转换服务可用并有可恢复备份，不能靠删除 CRD 解决版本冲突。
+
+### 8.2 历史修订能找到，为什么不能直接回滚
+
+假设修订 11 的程序只认识 v1，修订 12 开始使用 v2。按下列次序对照，前两条读取发布历史，第三条读取集群实际注册状态：
+
+```bash
+helm history db-controller -n db-system
+helm get manifest db-controller -n db-system --revision 11
+kubectl get crd databases.example.com -o json |
+  jq '{versions:[.spec.versions[]|{name,served,storage}],recorded:.status.storedVersions}'
+```
+
+历史清单能帮助定位当时的工作负载和镜像，但不能据此推断程序支持的 API，更不能推断 CRD 的历史副本已随之备份。若 `v1.served=false`，旧程序可能连资源都列不出。若仍提供 v1，也要验证新字段经旧客户端回写后能保留。尤其要检查转换服务是否与控制器在同一部署，避免把唯一能读历史对象的程序同时换掉。
+
+参见[版本往返与存储迁移](../architecture/08-CRD版本转换与存储迁移.md)、[Helm 回退命令](https://helm.sh/docs/helm/helm_rollback/)及[卸载边界](https://helm.sh/docs/helm/helm_uninstall/)。
 
 ## 9. 掌握标准
 

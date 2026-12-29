@@ -25,6 +25,8 @@ Argo Workflows 是运行在 Kubernetes 上的工作流编排引擎，用 Workflo
 | 9 | [事件、CI、Argo CD 与系统边界](./09-事件CI-ArgoCD与系统边界.md) | 串联事件、构建、任务与交付 |
 | 10 | [AI Infra 批处理综合项目](./10-AI-Infra批处理综合项目.md) | 编排数据准备、GPU 推理和评估 |
 
+跨章节案例：[报表为什么晚了七分钟](../../cloud-native/kubernetes/controllers/12-批任务从触发到结果提交.md)。比较 CronJob 和 CronWorkflow 两种入口，追踪从计划时间到结果可见的全过程。
+
 ## 2. 正式版本与旧模板 {/* #正式版本与旧模板 */}
 
 2026-12-03 的正式补丁为 4.1.7。本路线的执行模型仍成立，但从 3.x 升级时，

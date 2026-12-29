@@ -389,6 +389,21 @@ tenant_id / request_id / trace_id
 
 没有这些关联信息时，只能看到“12:03 GPU 低利用率”和“12:03 请求变慢”，难以证明因果关系。
 
+### 15.1 API 进程和引擎进程不共用编号怎么办
+
+最有用的一行日志往往在任务交接处。下面是自行设计的日志字段示意，不是推理框架默认输出：
+
+```text
+api     accepted         request=r52 attempt=a3 engine=boot9 task=e83
+engine  started          engine=boot9 task=e83
+api     cancel_requested request=r52 attempt=a3 engine=boot9 task=e83
+engine  removed          engine=boot9 task=e83 reason=cancelled
+```
+
+API 先分配本地编号，不代表引擎已经接收。若提交后只能知道“已发出”，就记 `submitted`；有明确受理回执，才能记 `accepted`。回执丢失时保留未知状态，按原映射核对，不凭超时重复下发。取消同理。
+
+采集侧为两端分别补充集群、Pod UID 和容器实例。API 与引擎若在不同 Pod，不能把 API 的身份复制给引擎。映射到 GPU 时还要知道该次执行的并行组与进程存活区间；共享批次中的卡级负载不是某一个请求独占的用量。详见[三次尝试怎样对上一个任务](../../sre/observability/kubernetes/13-从入口请求到容器实例与推理任务的日志追踪.md)。
+
 ## 16. 五种典型故障怎样沿链路定位
 
 ### 16.1 立即返回 401/403/429

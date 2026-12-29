@@ -59,17 +59,35 @@ location /download/ {
 
 ## 4. 真实客户端地址
 
-只有来自可信代理的转发头才能信任：
+先查网络边界。示例只允许内部网关 `10.244.1.8` 直连本监听，它会追加上一跳的地址。边缘代理 `192.0.2.10` 会清洗外部转发头，再写入它看到的客户端。下列片段放在对应的 `server` 中，需要已编译 HTTP RealIP 模块。地址为教学示例，实际按受控代理清单维护，不能直接信任整个私网、节点段或 Pod 段。
 
 ```nginx
-set_real_ip_from 10.0.0.0/8;
+set_real_ip_from 10.244.1.8;
+set_real_ip_from 192.0.2.10;
 real_ip_header X-Forwarded-For;
 real_ip_recursive on;
 ```
 
-若 Nginx 可被公网绕过直连，攻击者可以自行发送 `X-Forwarded-For`。应通过网络策略限制只允许可信 LB 访问，并验证 Header 清洗规则。
+`set_real_ip_from` 表示认可其提供的地址信息，不会自动阻止其他来源连入。还要在网络侧限制直连者。对照 [HTTP RealIP 模块](https://nginx.org/en/docs/http/ngx_http_realip_module.html)，设来访对端为网关，头的内容是 `198.51.100.23, 192.0.2.10`：
 
-PROXY Protocol 由连接前缀传递地址，不是普通 HTTP Header；监听端和上游 LB 必须同时启用，否则会出现协议解析失败或伪造风险。
+| 配置 | `$remote_addr` 的结果 | 原因 |
+|---|---|---|
+| 直接对端不受信 | `10.244.1.8` | 不根据这份头改写 |
+| 直接对端受信，递归关闭 | `192.0.2.10` | 取头里最后一个地址 |
+| 按上例递归，两个代理都受信 | `198.51.100.23` | 从右向左跳过已知代理，找到第一个不受信的地址 |
+
+保留原始连接对端和解析结果，才能解释限流桶为什么发生变化。下面第一段放在 `http`，第二段放在对应的 `server`，只记录必要字段，示例路径需与部署环境匹配。
+
+```nginx
+# http
+log_format origin 'peer=$realip_remote_addr selected=$remote_addr '
+                  'status=$status upstream=$upstream_status';
+
+# server
+access_log /var/log/nginx/origin.log origin;
+```
+
+若地址限流使用 `$binary_remote_addr`，要核对实际参与计算的地址，不要拿整串 `$http_x_forwarded_for` 做键。出现 429 时还要分清本层拒绝与上游返回：状态码本身不能指明是哪一层限流。参见[代理链与共享限流桶](../../../kubernetes/service-routing/13-客户端真实IP与多级代理信任边界.md)。连接前缀的处理另见[PROXY Protocol](../03-protocols/18-Nginx-Stream-TCP-UDP-TLS-Preread与PROXY-Protocol.md)。
 
 ## 5. Basic Auth 与外部鉴权
 

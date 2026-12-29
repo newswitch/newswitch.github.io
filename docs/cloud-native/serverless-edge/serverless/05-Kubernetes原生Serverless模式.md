@@ -14,6 +14,49 @@ tags: [Kubernetes, Serverless, PartIII, 学习路线]
 
 Kubernetes 虽非为 Serverless 场景而生，但凭借其强大的控制器和扩展机制，已能实现许多 Serverless 的核心特性。本章将详细介绍如何通过 Kubernetes 原生功能构建 Serverless 工作负载，并结合最佳实践进行总结。
 
+### 1.1 普通 Service 能唤醒零副本的 Deployment 吗
+
+只给 Deployment 配一个选择器匹配的 ClusterIP Service，再把期望副本数改成零。Service 地址通常还在，但没有可接收新流量的就绪业务端点，Service 本身不会记录请求并回写 Deployment。连接可能失败或超时，不能据此预言固定的 HTTP 状态码。
+
+```bash
+kubectl -n demo get deploy quote -o json | jq '
+  {target:.spec.replicas,ready:.status.readyReplicas,labels:.spec.template.metadata.labels}'
+kubectl -n demo get svc quote -o json | jq '
+  {ip:.spec.clusterIP,selector:.spec.selector,ports:.spec.ports}'
+kubectl -n demo get endpointslice -l kubernetes.io/service-name=quote -o wide
+```
+
+若期望是 0，先问哪个控制器负责从零唤醒；若期望是 3、Ready 是 0，先查副本创建与启动；若已有三个 Ready Pod 却没有对应端点，对照选择器、命名空间和端口。这里读的是普通 Service，不能用 Knative 的代理端点来解释。见[暴露应用](https://kubernetes.io/docs/tutorials/kubernetes-basics/expose/expose-intro/)与[扩展副本](https://kubernetes.io/docs/tutorials/kubernetes-basics/scale/scale-intro/)。
+
+### 1.2 四种工作，四个触发点
+
+| 输入 | 由谁观察 | 副本为零时，输入在哪里 |
+|---|---|---|
+| 已有 Web 副本的 CPU | 资源指标链路与 HPA | 普通 CPU 型 HPA 没有业务进程可以采样 |
+| 消息队列待处理数 | KEDA 的 scaler 与控制器 | 在外部队列，能否保留取决于队列策略 |
+| 一条要求同步响应的 HTTP 请求 | Knative 入口和 Activator，或另行部署的 HTTP 拦截层 | 有限等待，客户端可能先放弃 |
+| 每晚一次汇总 | CronJob 控制器按计划创建 Job | 时间到了才创建执行对象，不需要上一次的 Pod 存活 |
+
+HPA、Job、CronJob 是 Kubernetes API 的一部分；KEDA 和 Knative 需要另行部署。不要用“原生模式”推导出集群一定具备所有 CRD。
+
+### 1.3 期望数已经是三，为什么仍然只有两个后端
+
+沿 `Deployment → ReplicaSet → Pod` 读对象。下面是假设标签为 `app=quote` 的普通 Deployment，先用属主 UID 排除同名重建和同标签的其他服务。
+
+```bash
+kubectl -n demo get deploy quote -o json | jq '
+  {uid:.metadata.uid,want:.spec.replicas,created:.status.replicas,
+   updated:.status.updatedReplicas,ready:.status.readyReplicas}'
+kubectl -n demo get rs,pods -l app=quote -o json | jq '
+  .items[] | {name:.metadata.name,uid:.metadata.uid,
+   owner:[.metadata.ownerReferences[]? | select(.controller==true) | .uid],
+   desired:.spec.replicas,phase:.status.phase}'
+```
+
+假设新旧 ReplicaSet 目标分别为 2 和 1，且属于同一个 Deployment。旧的一份就绪，新的一份就绪，另一份 Pending。此时三个 Pod 都存在，只有两个能接流。若新 ReplicaSet 的目标为 2 但只出现一份，先查它的 `FailedCreate` 事件；若两份都已出现，才继续查调度和就绪。不要向旧 ReplicaSet 手工补副本来对冲上层控制器的发布目标。
+
+普通发布用 ReplicaSet 维持副本，Service 按标签选取后端。Knative 的流量权重则是额外的版本路由规则。参见 [Deployment](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)、[ReplicaSet](https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/) 和[切流与回退](./03-Knative-Serving.md)。
+
 ## 2. HPA：自动扩缩容控制器 {/* #hpa自动扩缩容控制器 */}
 
 HPA（Horizontal Pod Autoscaler）是 Kubernetes 内置的自动扩缩容控制器，能够根据资源利用率或自定义指标自动调整 Pod 副本数量，实现弹性伸缩。
@@ -165,43 +208,21 @@ spec:
 
 ## 3. KEDA：事件驱动自动扩缩容 {/* #keda事件驱动自动扩缩容 */}
 
-KEDA（Kubernetes Event-driven Autoscaling）是基于事件的自动扩缩容解决方案，支持 50+ 种事件源，能实现 Pod 从 0 到 N 的弹性伸缩。
+以 ScaledObject 控制 Deployment 为例，ScaledObject 是**配置**，不是让消息流经的进程。消费者仍自己读队列、做业务提交并确认。
 
 ```mermaid
-graph TD
-    subgraph "事件源"
-        KAFKA["Apache Kafka"]
-        RABBITMQ["RabbitMQ"]
-        AWS_SQS["AWS SQS"]
-        CRON["Cron 定时器"]
-        REDIS["Redis 列表"]
-        MYSQL["MySQL"]
-        POSTGRESQL["PostgreSQL"]
-    end
-
-    subgraph "KEDA 核心"
-        SCALED_OBJECT["ScaledObject<br/>扩缩容配置"]
-        METRICS_ADAPTER["Metrics Adapter<br/>指标转换"]
-        HPA["Horizontal Pod Autoscaler"]
-    end
-
-    subgraph "工作负载"
-        DEPLOYMENT["Deployment"]
-        PODS["Pod 实例<br/>0 到 N"]
-    end
-
-    KAFKA --> SCALED_OBJECT
-    RABBITMQ --> SCALED_OBJECT
-    AWS_SQS --> SCALED_OBJECT
-    CRON --> SCALED_OBJECT
-
-    SCALED_OBJECT --> METRICS_ADAPTER
-    METRICS_ADAPTER --> HPA
-    HPA --> DEPLOYMENT
-    DEPLOYMENT --> PODS
+flowchart TD
+  O["ScaledObject：目标、阈值与触发器"] -.-> K["KEDA 控制器与 scaler"]
+  Q["外部队列"] -->|"待处理量"| K
+  K -->|"从零激活、空闲回零"| D["Deployment 的 scale"]
+  K -->|"外部指标"| M["KEDA 指标服务"]
+  M --> H["配套 HPA"]
+  H -->|"活跃阶段调副本"| D
+  D --> P["消费者 Pod"]
+  Q -->|"业务消息"| P
 ```
 
-![KEDA 事件驱动扩缩容架构](/images/k8s/serverless/kubernetes-patterns/85924c427b422d4d66e2a4e042540680.svg)
+若外部指标不可读取，不要把查询错误解释成空队列。对照 ScaledObject 条件、生成的 HPA 与实际消费者。如果两个 HPA 都盯着同一个对象，就先解决控制权冲突。
 
 ### 3.1 KEDA 安装与配置 {/* #keda-安装与配置 */}
 
@@ -251,9 +272,13 @@ spec:
             periodSeconds: 60
 ```
 
+上例只声明伸缩器，目标 Deployment 要预先存在于同一命名空间。假设消费组总积压 120 条，`lagThreshold=10`，粗算需要 12 个消费者。若主题只有 4 个分区、每个副本一个同组消费者，默认不启用空闲消费者时，不能期待 12 个副本并行读这 4 个分区。即使 4 份已经起来，若 120 条都在同一个热点分区，瓶颈仍在一份消费者。还要区分从未提交过偏移量和真实积压为零。
+
+`pollingInterval` 对从零激活的检查尤其重要；`cooldownPeriod` 主要影响回零；多副本降到较少副本还要看 HPA 的稳定窗口。具体见 [Kafka scaler](https://keda.sh/docs/2.21/scalers/apache-kafka/) 和 [HPA 的事件唤醒分析](../../kubernetes/controllers/09-HPA.md)。
+
 ### 3.3 其他事件源与定时扩缩容 {/* #其他事件源与定时扩缩容 */}
 
-KEDA 支持 RabbitMQ、Cron、HTTP、Redis 等多种事件源，配置方式类似。
+RabbitMQ、Cron 和 Redis 分别观察队列、时间窗与列表等信号。若要保留同步 HTTP 请求，还需要 [HTTP Add-on](https://keda.sh/http-add-on/) 等拦截组件及对应流量路径；安装 KEDA 核心不会自动接管现有 Service 的请求。
 
 ## 4. Job 与 CronJob：批处理与定时任务 {/* #job-与-cronjob批处理与定时任务 */}
 
@@ -369,45 +394,38 @@ spec:
 
 ## 5. 工作队列与异步处理模式 {/* #工作队列与异步处理模式 */}
 
-通过 Redis、RabbitMQ 等队列结合 KEDA，实现事件驱动的异步消费。
+假设已有生产者向 Redis 的 `job-queue` 列表写入，以下示例展示伸缩器与消费者，使用同一命名空间中已创建的 `redis-credentials` Secret。伸缩器连接 Redis 的凭据与消费者自己的连接配置分别生效。示例镜像和地址需按环境替换。
 
 ```yaml
-# 生产者 Deployment
-apiVersion: apps/v1
-kind: Deployment
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
 metadata:
-  name: job-producer
+  name: redis-auth
+  namespace: serverless
 spec:
-  replicas: 1
-  template:
-    spec:
-      containers:
-      - name: producer
-        image: job-producer:latest
-        env:
-        - name: REDIS_URL
-          value: "redis://redis.serverless.svc.cluster.local:6379"
-
+  secretTargetRef:
+    - parameter: password
+      name: redis-credentials
+      key: password
 ---
-# 消费者 Deployment + KEDA
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:
   name: redis-consumer-scaler
+  namespace: serverless
 spec:
   scaleTargetRef:
     name: job-consumer
   minReplicaCount: 0
   maxReplicaCount: 20
   triggers:
-  - type: redis-lists
+  - type: redis
     metadata:
       address: redis.serverless.svc.cluster.local:6379
       listName: job-queue
       listLength: "5"
     authenticationRef:
       name: redis-auth
-      kind: Secret
 
 ---
 # 消费者 Deployment
@@ -415,22 +433,36 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: job-consumer
+  namespace: serverless
 spec:
+  selector:
+    matchLabels:
+      app: job-consumer
   template:
+    metadata:
+      labels:
+        app: job-consumer
     spec:
       containers:
       - name: consumer
-        image: job-consumer:latest
+        image: registry.example.com/jobs/consumer:v1
         env:
         - name: REDIS_URL
-          value: "redis://redis.serverless.svc.cluster.local:6379"
+          valueFrom:
+            secretKeyRef:
+              name: redis-credentials
+              key: url
         - name: QUEUE_NAME
           value: "job-queue"
 ```
 
+[KEDA Redis Lists](https://keda.sh/docs/2.21/scalers/redis-lists/) 的 `authenticationRef` 引用 TriggerAuthentication，由后者映射 Secret。假如列表长 23，目标每份 5 条，简化估算约 `ceil(23/5)=5` 份；若已经取走 20 条但还没做完，列表只剩 3 条，监控却可能低估在途工作。伸缩器观察列表长度，不替消费者保留任务。要考虑领取后崩溃如何重新认领、重投是否重复写、终止时如何停止领取。
+
+同一份工作若改用 [ScaledJob](https://keda.sh/docs/2.21/reference/scaledjob-spec/)，控制器创建的是 Job；实际处理哪条消息仍由任务程序决定。不要把创建 Job 的次数当成完成的业务数。
+
 ## 6. Serverless 存储模式 {/* #serverless-存储模式 */}
 
-Serverless 工作负载常用临时存储（emptyDir）或外部对象存储（如 MinIO、S3）实现数据持久化。
+`emptyDir` 可在同一 Pod 内跨容器重启保留临时文件，但不能跨 Pod 重建。缩零之后还要读取的结果应在确认任务前提交到持久化存储，并保留可核对的对象版本或校验信息。
 
 ### 6.1 临时存储卷示例 {/* #临时存储卷示例 */}
 
@@ -440,7 +472,13 @@ kind: Deployment
 metadata:
   name: temp-storage-app
 spec:
+  selector:
+    matchLabels:
+      app: temp-storage-app
   template:
+    metadata:
+      labels:
+        app: temp-storage-app
     spec:
       containers:
       - name: app
@@ -461,7 +499,13 @@ kind: Deployment
 metadata:
   name: object-storage-app
 spec:
+  selector:
+    matchLabels:
+      app: object-storage-app
   template:
+    metadata:
+      labels:
+        app: object-storage-app
     spec:
       containers:
       - name: app
@@ -486,20 +530,16 @@ spec:
 为保障 Serverless 工作负载的稳定性，需关注 HPA、KEDA、Job 等对象的状态与事件。
 
 ```bash
-# HPA 状态与事件
-kubectl get hpa
-kubectl describe hpa <hpa-name>
-kubectl get events --field-selector involvedObject.kind=HorizontalPodAutoscaler
+# 先列出实际对象，以下名字按示例填写，需用当前环境的查询结果替换
+kubectl -n serverless get hpa,scaledobjects.keda.sh,jobs
+kubectl -n serverless describe hpa keda-hpa-redis-consumer-scaler
+kubectl -n serverless get events --field-selector involvedObject.kind=HorizontalPodAutoscaler
+kubectl -n serverless describe scaledobject redis-consumer-scaler
+kubectl get apiservice v1beta1.external.metrics.k8s.io
 
-# KEDA ScaledObject 状态
-kubectl get scaledobject
-kubectl describe scaledobject <name>
-kubectl get metrics
-
-# Job 状态与日志
-kubectl get jobs
-kubectl describe job <job-name>
-kubectl logs job/<job-name>
+# 一次性任务：先查事件，再读任务日志
+kubectl -n serverless describe job data-processor-job
+kubectl -n serverless logs job/data-processor-job
 ```
 
 ## 8. 最佳实践 {/* #最佳实践 */}
@@ -508,7 +548,7 @@ kubectl logs job/<job-name>
 
 ### 8.1 HPA 配置优化 {/* #hpa-配置优化 */}
 
-- 选择合适的指标（如请求延迟优于 CPU）
+- 选择增加副本确实可以缓解的指标，依赖变慢造成的延迟未必适合驱动扩容
 - 设置合理的副本上下限，避免冷启动和资源浪费
 - 优化扩缩容行为，防止抖动
 

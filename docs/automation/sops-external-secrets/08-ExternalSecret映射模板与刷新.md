@@ -34,9 +34,41 @@ tags: [External Secrets Operator, ExternalSecret, Template, Refresh, Kubernetes]
 环境变量通常在进程创建时注入，不会因 Secret 已更新而自动改值；卷文件更新也不等于进程已经重新打开它。
 因此“Ready=True”不能单独证明业务正在使用新凭据，见 [工作负载轮换](./09-Kubernetes工作负载轮换与一致性.md)。
 
+### 3.2 远端刚刚从 V41 变为 V42，谁来触发下一次读取
+
+假设下面第 8 节的对象刚在 10:00 同步成功，远端在 10:01 修改。对象本身和目标 Secret 都没有其他变化。按 [ESO 刷新策略](https://external-secrets.io/latest/api/externalsecret/)，分别推演：
+
+| 声明 | 10:02 还看到 V41 是否异常 | 如何继续判断 |
+|---|---|---|
+| `Periodic`，间隔 `1h` | 正常，可能尚未到下一周期 | 比较实际刷新时间、队列等待和失败重试；11:00 是估计，不是承诺 |
+| `Periodic`，间隔 `0s` | 不能期待周期更新 | 零表示只作初次创建，不是连续拉取 |
+| `OnChange` | 远端变更本身不触发 | 检查 ExternalSecret 的 metadata 或 spec 是否有变更，缩短间隔无效 |
+| `CreatedOnce` | 初次同步后不会因源数据变化定时刷新 | 目标被修改或删除可能触发修复，删除重建声明也可能再次同步；不是不可变性保证 |
+
+先确认安装的 CRD 与控制器版本。以下命令只展示第 8 节声明的策略、时间与条件，不读取数据库密码：
+
+```bash
+kubectl explain externalsecret.spec.refreshPolicy --api-version=external-secrets.io/v1
+kubectl -n team-a get externalsecrets.external-secrets.io app-db -o jsonpath='{.spec.refreshPolicy}{" "}{.spec.refreshInterval}{"\n"}{.status.refreshTime}{"\n"}{range .status.conditions[*]}{.type}{"="}{.status}{" "}{.reason}{"\n"}{end}'
+```
+
+若 `refreshTime` 向前走但业务一直使用 V41，先核对 `remoteRef.version` 是否固定旧版本，再核对模板是否引用变化字段，最后对照[进程加载和连接池代次](./09-Kubernetes工作负载轮换与一致性.md)。取值成功也可能得到完全相同的内容。
+
 ## 4. 目标生命周期
 
-明确目标 Secret 由 ESO 创建、合并还是接管；ExternalSecret 删除、Store 不可用或远端 Key 删除时，目标应保留、删除还是报错。错误的删除策略可能导致大面积 Pod 重启或继续使用过期值。
+明确目标 Secret 由 ESO 创建、合并还是接管；ExternalSecret 删除、Store 不可用或远端 Key 删除时，目标应保留、删除还是报错。目标消失可能使下一批容器无法启动；已经运行的容器并不会因为一个 Secret 被删除就统一重启。
+
+### 4.1 三种“拿不到值”，结果并不一样
+
+以第 8 节的 `Owner + Retain` 为例。假设目标 Secret 已存在，Provider 支持相应的[删除语义](https://external-secrets.io/latest/guides/ownership-deletion-policy/)：
+
+| 发生的事 | 控制器能确定什么 | 对旧副本的影响 |
+|---|---|---|
+| 删除的是 ExternalSecret | Kubernetes 所有者不再存在 | 目标可能被垃圾回收；`Retain` 不会阻止它 |
+| 外部对象被确认删除 | 同步源明确不存在 | `Retain` 保留旧目标并报同步错误；保留不代表旧值仍被数据库接受 |
+| 身份过期、权限被拒绝或请求超时 | 无法完成本次读取 | 不应把读取失败解释成确认删除；检查错误类别、最后成功时间和目标是否仍在 |
+
+若 `creationPolicy: Merge`，目标必须预先存在，控制器只合并字段。`deletionPolicy: Merge` 则是在源删除时移除对应字段，保留对象；`deletionPolicy: Delete` 针对所有受管来源都删除时删除目标。两个位置的 `Merge` 含义不同，并非任意组合都有效。不要让多个声明争写同一个键，也不要为了“立即撤销访问”就删除同步声明，数据库会话和已发出的令牌需要在各自的系统里处置。
 
 ## 5. 版本一致性
 

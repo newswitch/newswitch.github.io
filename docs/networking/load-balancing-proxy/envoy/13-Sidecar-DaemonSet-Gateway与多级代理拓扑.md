@@ -32,6 +32,18 @@ Ambient/无 Sidecar 等具体产品形态可能使用节点隧道和 L7 waypoint
 
 每级都可能 TLS 终止/重建、重试、超时、限流、写访问日志。必须规定每项策略由哪一级负责，避免三层重试造成尝试数相乘、多个代理都缓冲大 Body，或每层都生成不关联的 Request ID。
 
+### 2.1 同样写一个可信跳数，为什么结果差一位
+
+以下只讨论 [Envoy HTTP Connection Manager 的 XFF 取值规则](https://www.envoyproxy.io/docs/envoy/latest/configuration/http/http_conn_man/headers#x-forwarded-for)，不混用原始 IP 检测扩展。直接对端为 `10.244.1.8`，收到的 XFF 从左到右为 `198.51.100.23, 192.0.2.10`。Envoy 在追加本跳信息**之前**取值。
+
+| `use_remote_address` | `xff_num_trusted_hops` | 选中的地址 |
+|---|---|---|
+| true | 0 | 直接对端 `10.244.1.8` |
+| true | 1 | 头中倒数第一个 `192.0.2.10` |
+| false | 1 | 头中倒数第二个 `198.51.100.23` |
+
+跳数法依赖固定路径。若部分流量不经过边缘代理，原本的倒数第二项可能根本不存在，字段不足时会回退到直接对端。对来源不固定的入口先分清允许接入的代理，再评估按可信 CIDR 识别的 XFF 扩展，不能与上表两个选项叠加。用[同一条请求的各跳日志](../../kubernetes/service-routing/13-客户端真实IP与多级代理信任边界.md)核对，不能把 Nginx 递归选址的配置直接换算成一个跳数。
+
 ## 3. 超时与重试预算
 
 外层总超时大于内层，并为网络/返回留余量。只有最了解幂等和可恢复错误的一层执行重试，其他层尽量透传失败。Trace Context 和内部请求 ID 跨层传播，各层记录自己的 Route/Cluster/Host。

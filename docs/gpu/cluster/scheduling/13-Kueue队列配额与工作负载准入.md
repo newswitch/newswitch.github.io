@@ -285,8 +285,8 @@ Kueue 可通过 Topology 定义 block/rack/hostname 等层级，并让 ResourceF
 两阶段：
 
 ```text
-QuotaReservation
-→ AdmissionChecks concurrently
+QuotaReserved=True
+→ 等待所需的 AdmissionChecks
 → all Ready
 → Admitted
 ```
@@ -300,6 +300,33 @@ QuotaReservation
 - 安全/成本策略。
 
 自定义模型预热 AdmissionCheck 时必须处理超时、失败、取消、quota 保留时长和幂等；否则大量 Workload 占住配额等待下载。
+
+### 14.1 预留了八张卡，为什么一个 Pod 都没有
+
+命名空间里的 LocalQueue 是入口，ClusterQueue 决定可用配额，Workload 记录这一次请求。以下按 Kueue 接管原生 Job 的情况读取，先按属主 UID 排除同名旧批次：
+
+```bash
+uid=$(kubectl get job train -n demo -o jsonpath='{.metadata.uid}')
+kubectl get workloads.kueue.x-k8s.io -n demo -o json | jq --arg uid "$uid" '
+  .items[] | select(any(.metadata.ownerReferences[]?; .uid==$uid)) |
+  {queue:.spec.queueName, cluster:.status.admission.clusterQueue,
+   checks:.status.admissionChecks,
+   state:[.status.conditions[]? | {type,status,reason,lastTransitionTime}]}'
+kubectl get job train -n demo -o jsonpath='{.spec.suspend}{"\n"}'
+```
+
+```text
+QuotaReserved=True   Admitted=False   check=provision:Pending   suspend=true
+QuotaReserved=True   Admitted=True    check=provision:Ready     suspend=false
+```
+
+示意是两次观察，不是原子快照。第一行已做配额预留，还在等待外部容量检查，要查该检查的消息和负责它的控制器。第二行任务已放行，若仍无 Pod，检查 Job 事件里有没有 `FailedCreate`；若 Pod 已经存在但未绑定，才转去看调度事件。`status.admission` 非空也不能跳过 `Admitted` 条件。
+
+### 14.2 为什么八个进程跑起来七个，又一起消失
+
+启用 [waitForPodsReady](https://kueue.sigs.k8s.io/docs/tasks/manage/setup_wait_for_pods_ready/) 后，假设就绪超时 5 分钟。前七个 Pod 已就绪，第八个一直挂载失败。到期仍不满足整体就绪，Kueue 可撤销准入、挂起 Job，再按重排策略退避入队。查看 Workload 的 `Evicted`、`PodsReady`、重新排队记录和出问题 Pod 的事件，不能仅凭退出信号判为训练崩溃。
+
+这是一种放行后的超时回收，不能保证七个进程从未开始写入。过短会反复打断冷启动，过长会一直占住配额；以最慢成员的正常冷启动分布选阈值，再单列挂载失败、驱动错误等不可自愈问题。即使全员 Ready，训练也要另查 rank 会合与第一步进度。对照[任务时间线](../../../cloud-native/kubernetes/controllers/12-批任务从触发到结果提交.md)。
 
 ## 15. 在线推理是否进入 Kueue
 

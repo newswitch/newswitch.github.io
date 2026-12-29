@@ -81,7 +81,7 @@ torch.cuda.set_device(rank)  # 先绑卡，再 init，避免全挤到 GPU0
 init_process_group(backend="nccl", rank=rank, world_size=world_size)
 ```
 
-多机时：`MASTER_ADDR` = **rank0 所在 Pod/节点可达地址**（常 rank0 的 Pod IP 或 Headless Service 名），所有 Worker 必须在超时内完成 `init_process_group`，否则表现为 **卡住 / NCCL timeout**。
+在典型静态初始化中，`MASTER_ADDR` 和 `MASTER_PORT` 指向各进程都能访问的 Store 服务端，常在 rank 0 所在 Pod。若由启动器注入这些变量，不要在脚本中写死 localhost。动态会合的 `--rdzv-endpoint` 是启动器的会合入口，不能仅凭它推断哪个进程将成为 rank 0。初始化超时先区分成员未到、Store 不可达和后续通信失败。
 
 ## 5. Master / Worker 在训练里到底指什么
 
@@ -125,7 +125,7 @@ shm 要够大                  还要通端口、DNS、防火墙
 ```text
 提交 Job / VolcanoJob
     ↓
-调度（Queue 配额 + Gang 凑齐）
+准入与调度（若配置了队列或成组约束，还要满足相应条件）
     ↓
 拉镜像 / 挂数据与 Checkpoint 卷
     ↓
@@ -135,15 +135,15 @@ shm 要够大                  还要通端口、DNS、防火墙
     ↓
 成功结束 或 任一 rank 失败
     ↓
-整组退出 / 按策略重启并从 Checkpoint 恢复
+按策略退出或重启；只有实现了加载逻辑，才可能从 Checkpoint 恢复
 ```
 
 关键失败模式：
 
-1. **半组 Running**：无 Gang → GPU 空转（第 18 篇）
-2. **Rendezvous 超时**：地址错、端口未通、有 Pod 未起来
-3. **训练中 Worker 挂掉**：集合通信死等 → 需弹性重启 + Checkpoint（第 32 篇）
-4. **NCCL 超时**：网络 / 拓扑 / 防火墙（第 33、48 篇）
+1. **只有部分 Pod Running**：先分辨未绑定与已绑定但挂载或初始化失败。[成组调度](../../../gpu/cluster/scheduling/06-Gang%20Scheduling%20在分布式训练中的作用.md)不能保证应用一起就绪。
+2. **会合超时**：对照参与成员、端点、会合 ID 和每节点进程数，先找没有加入的成员。
+3. **训练子进程退出**：查看[代理重启计数](../commands/01-torchrun命令详解.md)和容器退出状态，两者并不相同。
+4. **集合通信超时**：检查各 rank 的第一条异常。进程崩溃、读取阻塞或执行顺序分叉也会让其他成员等待，不能只查网卡。按[中断与恢复案例](../job-lifecycle/00-训练任务维护与恢复学习路线.md)确认可续训的状态。
 
 ## 8. 和本系列组件怎么拼
 
@@ -162,7 +162,7 @@ Prometheus / 日志             → 卡住时看 GPU 利用率与 NCCL 日志
 | 问题 | 答案要点 |
 |------|----------|
 | 为什么不用 DP？ | 单进程多卡，扩展差；用 DDP |
-| rank 0 特殊在哪？ | 仍训练；额外负责存盘/日志/常作 rendezvous |
+| rank 0 特殊在哪？ | 参与训练，常汇总日志；分片保存可能要求全组参与 |
 | K8s 最容易踩的坑？ | 半组调度、MASTER_ADDR、shm、NCCL 跨机 |
 | 下一篇学什么？ | 把官方单机 DDP 改造成 VolcanoJob |
 

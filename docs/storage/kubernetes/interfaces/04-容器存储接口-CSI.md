@@ -64,6 +64,36 @@ flowchart TD
 组件概览不能代替调用顺序。不是所有驱动都需要 Attach 或独立 Stage；常规业务 I/O 也不通过
 external-provisioner、external-attacher 逐条中转。卷 Bound 只表示绑定关系，不表示节点已成功挂载。
 
+### 3.3 这块盘到底交到了谁手里
+
+假设 Pod `trainer-0` 已分配到 `worker-b`，PVC 已绑定。先读一遍映射：Pod 用本命名空间的 PVC 名，PVC 指向集群内的 PV 名，PV 里的 `driver + volumeHandle` 标识驱动认识的卷。节点名也要翻译，驱动用的 `nodeID` 不一定等于主机名。跨系统按名字模糊搜索很容易查错盘。
+
+```bash
+kubectl -n demo get pod trainer-0 -o custom-columns='NODE:.spec.nodeName,CLAIM:.spec.volumes[*].persistentVolumeClaim.claimName'
+kubectl -n demo get pvc data -o jsonpath='{.spec.volumeName}'
+kubectl get pv pv-data -o custom-columns='DRIVER:.spec.csi.driver,HANDLE:.spec.csi.volumeHandle,MODE:.spec.volumeMode'
+kubectl get csidriver -o custom-columns='DRIVER:.metadata.name,ATTACH:.spec.attachRequired'
+kubectl get csinode worker-b -o jsonpath='{range .spec.drivers[*]}{.name}{" => "}{.nodeID}{"\n"}{end}'
+kubectl get volumeattachments -o custom-columns='PV:.spec.source.persistentVolumeName,NODE:.spec.nodeName,DRIVER:.spec.attacher,OK:.status.attached,DELETING:.metadata.deletionTimestamp'
+```
+
+下文用 `data` 和 `pv-data` 代指前两步查到的对象。后几条需要集群级读取权限；Forbidden 表示没有观察权限，不能解释成没有卷。向外分享前隐去真实资源 ID。
+
+| 例子 | 已经确认 | 还要查什么 |
+|---|---|---|
+| `disk.csi.example → true`，对应 PV 在 B 上 `OK=false` | 存在附加请求，尚未报告成功 | 按 PV、节点和驱动一起过滤，读该 [VolumeAttachment](https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/volume-attachment-v1/) 的 `status.attachError` 和控制器事件 |
+| A 上仍是 `true`，B 上报 Multi-Attach | 新旧节点正在争夺访问资格 | 先确认 A 是否仍在写、旧挂载是否释放及后端实际归属。节点失联时要先隔绝旧写者，不能靠删除对象证明断开 |
+| `share.csi.example → false`，完全没有附加记录 | [CSIDriver](https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/csi-driver-v1/) 明确跳过控制器附加 | 转到目标节点，核对驱动注册、网络路径与挂载权限 |
+| B 的 [CSINode](https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/csi-node-v1/) 没有对应驱动，A 有 | 其他节点可用不能证明 B 已注册 | 查 B 上的节点插件、注册容器和 kubelet 日志；有条目也不代表此刻套接字可用 |
+
+### 3.4 同一节点两个 Pod，为什么只坏一个
+
+对支持分阶段挂载的文件系统驱动，`NodeStageVolume` 先把卷准备到节点共用位置，`NodePublishVolume` 再把它交给各 Pod 的目标路径。没有 Stage 能力时，节点可直接走 Publish。卸载方向相反：逐个撤销目标路径，最后一个使用者离开后才有条件撤销节点准备和附加。
+
+假设 A、B 在同一节点使用同一 RWO 卷，A 一直能读，刚创建的 B 报 `FailedMount`。先读 `kubectl -n demo describe pod trainer-1` 中**具体失败的卷名**：可能连不上的是另一份 Secret。若确为数据卷，对齐 B 的 UID 和事件时间去查节点插件的 Publish、挂载选项和子路径。A 的旧挂载仍可读，不能证明现在新建挂载也能成功。若 B 已启动但应用报 `EACCES`，再查容器用户、文件权限和后端 ACL，别继续等 Attach。
+
+进一步按阶段查日志和性能，见[训练数据的 CSI 挂载链路](../../ai-workloads/05-Kubernetes-CSI挂载链路与故障排查.md)。
+
 ## 4. CSI 持久化卷字段 {/* #csi-持久化卷字段 */}
 
 CSI 持久化卷支持以下关键字段：

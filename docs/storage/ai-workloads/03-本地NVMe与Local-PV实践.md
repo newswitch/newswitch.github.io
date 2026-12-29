@@ -85,7 +85,7 @@ Local PV = 本地介质 + PV 生命周期 + 节点拓扑约束
 
 它解决了“让 Kubernetes 看见本地盘”的问题，但不提供跨节点复制和高可用。
 
-## 4. 为什么必须使用 WaitForFirstConsumer
+## 4. 为什么本地卷推荐 WaitForFirstConsumer
 
 假设：
 
@@ -110,6 +110,35 @@ Local PV = 本地介质 + PV 生命周期 + 节点拓扑约束
   → 选出可行节点
   → PVC 绑定对应节点上的 PV
 ```
+
+### 4.1 延迟绑定能选盘，不能移动已有数据
+
+先把条件写成集合。如果只有 01 有空闲 GPU，只有 02 有符合要求的盘，交集就是空。推迟绑定能避免选错已有的候选卷，却不能把 02 的数据搬到 01。再加入一块空盘也未必有用：如果任务需要指定的预置内容，容量和介质相同不代表内容相同。
+
+```bash
+kubectl -n train get pvc scratch -o wide
+kubectl get storageclass local-nvme -o yaml
+kubectl get pv nvme-02 -o jsonpath='{.spec.nodeAffinity}{"\n"}'
+kubectl -n train describe pod train-0
+```
+
+按以下顺序读结果：
+
+1. PVC 还没有消费者时，先看 [StorageClass 的绑定模式](https://kubernetes.io/docs/reference/kubernetes-api/storage/storage-class-v1/)。未设置时默认立即绑定；延迟绑定时没有消费者可以是正常等待。别用 `spec.nodeName` 绕过调度器来“帮忙”绑定。
+2. 消费者出现却仍然 Pending，对照 Pod 事件里的 GPU 不足、卷拓扑冲突，以及可选 PV 的类型、容量、访问模式和节点亲和。对静态 [local 卷](https://kubernetes.io/docs/reference/storage/volume-types/#local)，卷必须带节点亲和约束。动态 CSI 供给下，只有驱动启用容量上报等条件满足时，调度器才可能用 [CSIStorageCapacity](https://kubernetes.io/docs/concepts/storage/storage-capacity/) 提前排除容量不足的拓扑；这不是静态本地盘的内容索引。
+3. PVC 已绑定时，删除并重建消费者不会重新挑选任意一块盘。若节点不可用，先辨别盘中是可从 Manifest 重建的缓存，还是唯一一份尚未持久化的输出。前者可以设计独立的新缓存路径，后者应先确认数据恢复路径。
+
+### 4.2 名字里都有临时，删除 Pod 以后谁负责回收
+
+同一任务在新节点以原名字启动，但 Pod UID 变了。此时要问旧数据由谁拥有：
+
+| 卷 | 同一 Pod 内应用容器重启 | 替换为新 Pod |
+| --- | --- | --- |
+| 磁盘型 `emptyDir` | 仍在，可校验后接着用 | 新目录；启动预算要算重新下载 |
+| 通用临时卷 `ephemeral.volumeClaimTemplate` | 继续使用该 Pod 的 PVC | 新 Pod 需要自己的声明；旧声明由垃圾收集机制回收，底层卷看回收策略 |
+| 独立 PVC 绑定 Local PV | 可继续使用 | 引用原 PVC 仍受原节点约束 |
+
+[通用临时卷](https://kubernetes.io/docs/concepts/storage/ephemeral-volumes/)适合需要指定存储类或容量的任务工作区，制备也可能需要等待。比如 Pod 叫 `train-0`、卷叫 `scratch`，生成的 PVC 名为 `train-0-scratch`。同名 Pod 重建后若旧 PVC 尚未清理，要比较 PVC 的 `ownerReferences[].uid` 和当前 Pod UID，不能把同名当作同一个所有者。即便后端设置 `Retain`，也不等于新 Pod 自动接管旧盘。对于容器日志、临时下载和内存盘，另看[Pod 临时存储预算](../training-data-plane/06-本地NVMe缓存小文件元数据与数据加载雪崩.md)。
 
 ## 5. 实验前盘点
 

@@ -46,9 +46,9 @@ nvidia.com/gpu
 - 自动化：[GPU Operator](./05-NVIDIA%20GPU%20Operator%20架构与组件说明.md)
 - 分配链路：[Pod 如何使用上 GPU](./03-Pod如何使用上GPU：Device%20Plugin与Container%20Toolkit.md)
 
-## 2. 申请规则：GPU 只能写在 limits
+## 2. 传统 GPU 请求为什么必须有 limits {/* #2-申请规则gpu-只能写在-limits */}
 
-官方明确：**GPU 只能在 `limits` 中指定**。含义是：
+这里讨论通过容器资源字段申请的 GPU 扩展资源。必须有 `limits` 不等于禁止写 `requests`。请求决定了调度时扣多少份，限制值不能比它大。这套规则不直接套用到显式 DRA Claim。
 
 | 写法 | 是否允许 |
 |------|----------|
@@ -100,6 +100,29 @@ resources:
   limits:
     nvidia.com/gpu: 1
 ```
+
+### 2.1 两个容器的请求，调度时算几份
+
+假设下列两个普通容器并行运行，不含初始化容器、资源修改 Webhook 或额外开销。这里只列 `spec.containers` 的内容，镜像为示意。
+
+```yaml
+- name: model
+  image: registry.example.com/model:1.0
+  resources:
+    limits:
+      nvidia.com/gpu: 2
+- name: encoder
+  image: registry.example.com/encoder:1.0
+  resources:
+    requests:
+      nvidia.com/gpu: 1
+    limits:
+      nvidia.com/gpu: 1
+```
+
+按[扩展资源规则](https://kubernetes.io/docs/tasks/configure-pod-container/extended-resource/)，model 的请求补成 2，encoder 是 1。调度需要在**同一台节点**上放下 3 份，不能把两个容器拆到两台各剩 2 份的机器上。只有 model 申请时，encoder 不会自动获得 model 的设备分配。若只想复用推理结果，可以让 encoder 通过服务接口调用 model；真正复用设备需要运行时和共享方案支持。
+
+为何不能直接写 `0.5`？这里计的是完整的资源单位。若插件把每张卡发布成多个逻辑单位，`1` 的含义已经变了；不能把整数限制理解成一定获得完整物理卡。若看到 `spec.resourceClaims`，则沿[Claim 与容器别名](../dra/02-DRA%20集群安装与设备分配实践（v1.34+）.md)检查。节点满足数量还不代表满足[拓扑要求](../scheduling/12-GPU%20集群拓扑感知调度.md)。
 
 ## 3. 管理配有不同类型 GPU 的集群
 

@@ -13,6 +13,8 @@ npm run check:site
 
 检查不会替代事实核验：外部 URL、段落锚点、硬件规格、集群行为和示例输出仍需按修改范围专项验证。`validate:docs` 不是全网链接探测器。
 
+维护 [Kubernetes、ACK 与 Agones 长期核对表](./audits/kubernetes-ack/README.md)时，另执行 `node scripts/checks/verify-kubernetes-ack-map.mjs` 检查稳定编号、官方来源域、站内文章路径和[三站目录清单](./audits/kubernetes-ack/scope.md)中的对应关系。新增或变更技术主题时，同步更新验收问题和待深化项。
+
 格式修改使用 `npm run format:docs`；调整一级导航后使用 `npm run sync:navigation`。先查看差异，不在发布任务中自动修写源码。
 
 ## 本地构建资源

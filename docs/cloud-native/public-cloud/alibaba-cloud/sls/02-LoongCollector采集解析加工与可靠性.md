@@ -96,6 +96,16 @@ df -h /var/log/myapp
 
 不要为了排查把全部日志和凭证文件上传。平台诊断应同时检查心跳、机器组、配置命中、解析错误、发送错误、限流和消费延迟。[LoongCollector 运行诊断](https://www.alibabacloud.com/help/en/sls/automatic-diagnosis-and-monitoring-of-loongcollector-operation)。
 
+### 8.1 新日志正常，旧日志却不断冒出来
+
+假设 02:20 采集器重启，02:22 在同一个 Logstore 同时查到 02:22 和 02:15 的记录。不要只按索引中的时间倒序阅读，先固定来源节点、容器实例和采集规则：
+
+1. 比较源时间、首次观察和后端可查时间。先确认时间解析的时区；只有一个时间字段时，不能拆出各段延迟。
+2. 对比故障前后同一来源的事件 ID。旧行首次出现，可能在补读；同 ID 同原文再次出现，可能重读或重复投递；不同来源只有正文一致，可能是周期性心跳。
+3. 核对检查点、工作进程重启、采集规则交叠和发送重试。旧容器退出后，新容器可能对应新的采集路径。另一台节点的数据实时，不能证明故障节点已追平。
+
+[LoongCollector 异常排查](https://help.aliyun.com/zh/sls/loongcollector-collection-exception-troubleshooting)列出了重启、重复采集和延迟原因。恢复时分别检查“新记录是否按时到达”和“旧缺口是否补齐”。没有连续序号或独立源计数，就只能确认抽查样本已到，不能宣布零丢失。见[三个时间点的差别](../../../../sre/observability/telemetry/02-logging/06-结构化日志-时间戳-级别-堆栈-Request-ID与敏感数据.md)。
+
 ## 9. 自检与解答
 
 **问：采集器心跳正常但没有日志，应先扩容 Shard 吗？**

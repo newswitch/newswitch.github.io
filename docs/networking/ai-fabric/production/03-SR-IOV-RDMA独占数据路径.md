@@ -135,6 +135,21 @@ spec:
 如果 Annotation 请求网络但没有对应 Extended Resource，CNI 可能拿不到 VF；反之只请求 VF
 没有 NAD，也不会自动配置 IP/接口。
 
+### 7.1 资源申请成功，为什么依然创建不了接口
+
+上例中 NAD 叫 `roce-rail-a`，设备池叫 `example.com/roce_rail_a`，两者不要求同名。使用 [SR-IOV CNI](https://github.com/k8snetworkplumbingwg/sriov-cni) 与 Multus 配合时，真正连接它们的是 **NAD 上的资源注解**。检查最终对象，不只看生成它的模板：
+
+```bash
+kubectl -n ai get network-attachment-definitions.k8s.cni.cncf.io roce-rail-a \
+  -o jsonpath='{.metadata.annotations.k8s\.v1\.cni\.cncf\.io/resourceName}{"\n"}'
+kubectl -n ai get pod trainer-0 -o jsonpath='{range .spec.containers[*]}{.name}{" "}{.resources.limits}{"\n"}{end}'
+kubectl -n ai describe pod trainer-0
+```
+
+假设第一条打印 `example.com/roce_rail_b`，第二条显示 `trainer {"example.com/roce_rail_a":"1"}`，也没有别的容器申请 B。节点即使有足够的 A 池名额，Multus 仍无法从已分配给此 Pod 的设备中为 B 池找到 PCI 标识。优先核实池名、请求份数及准入插件有没有改写，暂时不查 RoCE 拥塞。
+
+反过来，如果 VF 已进容器、接口有地址，但 verbs 设备打不开，再看 VF 驱动是否支持 RDMA、[设备插件](https://github.com/k8snetworkplumbingwg/sriov-network-device-plugin) 的 `isRdma` 资源交付和容器设备权限。该选项不能把普通 VF 变成支持 RDMA 的设备。
+
 ## 8. VF 安全
 
 - VLAN/VRF/PKey 限制；
@@ -167,10 +182,14 @@ kubectl exec <pod> -- ip -br addr
 映射到 Host：
 
 ```bash
-readlink /sys/class/net/<vf-netdev>/device
-cat /sys/bus/pci/devices/<vf-bdf>/numa_node
-ip link show <pf>
+# 节点上，PCI 地址来自本次分配；接口可能已不在主机的网络命名空间
+vf=/sys/bus/pci/devices/0000:41:02.3
+readlink -f "$vf/physfn"
+cat "$vf/numa_node"
+ls -1 "$vf/physfn/net"
 ```
+
+例如三条输出依次为 `.../0000:41:00.0`、`0`、`ens5f0np0`：该 VF 的父功能是 `41:00.0`，位于 NUMA 0。根据[内核 PCI 接口](https://raw.githubusercontent.com/torvalds/linux/master/Documentation/ABI/testing/sysfs-bus-pci)，`-1` 表示 NUMA 位置未知，不是另一个节点。在有多端口、交换机代表口或虚拟化的环境，父功能与端口不一定一一对应，还应按端口标识回查交换机连接。继续对照[本地 rank 与 GPU 的距离](./04-GPU-NIC与NUMA拓扑调度.md)。
 
 ## 10. 性能与隔离
 

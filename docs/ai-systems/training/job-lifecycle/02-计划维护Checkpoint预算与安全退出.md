@@ -77,6 +77,35 @@ kubectl drain gpu-node-01 --ignore-daemonsets --timeout=10m
 
 这里没有绕过 PDB、强制删除或删除 emptyDir 的参数。遇到阻塞应判断对象和数据语义，而不是不断增加强制选项。普通 CLI 按名字操作仍需防止检查后的身份漂移。
 
+### 5.1 还有 100 秒，能否赶在回收前写完
+
+假设维护系统给出的实际截止时间是 10:05:00，训练协调者到 10:03:20 才收到通知。若上一步的 127 秒预算全部还没有执行，剩余时间只有 100 秒，已差 27 秒。即使 Pod 配置了 180 秒终止宽限，也不能把基础设施的截止时间顺延。
+
+可延期的计划维护应先延后动作，拿到提交确认再安排排空。不可延期的回收则需要保留上一份可用版本，让未完成的新版本保持不可选，并把预计重算区间报告给恢复逻辑。若收到通知时部分成员已经消失，不应要求剩余进程一定再成功完成一次全组保存。[ACK 弹性训练通知示例](../../../cloud-native/public-cloud/alibaba-cloud/ack/02-从ACK手册到自建集群.md)要和框架的成员变化语义一起读。
+
+### 5.2 新节点有 GPU，为什么还读不到旧文件
+
+替代 Pod 已绑定，不代表它挂载的是故障前的那份存储。先从旧尝试的记录中确认命名空间、PVC UID、PV、后端卷标识和恢复点路径，再对照新 Pod。示例只读，名称换成实际对象：
+
+```bash
+kubectl -n train describe pod worker-b-new
+kubectl -n train get pvc training-state -o jsonpath='{.metadata.uid}{" "}{.spec.volumeName}{" "}{.spec.accessModes}{"\n"}'
+kubectl get pv pv-training-state -o yaml
+kubectl get volumeattachments.storage.k8s.io \
+  -o custom-columns='PV:.spec.source.persistentVolumeName,NODE:.spec.nodeName,ATTACHED:.status.attached'
+```
+
+下面是不同存储设计的分支，不是要求所有集群同时存在这些对象：
+
+| 证据 | 含义与下一步 |
+| --- | --- |
+| 新 Pod 挂载 `emptyDir`，旧路径也叫 `/state` | 同一个路径名不代表同一份数据。原 Pod 的本地临时状态不能作为跨节点恢复来源 |
+| 绑定同一 PV，事件报 `Multi-Attach`，旧节点的附加记录仍在 | 在需要附加的 CSI 块卷场景，先核实旧节点隔离、控制器和后端解除附加的实际状态。不要通过强删记录推断旧主机已停止写入 |
+| 两节点同时读写共享目录 | `ReadWriteOnce` 限制的是单节点读写，并非全组可跨节点写；共享文件系统即使支持 `ReadWriteMany`，也不负责防止旧尝试覆盖新结果 |
+| Pod 能看到文件但清单不完整 | 还原了卷上的字节，不代表应用跨分片提交成功。比对 run、step、预期分片集合与校验结果 |
+
+[VolumeAttachment](https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/volume-attachment-v1/) 反映 CSI 附加意图和状态，不等于容器内挂载成功。某些网络文件系统驱动无需独立附加步骤，对象存储 SDK 更不需要这个对象。若 PVC 和 PV 尚未绑定，还需先看存储类、可用区、节点亲和与供给事件，见[持久卷访问模式](https://kubernetes.io/docs/concepts/storage/persistent-volumes/)。
+
 ## 6. 终止钩子不是事务提交器
 
 终止宽限期涵盖相关终止处理，preStop 也占用时间。训练的保存应由应用主循环在安全边界协调，不在任意异步信号处理器里直接发复杂分布式通信。

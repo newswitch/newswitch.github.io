@@ -27,15 +27,11 @@ metadata:
   name: fast-ssd
   annotations:
     storageclass.kubernetes.io/is-default-class: "false"
-provisioner: kubernetes.io/gce-pd
+provisioner: pd.csi.storage.gke.io
 parameters:
   type: pd-ssd
-  replication-type: regional-pd
 reclaimPolicy: Delete
 allowVolumeExpansion: true
-mountOptions:
-  - debug
-  - noatime
 volumeBindingMode: WaitForFirstConsumer
 ```
 
@@ -55,7 +51,7 @@ volumeBindingMode: WaitForFirstConsumer
 
 ### 3.1 内置分配器 {/* #内置分配器 */}
 
-下表总结了主流云平台的内置分配器类型。
+旧清单中的 `kubernetes.io/gce-pd` 等名称来自内置插件路径。检查存量卷时先核实 CSI 迁移与驱动安装情况；新建存储类不应把旧内置名称当成通用配置。下表列的是对应平台常见的 **CSI 驱动名**，并非 Kubernetes 自带的云盘能力。
 
 | 存储类型 | 分配器名称 | 云平台 |
 |---------|-----------|--------|
@@ -105,8 +101,8 @@ reclaimPolicy: Retain  # 数据安全优先
 
 ### 4.2 卷绑定模式（volumeBindingMode） {/* #卷绑定模式volumebindingmode */}
 
-- **Immediate**（默认）：PVC 创建时立即绑定 PV
-- **WaitForFirstConsumer**：等待 Pod 调度后再绑定，适用于拓扑感知和本地存储
+- **Immediate**（默认）：创建声明即尝试匹配或动态供给，不等待消费 Pod；若无合适卷仍会 Pending。
+- **WaitForFirstConsumer**：等到出现消费该声明的 Pod，结合候选节点、卷拓扑和可用容量完成供给或绑定，再完成 Pod 绑定。不是先启动 Pod 再供给卷。
 
 ```yaml
 volumeBindingMode: WaitForFirstConsumer
@@ -114,7 +110,7 @@ volumeBindingMode: WaitForFirstConsumer
 
 ### 4.3 卷扩容 {/* #卷扩容 */}
 
-允许在线扩展持久卷大小：
+允许请求扩大容量，不承诺驱动支持在线扩容。要比较 [PVC 请求、后端盘和文件系统容量](./07-持久化卷.md)：
 
 ```yaml
 allowVolumeExpansion: true
@@ -122,7 +118,7 @@ allowVolumeExpansion: true
 
 ### 4.4 挂载选项 {/* #挂载选项 */}
 
-指定卷挂载时的选项：
+挂载选项由具体驱动和文件系统解释。以下以网络文件系统的选项为例，不能原样用于所有块卷。无效选项可能到节点挂载时才报错：
 
 ```yaml
 mountOptions:
@@ -131,6 +127,44 @@ mountOptions:
   - rsize=1048576
   - wsize=1048576
 ```
+
+### 4.5 需要更多空间、更快的卷，还是预先放好数据
+
+同一个训练任务报“读模型太慢”，不要先把 PVC 从 1 TiB 改成 2 TiB。下面四种需求对应四条不同的控制路径：
+
+| 需求 | 提交的意图 | 谁来兑现，如何核实 |
+|---|---|---|
+| 新卷放在哪种后端 | PVC 的 `storageClassName` | 供给器依据 StorageClass 调用驱动，核对绑定 PV 的 CSI 驱动和卷标识；改默认类不会迁移已有数据 |
+| 已有空间不够 | 调大 PVC 的 `resources.requests.storage` | 类要允许扩容，驱动和后端要支持；对照请求、PVC 状态容量和容器实际文件系统容量 |
+| 已有卷更换性能档 | 指向另一份 `volumeAttributesClassName` | 需要支持修改卷属性的 CSI 驱动和相应控制器；看当前属性类、修改状态与后端性能 |
+| 新卷首次使用前就要有模型 | 克隆源 PVC、快照或 `dataSourceRef` 引用的自定义数据源 | 恢复或填充控制器负责准备内容，业务读取端核验分片、版本与摘要 |
+
+[VolumeAttributesClass](https://kubernetes.io/docs/concepts/storage/volume-attributes-classes/) 把允许修改的参数组合命名。参数的含义和取值范围由驱动决定。下面的 gold 只是样例名称，不能据此推断任何固定的 IOPS。
+
+```bash
+kubectl get pvc weights -n train -o custom-columns='PHASE:.status.phase,WANT:.spec.volumeAttributesClassName,NOW:.status.currentVolumeAttributesClassName,CHANGE:.status.modifyVolumeStatus.status'
+kubectl get volumeattributesclass gold -o yaml
+kubectl describe pvc weights -n train
+```
+
+```text
+PHASE   WANT   NOW      CHANGE
+Bound   gold   silver   Infeasible
+```
+
+绑定依然有效，但驱动认为修改请求不可行。按 [PVC 状态定义](https://kubernetes.io/docs/reference/kubernetes-api/core/persistent-volume-claim-v1/)，Pending 先查缺失的前置条件，InProgress 等待并观察进展，Infeasible 要核对参数组合与后端限制。状态字段为空不能单独证明升级完成，还要比较目标、当前值和真实延迟。
+
+### 4.6 为什么有数据源的 PVC 会一直等待
+
+假设平台定义了一个 `ModelDataset` 自定义资源。PVC 可以在 `dataSourceRef` 中填写该对象的 API 组、类型和名称，但 API Server 不会下载模型。[卷填充器](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#volume-populators-and-data-sources)必须理解该类型，协调新卷供给、写入和交付。仅安装 CRD 不会启动填充工作。
+
+读事件时先看 `WaitForFirstConsumer` 是否还在等消费者和可用拓扑，再看数据源是否存在、哪个控制器认领、它报告的导入状态和错误。正确实现的填充流程应先准备数据再交付目标卷；普通空卷绑定后靠 Init 容器下载是另一条路径，下载失败不会撤销绑定。
+
+**问题：** PVC 已经 Bound、模型目录也存在，但少了最后一个分片，能否判断 CSI 挂载异常？
+
+**答案：** 还不能。核对实际挂载点、子路径、卷标识和预期模型版本，区分填充器交付、Init 下载与恢复出来的旧快照。比较发布清单及每个分片摘要，再决定查数据制作、恢复点还是挂载路径。
+
+如果数据源是 `VolumeSnapshot`，检查的是快照控制器和驱动，而不是模型填充器。对照[两种数据来源的声明和恢复条件](./11-卷快照与一致性恢复.md)，再按 [CSI 挂载阶段](../interfaces/04-容器存储接口-CSI.md)判断数据已经走到哪一步。
 
 ## 5. 默认 StorageClass {/* #默认-storageclass */}
 
@@ -143,10 +177,32 @@ metadata:
   name: standard
   annotations:
     storageclass.kubernetes.io/is-default-class: "true"
-provisioner: kubernetes.io/gce-pd
+provisioner: pd.csi.storage.gke.io
 parameters:
   type: pd-standard
 ```
+
+### 5.1 省略存储类和填空字符串为什么不等价
+
+假设目标集群最初没有默认类，稍后把 fast 标为默认。没有预绑定卷，也没有其他匹配的 PV。
+
+| PVC 创建时的写法 | 默认类出现后 |
+|---|---|
+| 省略 `storageClassName` | 现代集群可为仍未指定类的 PVC 补上默认类，进入对应的供给流程 |
+| `storageClassName: ""` | 明确要求无类卷，不会追补 fast，需要匹配无类 PV |
+| `storageClassName: archive` | 明确选择 archive，即使不存在也不会自动回退到 fast |
+
+```bash
+kubectl get storageclass
+kubectl -n demo get pvc -o json |
+  jq '.items[] | {name:.metadata.name,declared:(.spec|has("storageClassName")),class:.spec.storageClassName,phase:.status.phase}'
+```
+
+普通表格的空白列不易区分缺失与空串。命令展示的是**当前存储值**；默认化后如果要知道最初有没有写这个字段，还要比较原始提交清单。短暂存在多个默认类时，未指定类的新声明会使用最近创建的默认类；不要依赖这一点做业务分流。
+
+**问题：** 跨集群恢复时，将源类名统一替换为空字符串，能让目标默认类接管吗？
+
+**答案：** 不能。先确认恢复工具如何重写声明、是否需要保留原绑定、谁搬运数据。若需要目标默认动态供给，生成的新声明应省略该字段而非显式置空；已有卷更不会因此自动搬迁。参见 [StorageClass 默认行为](https://kubernetes.io/docs/concepts/storage/storage-classes/)。
 
 ## 6. 使用示例 {/* #使用示例 */}
 

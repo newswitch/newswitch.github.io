@@ -51,14 +51,14 @@ spec:
 
 ### 1.3 常用操作命令 {/* #常用操作命令 */}
 
-常见的 Deployment 运维命令如下：
+以下是独立操作示例，不要连续执行。示例中的旧镜像标签仅用于区分模板，真实发布应选受维护且已验证的镜像摘要。CPU 利用率模式还要求配置 CPU request 和资源指标，见第 13 节与[自动扩缩容参数](../commands/05-kubectl工作负载发布与节点维护.md)。
 
 ```bash
 # 扩容应用
 kubectl scale deployment nginx-deployment --replicas 10
 
 # 设置自动扩缩容
-kubectl autoscale deployment nginx-deployment --min=10 --max=15 --cpu-percent=80
+kubectl autoscale deployment nginx-deployment --min=10 --max=15 --cpu=80%
 
 # 更新镜像
 kubectl set image deployment/nginx-deployment nginx=nginx:1.21
@@ -96,10 +96,10 @@ Deployment 通过声明式更新能力，自动管理 Pod 和 ReplicaSet 的生�
 使用 kubectl 创建 Deployment：
 
 ```bash
-kubectl create -f nginx-deployment.yaml --record
+kubectl create -f nginx-deployment.yaml
 ```
 
-`--record` 参数可记录变更历史，便于后续回滚和审计。
+不要依赖旧版 `--record`。将非敏感的提交号写入发布清单的变更说明注解 `kubernetes.io/change-cause`，结合镜像摘要和发布记录追溯。单改 Deployment 顶层注解不产生新的 Pod 模板修订。
 
 ### 4.2 查看状态 {/* #查看状态 */}
 
@@ -115,10 +115,11 @@ Deployment 状态字段说明：
 
 | 字段         | 含义                         |
 |--------------|------------------------------|
-| DESIRED      | 期望副本数（.spec.replicas） |
-| CURRENT      | 当前副本数（.status.replicas）|
-| UP-TO-DATE   | 最新副本数（.status.updatedReplicas）|
-| AVAILABLE    | 可用副本数（.status.availableReplicas）|
+| READY | `status.readyReplicas` / `spec.replicas`，就绪数与目标数 |
+| UP-TO-DATE | `status.updatedReplicas`，符合当前模板的副本数 |
+| AVAILABLE | `status.availableReplicas`，已满足可用时间的副本数 |
+
+下一节的 DESIRED、CURRENT 是 ReplicaSet 表格的列。Deployment 的 `status.replicas` 统计其管理的非终止副本，滚动期间可大于目标数。
 
 ### 4.3 查看关联资源 {/* #查看关联资源 */}
 
@@ -174,10 +175,12 @@ kubectl rollout status deployment/nginx-deployment
 
 ### 5.4 滚动更新过程 {/* #滚动更新过程 */}
 
-Deployment 默认采用滚动更新策略，保证服务可用性：
+默认策略 RollingUpdate 让控制器在可用性和额外资源之间取舍。下面按默认值计算，假设原副本都健康，未暂停发布：
 
-- `maxUnavailable`：最多有 25% 的 Pod 不可用
-- `maxSurge`：最多有 25% 的 Pod 超出期望数量
+- `maxUnavailable` 默认 25%，按目标数向下取整；3 个副本时是 0。
+- `maxSurge` 默认 25%，向上取整；3 个副本时是 1。
+
+所以先创建第 4 个 Pod，等新副本可用再缩旧组。若 3 个旧 Pod 各占一张卡，只有 3 张卡且不能共享，第四个 Pod 会因无卡而 Pending，旧组又不能先减。可以补临时容量，或确认两个副本能扛住流量后再调整更新预算。要同时评估仍在退出的 Pod；它们可能尚未释放显存，资源峰值不能简单按 4 个副本封顶。
 
 查看更新过程中的 ReplicaSet 变化：
 
@@ -190,11 +193,11 @@ nginx-deployment-2035384211   0         0         0       36s
 
 ## 6. Rollover（并行滚动更新） {/* #rollover并行滚动更新 */}
 
-若在滚动更新过程中再次修改 Deployment，会立即创建新的 ReplicaSet，并终止之前的更新过程，确保最新变更优先生效。
+未暂停的 Deployment 再次修改模板时，控制器会为最新模板创建或复用匹配的 ReplicaSet；上一次未完成的版本也成为旧组，按预算缩容，并非立即杀掉所有中间版本的进程。
 
 ## 7. Label Selector 更新 {/* #label-selector-更新 */}
 
-**不建议**直接修改 label selector。若必须修改，需同步更新 Pod template 的 label，避免产生孤儿 ReplicaSet。
+`apps/v1` 的 `spec.selector` 在创建后不可变。需要调整选择范围时，先用互不重叠的标签创建新控制器；等新端点可用再切换 Service，保留可回退的旧组。若旧组选择 `app=nginx`，只给新组额外加 `version=v2` 仍会被旧选择器选中。
 
 ## 8. 版本回滚 {/* #版本回滚 */}
 
@@ -238,7 +241,7 @@ kubectl scale deployment nginx-deployment --replicas 10
 设置基于 CPU 使用率的自动扩缩容：
 
 ```bash
-kubectl autoscale deployment nginx-deployment --min=10 --max=15 --cpu-percent=80
+kubectl autoscale deployment nginx-deployment --min=10 --max=15 --cpu=80%
 ```
 
 删除自动扩缩容：
@@ -255,7 +258,7 @@ kubectl delete hpa nginx-deployment
 例如：
 
 - 当前有 10 个副本，maxSurge=3，maxUnavailable=2
-- 如果此时扩容到 15 个副本，新增的 5 个副本会按比例分配到新旧 ReplicaSet 中
+- 如果此时扩容到 15 个副本，控制器会综合活跃组的规模、滚动预算和取整结果分配新增副本，并非保证每组平均增加。
 
 ## 10. 暂停和恢复 {/* #暂停和恢复 */}
 
@@ -300,13 +303,13 @@ kubectl rollout resume deployment/nginx-deployment
 - 正在缩容已有的 ReplicaSet
 - 有新的可用 Pod 出现
 
-### 11.2 完成（Complete） {/* #完成complete */}
+### 11.2 如何判断发布完成 {/* #完成complete */}
 
-当 Deployment 具备以下特性时标记为 *complete* 状态：
+这里的完成是对滚动进度的判断，不是 Job 那样的 `Complete=True` 条件。先确认 `observedGeneration` 已跟上目标代次，再检查：
 
 - 可用副本数等于或超过期望副本数
 - 所有副本都已更新到指定版本
-- 没有旧的 Pod 存在
+- 没有旧组的活跃副本；仍在执行退出清理的 Pod 需另查
 
 检查完成状态：
 
@@ -316,7 +319,7 @@ deployment "nginx-deployment" successfully rolled out
 echo $?  # 返回 0 表示成功
 ```
 
-### 11.3 失败（Failed） {/* #失败failed */}
+### 11.3 发布停滞的原因 {/* #失败failed */}
 
 Deployment 可能因为以下原因失败：
 
@@ -335,7 +338,31 @@ Deployment 可能因为以下原因失败：
 kubectl patch deployment/nginx-deployment -p '{"spec":{"progressDeadlineSeconds":600}}'
 ```
 
-超时后会在 Deployment 状态中添加 `Reason=ProgressDeadlineExceeded` 的条件。
+默认进度期限是 600 秒，设置时必须大于 `minReadySeconds`。长时间没有进展时，控制器报告 `Progressing=False, reason=ProgressDeadlineExceeded`，仍会继续调谐，不自动执行回滚。暂停期间不评估进度。
+
+### 11.5 有三个可用副本，为什么发布仍然超时
+
+```bash
+kubectl get deploy nginx-deployment -o json |
+  jq '{g:.metadata.generation,seen:.status.observedGeneration,
+       target:.spec.replicas,updated:.status.updatedReplicas,
+       ready:.status.readyReplicas,available:.status.availableReplicas,
+       conditions:[.status.conditions[] | [.type,.status,.reason]]}'
+kubectl get rs -l app=nginx
+kubectl get pods -l app=nginx -L pod-template-hash
+```
+
+设控制器已观察到第 9 代，目标为 3，以下是从连续观测中抽出的两行示意：
+
+```text
+g  seen  updated  ready  available  Available  Progressing
+9  9     1        3      3          True       True
+9  9     1        3      3          True       False (ProgressDeadlineExceeded)
+```
+
+**问题：** 哪一列能证明新版本可以接流量？
+
+**答案：** 单独哪一列都不能。三个可用副本可能全是旧组；updated 只说明新模板已用上。先用哈希找到新组，再查它的调度事件、容器状态与探针。即使刚 Ready，若 `minReadySeconds=30`，还要稳定就绪 30 秒才计入可用。若 seen 落后于 g，先查控制器是否看到了本次变更。最后核对端点和实际响应中的版本。参见 [Deployment API](https://kubernetes.io/docs/reference/kubernetes-api/apps/deployment-v1/)。
 
 ## 12. 高级用例 {/* #高级用例 */}
 
@@ -392,12 +419,12 @@ spec:
 
 ### 13.1 必需字段 {/* #必需字段 */}
 
-- `.spec.template`：Pod 模板，唯一必需字段，结构与 Pod 相同但无需 `apiVersion` 和 `kind`，需指定标签和重启策略
+- `.spec.template`：Pod 模板，包含标签和容器定义，重启策略为 Always。
+- `.spec.selector`：必填，必须匹配模板标签，不能创建后再变更。
 
 ### 13.2 可选字段 {/* #可选字段 */}
 
 - `.spec.replicas`：期望 Pod 数量，默认 1
-- `.spec.selector`：label selector，必须与模板标签匹配
 - `.spec.strategy`：更新策略，支持 `Recreate` 和 `RollingUpdate`
 - `maxUnavailable`、`maxSurge`：滚动更新参数
 - `progressDeadlineSeconds`、`minReadySeconds`、`revisionHistoryLimit`、`paused` 等高级配置
@@ -445,7 +472,7 @@ spec:
 
 - 为 Deployment 和 Pod 设置清晰、语义化的标签，避免选择器冲突
 - 合理配置 CPU、内存 requests/limits，设置健康检查
-- 使用 `--record` 参数记录变更历史，合理设置 `revisionHistoryLimit`
+- 保留发布清单、变更原因与可拉取的镜像，按恢复需要设置 `revisionHistoryLimit`
 - 监控 Deployment 状态，建立自动告警和健康检查机制
 
 ## 15. 总结 {/* #总结 */}

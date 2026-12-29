@@ -405,6 +405,22 @@ ip route show table all
 - 不同 namespace/zone 可能保存相同 tuple；
 - eBPF 数据面可能绕过传统 conntrack 或使用不同状态机制，需看 CNI 实现。
 
+### 16.1 回复方向的目的地址为什么不是 Pod
+
+在执行节点 SNAT 的网络命名空间中，按[两级出口示例](../../kubernetes/cni/06-Pod出站网络与固定出口排障.md)的原始四元组缩小输出。只有已知 Pod 的本地端口时才加 `--sport`。
+
+```bash
+sudo conntrack -L -p tcp --orig-src 10.244.2.17 --orig-dst 198.51.100.20 --sport 41000 --dport 443
+```
+
+```text
+tcp 6 431990 ESTABLISHED src=10.244.2.17 dst=198.51.100.20 sport=41000 dport=443 src=198.51.100.20 dst=10.0.2.8 sport=443 dport=51003 [ASSURED] mark=0 use=1
+```
+
+两组 `src/dst` 是同一条记录。第一组是原始请求，第二组是本机预期匹配的回复。把第二组倒过来，就得到了本机改写后向外发送的 `10.0.2.8:51003 → 198.51.100.20:443`。这是在本机判断 SNAT 的方法，不代表公网服务器最终看见这个地址。
+
+若在上游网关查记录，应从 `10.0.2.8:51003` 开始，不再用 Pod 端口搜。查不到时检查采样时间、网络命名空间、zone 和实现；回复元组存在也不表示已经收到回复，还要看 `[UNREPLIED]` 等状态。过滤参数可对照 [conntrack 手册](https://manpages.debian.org/trixie/conntrack/conntrack.8.en.html)。
+
 ## 17. 容量估算与治理
 
 容量不仅是 `max` 数值：

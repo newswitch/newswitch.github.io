@@ -31,64 +31,31 @@ CNI 设计只关注网络设置、连接和资源清理，便于实现和与各�
 CNI 架构设计简洁，容器运行时可直接实现 CNI 规范或通过 `libcni` 库调用插件，完成容器网络配置。
 
 ```mermaid
-graph TD
-    A["容器运行时"]
-    B["CNI 规范"]
-    C["网络插件"]
-    D["libcni 库"]
-
-    A -->|"调用"| B
-    A -->|"调用"| D
-    D -->|"实现"| B
-    D -->|"执行"| C
-    C -->|"遵循"| B
-
-    subgraph "运行时域"
-        A
-    end
-
-    subgraph "CNI 项目"
-        B
-        D
-    end
-
-    subgraph "插件域"
-        C
-    end
+flowchart LR
+    K["kubelet"] -->|"CRI：建立沙箱"| R["容器运行时"]
+    R -->|"执行 CNI 插件"| P["主网络插件"]
+    P -->|"按配置委派"| I["IPAM 插件"]
+    I -->|"地址与路由"| P
+    P -->|"返回网络结果"| R
 ```
 
-![CNI 高层架构](/images/k8s/interfaces/cni/c522baa04fb7bb750fd7ead0db44b40d.svg)
-
-CNI 仓库同时提供规范和辅助代码，方便运行时和插件开发者实现。
+上图是使用独立 IPAM 插件的一种实现。CRI 描述 kubelet 如何请求运行时建立沙箱，CNI 描述运行时如何配置网络。规范是双方遵守的约定，不是需要通过网络访问的服务。
 
 ### 3.1 关键组件及关系 {/* #关键组件及关系 */}
 
-下图展示了 CNI 关键组件之间的关系：
+把同一条路径放大到 Go 代码层。实线表示运行时调用，虚线表示实现选择或规范约束：
 
 ```mermaid
-graph TD
-    Runtime["容器运行时"]
-    Spec["CNI 规范</br>(SPEC.md)"]
-    Libcni["libcni 库</br>(pkg/types, libcni/)"]
-    Skel["插件骨架</br>(pkg/skel)"]
-    Plugins["网络插件"]
-
-    Runtime -->|"调用"| Libcni
-    Libcni -->|"执行"| Plugins
-    Plugins -->|"基于"| Skel
-    Plugins -->|"遵循"| Spec
-    Runtime -->|"可直接实现"| Spec
-    Libcni -->|"实现"| Spec
-    Skel -->|"实现"| Spec
-
-    subgraph "CNI 仓库"
-        Spec
-        Libcni
-        Skel
-    end
+flowchart TD
+    Runtime["容器运行时"] -->|"可调用"| Lib["libcni 库"]
+    Lib -->|"执行插件二进制"| Plugin["网络插件"]
+    Runtime -->|"也可自行执行"| Plugin
+    Plugin -.->|"可复用"| Skel["插件骨架 pkg/skel"]
+    Lib -.->|"遵循"| Spec["CNI 规范 SPEC.md"]
+    Plugin -.->|"遵循"| Spec
 ```
 
-![CNI 组件关系](/images/k8s/interfaces/cni/a3de223c2ba33a5179be7feccba7f46b.svg)
+`libcni` 嵌在调用方进程里，插件可以是独立可执行文件。遇到“找不到插件”先查运行时的搜索路径和节点上的文件；若已有插件返回的 IPAM 错误，调用至少已经进入后面的执行步骤。
 
 ## 4. 关键概念 {/* #关键概念 */}
 
@@ -119,16 +86,16 @@ CNI 使用 JSON 格式的网络配置，定义网络参数和插件设置。以�
 
 ### 4.2 CNI 操作类型 {/* #cni-操作类型 */}
 
-CNI 规范要求插件实现如下操作：
+读插件日志时，先区分操作对象。插件、运行时和配置声明的规范版本共同决定可以使用哪些操作，不能假设每套环境都在定期执行 GC。
 
-| 操作      | 目的                   | 必需环境变量 |
-|-----------|------------------------|-------------|
-| ADD       | 添加容器到网络         | CNI_COMMAND, CNI_CONTAINERID, CNI_NETNS, CNI_IFNAME |
-| DEL       | 从网络移除容器         | CNI_COMMAND, CNI_CONTAINERID, CNI_IFNAME |
-| CHECK     | 验证网络设置           | CNI_COMMAND, CNI_CONTAINERID, CNI_NETNS, CNI_IFNAME |
-| GC        | 清理过期资源           | CNI_COMMAND, CNI_PATH |
-| VERSION   | 查询插件版本信息       | CNI_COMMAND |
-| STATUS    | 检查插件就绪状态       | -           |
+| 操作 | 目的 | 排查时要对应的对象 |
+|---|---|---|
+| ADD | 建立连接并返回结果 | 沙箱标识、目标网络命名空间与接口名 |
+| DEL | 撤销连接并释放资源 | 原连接的标识和接口名，命名空间可能已经消失 |
+| CHECK | 检查既有连接 | 已经成功添加的连接以及原网络配置 |
+| GC | 清理不再有效的连接资源 | 网络范围内仍然有效的连接清单 |
+| VERSION | 查询支持的规范版本 | 插件二进制与配置版本 |
+| STATUS | 查询插件能否接受新的连接请求 | 插件及依赖的当前状态，不代表每个已有 Pod 可达 |
 
 容器运行时通过环境变量和标准输入/输出调用插件操作。
 
@@ -150,7 +117,7 @@ sequenceDiagram
     Plugin-->>CNI: 返回结果
     CNI-->>Runtime: 返回结果
 
-    Note over Runtime,Plugin: 容器删除时
+    Note over Runtime,Plugin: 沙箱网络清理时
 
     Runtime->>CNI: DelNetworkList(config)
     CNI->>Plugin: 执行 DEL（exec）
@@ -159,8 +126,6 @@ sequenceDiagram
     Plugin-->>CNI: 确认
     CNI-->>Runtime: 确认
 ```
-
-![CNI 插件执行流程](/images/k8s/interfaces/cni/eec825a4aef190e7437aba5f58db64ea.svg)
 
 ### 4.4 插件类型 {/* #插件类型 */}
 
@@ -242,8 +207,6 @@ classDiagram
     NetConfList --> PluginConf : contains
 ```
 
-![CNI 结果类型关系](/images/k8s/interfaces/cni/8ea6e7fe2d908ca5f66eada3bf13209c.svg)
-
 ## 6. 生态系统与应用 {/* #生态系统与应用 */}
 
 CNI 已被众多容器运行时和编排平台采用，包括：
@@ -280,7 +243,7 @@ CNI 的设计遵循以下核心原则：
 
 - **添加操作**：按配置顺序依次执行插件。
 - **删除操作**：按添加操作的相反顺序执行插件。
-- **幂等性**：DELETE 操作必须支持多次调用。
+- **幂等性**：`DEL` 必须能处理对同一连接的重复调用。
 
 ### 7.3 并发控制 {/* #并发控制 */}
 
@@ -311,6 +274,26 @@ IPAM 插件通过以下方式工作：
 - 通过 stdin 接收网络配置。
 - 返回 IP/子网、网关和路由信息。
 - 可执行文件位于 `CNI_PATH` 指定的路径中。
+
+### 9.1 Pod 已经删了，谁负责把 IP 还回去
+
+看一个普通的非 hostNetwork Pod。API 对象标记删除后，节点端终止 Pod，运行时清理沙箱时调用 CNI。添加时主插件可能委派 IPAM 申请地址；删除时要反向撤销插件链上的修改，并让管理地址的一方归还分配。**API Server 不直接操作节点的分配文件或云网卡。**
+
+假设网络 N 上，旧沙箱 `s1` 的 `eth0` 使用地址 X。第一次清理已经释放 X，但返回结果丢失。新沙箱 `s2` 随后使用 X。这时旧的 `DEL(s1, eth0)` 被重试：
+
+- 按 IP 字符串直接释放会误伤 `s2`。应核对网络、原沙箱标识、接口名及分配记录的归属。
+- 接口已经不存在时，重复删除不能因此失败；仍要尽可能清理其余状态。例如原网络命名空间已销毁，主机上的 IPAM 记录却可能还在。
+- 若地址服务本身无法访问，则要区分“资源已经清掉”和“清理结果未知”。后者需要查重试和后续对账，不能冒险把原地址再分给别人。
+
+```bash
+kubectl get pod infer-new -n demo -o wide
+sudo crictl pods --name infer-new
+sudo journalctl -u kubelet -u containerd --since '-20 min' --no-pager
+```
+
+后两条在对应节点执行，运行时名称按实际环境替换。用旧 Pod UID 找到原沙箱 ID，再关联插件日志的 ADD、DEL 与分配记录。当前同名 Pod 可能已是新实例；已删除的沙箱也未必能再列出。不要用手工删除 IPAM 文件来验证猜测。
+
+依据：[Kubernetes 网络插件与运行时](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/)、[CNI 操作约定](https://www.cni.dev/docs/spec/)。地址归还给节点和归还给上游子网是不同阶段，继续看[IPAM 容量](../cni/05-Pod地址分配与IPAM容量.md)。
 
 ## 10. 常用插件生态 {/* #常用插件生态 */}
 
@@ -344,7 +327,7 @@ IPAM 插件通过以下方式工作：
 
 ### 11.1 基本网桥配置 {/* #基本网桥配置 */}
 
-该配置为容器分配一个 bridge 网络，并通过 host-local IPAM 插件分配 IP 地址。
+该配置用 bridge 插件连接网桥，并委派 `host-local` 分配地址。它只在本机记录分配状态；把相同地址段复制给多台机器，不会自动避免跨节点重复分配。
 
 ```json
 {
@@ -365,7 +348,7 @@ IPAM 插件通过以下方式工作：
 
 ### 11.2 链式插件配置 {/* #链式插件配置 */}
 
-该配置通过 plugins 字段串联多个插件，实现更复杂的网络功能。
+此处用 `plugins` 串联主插件与 `portmap`。ADD 先建立接口和地址，再按运行时传来的端口映射配置规则；DEL 反序撤销。声明 `portMappings` 能力不等于已经申请了任何宿主机端口。
 
 ```json
 {

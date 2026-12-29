@@ -109,11 +109,43 @@ TrainJob
 诊断时必须沿 Owner 链逐级查看，不能只执行一次 `kubectl get pods`：
 
 ```bash
-kubectl get trainjob -A
-kubectl describe trainjob <name> -n <namespace>
-kubectl get jobset,job,pod -n <namespace> --show-labels
-kubectl get events -n <namespace> --sort-by=.metadata.creationTimestamp
+kubectl -n train get trainjobs.trainer.kubeflow.org
+kubectl -n train get jobsets.jobset.x-k8s.io,jobs.batch,pods \
+  -o custom-columns='KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,OWNER:.metadata.ownerReferences[*].uid'
+kubectl -n train get events --sort-by=.metadata.creationTimestamp
 ```
+
+### 5.1 失败的是一个进程，为什么两个角色都重建了
+
+从上往下看配置，从下往上看失败。以采用 [JobSet 失败策略](https://jobset.sigs.k8s.io/docs/tasks/failure_policy/) 的运行时为例，先检查**渲染后的 JobSet**，不要把这段直接填到 TrainJob 的 spec。以下只列与重试有关的字段，假设已经定义了 `prepare` 与 `worker` 两个 ReplicatedJob：
+
+```yaml
+spec:
+  failurePolicy:
+    maxRestarts: 1
+    rules:
+      - action: FailJobSet
+        targetReplicatedJobs: ["prepare"]
+      - action: RestartJobSet
+        targetReplicatedJobs: ["worker"]
+```
+
+在这个示例中，按 [JobSet API](https://jobset.sigs.k8s.io/docs/reference/jobset.v1alpha2/) 的 Recreate 策略理解。先区分三个时间点：
+
+1. 一个训练进程失败。如果[本地代理](../commands/01-torchrun命令详解.md)在容器内处理了错误，子 Job 可能从头到尾都没有进入 `Failed`。
+2. 代理退出，Pod 失败。若子 Job 还有重试机会，可能只看到这个 Job 创建替代 Pod。Pod UID 变化不代表 JobSet 已重启。
+3. 子 Job 最终失败。规则按顺序匹配，第一条命中即执行。`prepare` 失败直接判整组失败；`worker` 失败可触发一次整组重建。重建时已成功的准备工作也可能重新执行，写共享目录的步骤必须能安全重入。再次触发同样的重建且已耗尽预算，不会凭空再多一次机会。
+
+```text
+时刻     TrainJob    JobSet    prepare Job    worker Job   worker Pod
+09:10    T1          S1        J1             J2           P1
+09:12    T1          S1        J1             J2           P2
+09:16    T1          S1        J3             J4           P3
+```
+
+表中是 UID 的教学缩写。09:12 只能证明补了 Pod；09:16 两个子 Job 都换了，需再与 S1 的失败策略、状态和控制器事件核对是否发生整组重建。若连 S1 也变了，先往上查 TrainJob 或外部提交器。不要直接把 `--max-restarts`、`backoffLimit` 和 `maxRestarts` 相加：三者统计的失败对象并不相同。
+
+如果训练环境根本没有 JobSet，先识别实际 API。旧式 [PyTorchJob](https://www.kubeflow.org/docs/components/trainer/legacy-v1/user-guides/pytorch/) 与 Trainer V2 的 `TrainJob` 是不同的对象链；[Arena 提交示例](../../../cloud-native/public-cloud/alibaba-cloud/ack/02-从ACK手册到自建集群.md)也要按实际产物排查。
 
 ## 6. 模板合并与安全边界
 

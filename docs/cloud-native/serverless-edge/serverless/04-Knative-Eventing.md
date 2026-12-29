@@ -2,132 +2,79 @@
 title: "Knative Eventing"
 sidebar_label: "04. Knative Eventing"
 sidebar_position: 4
-description: "Knative Eventing 的事件驱动架构和使用方法。"
-tags: [Kubernetes, Serverless, PartIII, 学习路线]
+description: "由一笔订单追踪 CloudEvents、Broker、Trigger、重试和死信，解释零副本接收端的超时与幂等。"
+tags: [Kubernetes, Serverless, Knative, Eventing, CloudEvents]
 ---
 
 # Knative Eventing
 
-> Knative Eventing 为 Kubernetes 提供了标准化、松耦合的事件驱动架构，支持多种事件源、灵活的事件处理模式和高可扩展性，是构建现代云原生事件系统的关键组件。
+一笔订单只生成一次，库存却扣了两次，通知服务一次也没收到。三个数字能同时成立吗？能。发送、匹配、投递和业务提交是不同动作，要分开数。
 
 ## 1. Knative Eventing 概述 {/* #knative-eventing-概述 */}
 
-Knative Eventing 是 Knative 的核心组件之一，提供事件驱动架构的支持。它允许应用以松耦合的方式进行通信，支持多种事件源和事件处理模式，极大提升了系统的灵活性和可维护性。
+生产者说“订单已经创建”，但不必逐个知道下游。Broker 提供接收和路由能力，Trigger 表达哪个订阅者需要哪些事件。它们不负责让两个数据库共同提交，也不会自动为任意业务生成幂等键。
 
 ## 2. 核心概念 {/* #核心概念 */}
 
-在 Knative Eventing 中，事件驱动架构通过标准化事件流转，实现了生产者与消费者的解耦。
-
 ### 2.1 事件驱动架构 {/* #事件驱动架构 */}
 
-下图展示了 Knative Eventing 的事件流转过程及核心组件。
-
 ```mermaid
-graph TD
-    subgraph "事件生产者"
-        PRODUCER["生产者应用"]
-        SENSOR["传感器"]
-        WEBHOOK["Webhook"]
-        TIMER["定时器"]
-    end
-
-    subgraph "事件基础设施"
-        BROKER["Broker<br/>事件代理"]
-        CHANNEL["Channel<br/>事件通道"]
-        SUBSCRIPTION["Subscription<br/>订阅"]
-    end
-
-    subgraph "事件消费者"
-        FUNCTION["Serverless 函数"]
-        SERVICE["微服务"]
-        BATCH_JOB["批处理作业"]
-        EXTERNAL["外部系统"]
-    end
-
-    subgraph "事件流"
-        SOURCE["事件源"]
-        FILTER["事件过滤"]
-        TRANSFORM["事件转换"]
-        DELIVERY["事件投递"]
-    end
-
-    PRODUCER --> SOURCE
-    SENSOR --> SOURCE
-    WEBHOOK --> SOURCE
-    TIMER --> SOURCE
-
-    SOURCE --> BROKER
-    BROKER --> FILTER
-    FILTER --> TRANSFORM
-    TRANSFORM --> CHANNEL
-    CHANNEL --> DELIVERY
-    DELIVERY --> FUNCTION
-    DELIVERY --> SERVICE
-    DELIVERY --> BATCH_JOB
-    DELIVERY --> EXTERNAL
+flowchart TD
+  S["订单系统或事件源"] --> B["Broker 接收事件"]
+  B -->|"Trigger：创建订单"| I["库存服务"]
+  B -->|"Trigger：指定事件类型"| N["通知服务"]
+  I -->|"处理失败或响应超时"| R["按该订阅的交付策略重试"]
+  R -->|"仍有次数"| I
+  R -->|"耗尽且已配置"| D["死信接收端"]
 ```
 
-![事件驱动架构](/images/k8s/serverless/eventing/45add0ddb9c2bb092cc7af8865c1907a.svg)
+图中没有把 Channel 画成每条请求必经的一跳。Channel 和 Subscription 是另一组传递抽象，一些 Broker 实现会使用它们，另一些使用自己的消息后端。快照能解释规则，交付日志和业务记录才能解释这次发生了什么。
 
 ### 2.2 CloudEvents 标准 {/* #cloudevents-标准 */}
 
-Knative Eventing 完全兼容 CloudEvents 规范，便于事件在不同系统间传递。
+沿用[入门篇](./02-Knative.md)的订单。下面是结构化形式，HTTP 二进制模式则可把属性放在 `ce-id`、`ce-type` 等头里，正文主要装业务数据。
 
 ```json
 {
   "specversion": "1.0",
-  "type": "com.example.order.created",
   "source": "/orders",
-  "subject": "order-12345",
-  "id": "1234567890",
-  "time": "2023-10-19T10:30:00Z",
+  "id": "evt-104",
+  "type": "com.example.order.created",
+  "subject": "orders/o-72",
   "datacontenttype": "application/json",
-  "data": {
-    "orderId": "12345",
-    "customerId": "67890",
-    "amount": 99.99
-  }
+  "data": {"orderId": "o-72", "items": 3}
 }
 ```
 
-## 3. 核心组件 {/* #核心组件 */}
+`source` 指事件来源，`id` 在该来源内标识这次事件，`type` 是业务事实的种类。`subject` 可标识所涉及的对象。相同的 `source + id` 应视为同一事件的重复交付；生产者若给重复的业务动作生成了不同 ID，还要有业务级防重。
 
-Knative Eventing 主要由 Broker、Trigger 和 Source 组成，分别负责事件的接收、分发和采集。
+## 3. 核心组件 {/* #核心组件 */}
 
 ### 3.1 Broker（事件代理） {/* #broker事件代理 */}
 
-Broker 是事件的中央集线器，负责接收和分发事件。
+下面假设 `demo` 已配置默认 Broker 实现，已提供名为 `inventory` 和 `failed-orders` 的两个接收服务。以下示例描述资源关系，不包含安装步骤。
 
 ```yaml
 apiVersion: eventing.knative.dev/v1
 kind: Broker
 metadata:
-  name: default
-  namespace: default
-spec:
-  config:
-    apiVersion: v1
-    kind: ConfigMap
-    name: config-br-default-channel
-    namespace: knative-eventing
-  delivery:
-    retry: 3
-    backoffDelay: "200ms"
-    backoffPolicy: exponential
+  name: orders
+  namespace: demo
+spec: {}
 ```
 
-### 3.2 Trigger（触发器） {/* #trigger触发器 */}
+查 `status.address.url` 和 Ready。它们表示有可用的接收地址，不证明一条指定事件已到订阅者。选型还要看实际后端是否持久化、顺序范围、保留时长与故障后的重放能力。不能从 Broker 这个名字推断出来。
 
-Trigger 定义如何过滤和路由事件到订阅者。
+### 3.2 Trigger（触发器） {/* #trigger触发器 */}
 
 ```yaml
 apiVersion: eventing.knative.dev/v1
 kind: Trigger
 metadata:
-  name: order-processing-trigger
-  namespace: default
+  name: reserve-stock
+  namespace: demo
 spec:
-  broker: default
+  broker: orders
   filter:
     attributes:
       type: com.example.order.created
@@ -136,84 +83,55 @@ spec:
     ref:
       apiVersion: serving.knative.dev/v1
       kind: Service
-      name: order-processor
+      name: inventory
     uri: /process
   delivery:
-    retry: 5
-    backoffDelay: "1s"
-    backoffPolicy: linear
+    retry: 2
+    backoffDelay: PT1S
+    backoffPolicy: exponential
+    deadLetterSink:
+      ref:
+        apiVersion: serving.knative.dev/v1
+        kind: Service
+        name: failed-orders
 ```
+
+先读 `broker` 再读过滤条件。目标引用解析出地址，相对 URI 指定处理路径。若换成原生 Service，引用的 API 版本是 `v1`；Broker 则属于 `eventing.knative.dev/v1`。这三个引用不能靠改一个名字互换。最后的 `delivery` 还要由所选 Broker 实现支持。
 
 ### 3.3 Source（事件源） {/* #source事件源 */}
 
-Source 负责从外部系统采集事件，支持多种类型。
-
 #### 3.3.1 HTTP Source {/* #http-source */}
 
-```yaml
-apiVersion: sources.knative.dev/v1
-kind: HttpSource
-metadata:
-  name: http-source
-  namespace: default
-spec:
-  sink:
-    ref:
-      apiVersion: serving.knative.dev/v1
-      kind: Broker
-      name: default
-  path: /webhook
-```
+已能发送 CloudEvents 的程序可直接向 Broker 地址发送 HTTP 请求。普通 Webhook 可能只有业务 JSON，需接入适配器，完成来源校验和事件封装。收到 HTTP 请求不是集群必然提供名为 `HttpSource` 的标准资源的依据。
 
 #### 3.3.2 Kafka Source {/* #kafka-source */}
+
+假设已安装 KafkaSource，示意如下。它读取消息并尝试向目标交付事件，不等于[通过消费组积压计算副本数的 KEDA](./05-Kubernetes原生Serverless模式.md)。
 
 ```yaml
 apiVersion: sources.knative.dev/v1
 kind: KafkaSource
 metadata:
-  name: kafka-source
-  namespace: default
+  name: from-orders
+  namespace: demo
 spec:
-  consumerGroup: knative-group
+  consumerGroup: order-adapter
   bootstrapServers:
-  - my-cluster-kafka-bootstrap.kafka:9092
+    - kafka.kafka.svc.cluster.local:9092
   topics:
-  - orders
-  - payments
+    - orders
   sink:
     ref:
-      apiVersion: serving.knative.dev/v1
+      apiVersion: eventing.knative.dev/v1
       kind: Broker
-      name: default
+      name: orders
 ```
+
+这里演示连接关系，不保证生成的事件符合 `reserve-stock`。若上游发出的是普通 JSON，适配器封装后的 `type` 和 `source` 可能都不等于第 2 节示例。先看实际信封，再决定要不要转换。Kafka 中没有积压不证明库存系统已经提交。
 
 #### 3.3.3 GitHub Source {/* #github-source */}
 
-```yaml
-apiVersion: sources.knative.dev/v1
-kind: GitHubSource
-metadata:
-  name: github-source
-  namespace: default
-spec:
-  eventTypes:
-  - push
-  - pull_request
-  ownerAndRepository: myorg/myrepo
-  accessToken:
-    secretKeyRef:
-      name: github-secret
-      key: accessToken
-  secretToken:
-    secretKeyRef:
-      name: github-secret
-      key: secretToken
-  sink:
-    ref:
-      apiVersion: serving.knative.dev/v1
-      kind: Broker
-      name: default
-```
+仓库 Webhook 还涉及外部回调地址、事件订阅范围、凭据与扩展组件。先确认平台实际提供哪一种连接器和资源版本。排查时从上游交付 ID 追到适配器，再看转出的 CloudEvent，不能只找应用 Pod。
 
 #### 3.3.4 Ping Source（定时器） {/* #ping-source定时器 */}
 
@@ -221,547 +139,148 @@ spec:
 apiVersion: sources.knative.dev/v1
 kind: PingSource
 metadata:
-  name: heartbeat-source
-  namespace: default
+  name: heartbeat
+  namespace: demo
 spec:
-  schedule: "*/5 * * * *"  # 每 5 分钟
-  data: '{"message": "heartbeat", "timestamp": "2023-10-19T10:30:00Z"}'
+  schedule: "*/5 * * * *"
+  data: '{"message":"heartbeat"}'
   sink:
     ref:
-      apiVersion: serving.knative.dev/v1
+      apiVersion: eventing.knative.dev/v1
       kind: Broker
-      name: default
+      name: orders
 ```
+
+**问题：** 每五分钟有心跳，为什么库存服务仍然缩到零？
+
+**答案：** 心跳只是到达同一个 Broker，并不匹配订单类型和来源。如果手动把测试心跳直接投给业务入口，反而可能不断唤醒业务，掩盖冷启动问题。
 
 ## 4. 事件处理模式 {/* #事件处理模式 */}
 
-Knative Eventing 支持多种事件处理模式，满足不同业务场景需求。
-
 ### 4.1 发布 - 订阅模式 {/* #发布---订阅模式 */}
 
-下图展示了典型的发布 - 订阅事件分发流程。
-
-```mermaid
-graph TD
-    subgraph "发布者"
-        PRODUCER["订单服务"]
-    end
-
-    subgraph "代理"
-        BROKER["Broker"]
-    end
-
-    subgraph "订阅者"
-        EMAIL["邮件服务"]
-        INVENTORY["库存服务"]
-        BILLING["计费服务"]
-        ANALYTICS["分析服务"]
-    end
-
-    PRODUCER -->|"发布事件"| BROKER
-    BROKER -->|"分发事件"| EMAIL
-    BROKER -->|"分发事件"| INVENTORY
-    BROKER -->|"分发事件"| BILLING
-    BROKER -->|"分发事件"| ANALYTICS
-
-    EMAIL -.->|"Trigger 1"| BROKER
-    INVENTORY -.->|"Trigger 2"| BROKER
-    BILLING -.->|"Trigger 3"| BROKER
-    ANALYTICS -.->|"Trigger 4"| BROKER
-```
-
-![发布-订阅模式](/images/k8s/serverless/eventing/e1bb93fe2d680147a9b8bbaa99548728.svg)
+两个 Trigger 都匹配创建事件，库存和通知就各有独立的处理机会。若通知 Trigger 只订阅 `com.example.order.paid`，它收不到创建事件是预期行为。若两条规则都指向库存，重复处理甚至可能与重试无关。
 
 ### 4.2 序列处理 {/* #序列处理 */}
 
-通过 Sequence 资源实现事件的串行处理。
+Sequence 用于让上一步产生的回复事件成为下一步的输入。假设已经安装相应的 Flow 和 Channel 实现，下面的两个端点分别验证订单和处理库存。
 
 ```yaml
 apiVersion: flows.knative.dev/v1
 kind: Sequence
 metadata:
-  name: order-processing-sequence
-  namespace: default
+  name: validate-order
+  namespace: demo
 spec:
   channelTemplate:
     apiVersion: messaging.knative.dev/v1
     kind: InMemoryChannel
   steps:
-  - ref:
-      apiVersion: serving.knative.dev/v1
-      kind: Service
-      name: order-validator
-  - ref:
-      apiVersion: serving.knative.dev/v1
-      kind: Service
-      name: inventory-checker
-  - ref:
-      apiVersion: serving.knative.dev/v1
-      kind: Service
-      name: payment-processor
-  - ref:
-      apiVersion: serving.knative.dev/v1
-      kind: Service
-      name: order-fulfillment
-  reply:
-    ref:
-      apiVersion: serving.knative.dev/v1
-      kind: Service
-      name: order-confirmation
+    - ref:
+        apiVersion: serving.knative.dev/v1
+        kind: Service
+        name: validator
+    - ref:
+        apiVersion: serving.knative.dev/v1
+        kind: Service
+        name: inventory
 ```
+
+这是另一种拓扑，要把事件送到这条 Sequence 的地址才会生效。若校验器只回一个空的成功响应，没有回复事件，就不能期待下一步自动获得原始订单。最后一步失败也不会撤销之前的写入。示例中的内存通道不能当成可靠的长期事件存档。
 
 ### 4.3 并行处理 {/* #并行处理 */}
 
-通过 Parallel 资源实现事件的并行分发和处理。
-
-```yaml
-apiVersion: flows.knative.dev/v1
-kind: Parallel
-metadata:
-  name: order-processing-parallel
-  namespace: default
-spec:
-  channelTemplate:
-    apiVersion: messaging.knative.dev/v1
-    kind: InMemoryChannel
-  branches:
-  - filter:
-      attributes:
-        type: order.created
-    subscriber:
-      ref:
-        apiVersion: serving.knative.dev/v1
-        kind: Service
-        name: email-notification
-  - filter:
-      attributes:
-        type: order.created
-    subscriber:
-      ref:
-        apiVersion: serving.knative.dev/v1
-        kind: Service
-        name: inventory-update
-  - filter:
-      attributes:
-        type: order.created
-    subscriber:
-      ref:
-        apiVersion: serving.knative.dev/v1
-        kind: Service
-        name: analytics-tracking
-```
+Parallel 将输入分给多个分支，每个分支可配置自己的接收者和回复目标。设库存和风控各回一个结果，两个结果抵达同一个接收端不代表它自动做了汇总。若后续要等待两份结果，应使用业务关联键记录已完成的分支、重复回复、超时与补偿策略。若只是独立订阅、各自按事件属性筛选，多条 Trigger 更直观。
 
 ## 5. 高级特性 {/* #高级特性 */}
 
-Knative Eventing 提供丰富的高级特性，支持复杂事件处理需求。
-
 ### 5.1 事件过滤 {/* #事件过滤 */}
 
-通过 Trigger 支持多维度事件过滤和 CEL 表达式。
-
-```yaml
-apiVersion: eventing.knative.dev/v1
-kind: Trigger
-metadata:
-  name: filtered-trigger
-spec:
-  broker: default
-  filter:
-    attributes:
-      type: com.example.order.created
-      customer.tier: premium
-    celFilter: "data.amount > 1000"
-  subscriber:
-    ref:
-      apiVersion: serving.knative.dev/v1
-      kind: Service
-      name: premium-order-handler
-```
+第 3 节的 `filter.attributes` 针对 CloudEvents 上下文属性精确匹配，多个属性都要成立。`data.amount` 是正文里的字段，不是该表的一项。不要把任意表达式塞进 `filter`。需要扩展过滤语法时先核对 Broker 实现与当前 CRD；依赖业务价格或订单状态的判断也可以放进独立服务。
 
 ### 5.2 事件转换 {/* #事件转换 */}
 
-支持事件内容和元数据的转换与增强。
-
-```yaml
-apiVersion: eventing.knative.dev/v1
-kind: Trigger
-metadata:
-  name: transform-trigger
-spec:
-  broker: default
-  filter:
-    attributes:
-      type: order.created
-  subscriber:
-    ref:
-      apiVersion: serving.knative.dev/v1
-      kind: Service
-      name: order-transformer
-  delivery:
-    options:
-      specversion: "1.0"
-      type: "order.processed"
-      source: "/order-transformer"
-```
+将原始订单变成“库存已预留”是一条新的事实。转换服务应在提交成功后产生不同类型的新事件，提供自己的来源与 ID，保留原订单号用于关联。若回复事件又投回同一个 Broker，不要让原 Trigger 再次匹配，否则可能形成循环。交付策略负责重投，不是字段改写器。
 
 ### 5.3 死信队列 {/* #死信队列 */}
 
-通过 deadLetterSink 配置支持事件投递失败后的兜底处理。
+第 3 节的 `retry: 2` 表示首次失败后最多再试两次，不是总共两次。`PT1S` 是一秒的 ISO 8601 时长；实际投递间隔还包含处理、超时和调度时间。下面假设出现了实现判定可重试的失败。
 
-```yaml
-apiVersion: eventing.knative.dev/v1
-kind: Trigger
-metadata:
-  name: trigger-with-dlq
-spec:
-  broker: default
-  delivery:
-    deadLetterSink:
-      ref:
-        apiVersion: serving.knative.dev/v1
-        kind: Service
-        name: dead-letter-handler
-    retry: 5
-    backoffDelay: "1s"
-    backoffPolicy: exponential
-```
+| 尝试 | 接收端发生了什么 | 发送方看到什么 |
+|---|---|---|
+| 第一次 | 库存已扣，响应返回前连接中断 | 未得到确认，准备重试 |
+| 第二次 | 同一操作再次送达 | 如果消费者未去重，可能再扣一次 |
+| 最后一次仍失败 | 可能从没到达，也可能已成功提交 | 有效配置了死信目标时，尝试向它交付 |
+
+死信接收端也可能不可用。确认它本身 Ready、收到哪一条事件、何时持久化，再决定是否重放。重放前先查库存流水，不能把死信等同于“业务一定没执行”。Broker 和 Trigger 都有 `delivery` 时，核实实现支持和 Trigger 级覆盖规则，不把两个重试数直接相加。
 
 ## 6. 与 Knative Serving 集成 {/* #与-knative-serving-集成 */}
 
-Knative Eventing 可与 Knative Serving 无缝集成，实现事件驱动的函数调用和自动扩缩容。
-
 ### 6.1 事件驱动的函数调用 {/* #事件驱动的函数调用 */}
 
-以下示例展示了事件驱动的函数调用流程。
-
-```yaml
-# 创建 Broker
-apiVersion: eventing.knative.dev/v1
-kind: Broker
-metadata:
-  name: default
-  namespace: default
-
----
-# 创建 Knative Service
-apiVersion: serving.knative.dev/v1
-kind: Service
-metadata:
-  name: event-consumer
-  namespace: default
-spec:
-  template:
-    spec:
-      containers:
-      - image: gcr.io/knative-samples/helloworld-go
-        env:
-        - name: MESSAGE
-          value: "Event received!"
-
----
-# 创建 Trigger
-apiVersion: eventing.knative.dev/v1
-kind: Trigger
-metadata:
-  name: event-consumer-trigger
-  namespace: default
-spec:
-  broker: default
-  filter:
-    attributes:
-      type: dev.knative.samples.helloworld
-  subscriber:
-    ref:
-      apiVersion: serving.knative.dev/v1
-      kind: Service
-      name: event-consumer
-```
+追踪 `evt-104`：生产者交给 Broker，规则匹配后向库存服务发起 HTTP 投递。若库存 Revision 缩到零，这次交付本身就是[唤醒请求](./08-从零副本到首个响应.md)。Broker 的接收响应与库存服务的处理响应分属两次交互，不能只看到前一个成功就标记订单处理完成。
 
 ### 6.2 自动扩缩容集成 {/* #自动扩缩容集成 */}
 
-通过 Serving 注解实现事件驱动的自动扩缩容。
-
-```yaml
-apiVersion: serving.knative.dev/v1
-kind: Service
-metadata:
-  name: event-consumer
-spec:
-  template:
-    metadata:
-      annotations:
-        # 事件驱动扩缩容
-        autoscaling.knative.dev/metric: "concurrency"
-        autoscaling.knative.dev/target: "10"
-        autoscaling.knative.dev/minScale: "0"
-        autoscaling.knative.dev/maxScale: "100"
-    spec:
-      containers:
-      - image: event-consumer:latest
-```
+假设交付端给一次尝试 5 秒，冷启动需要 12 秒。第一次可能已超时，后一次到来时 Pod 还在启动。即使第二次成功，也要排除第一次在下游继续执行的可能。重试会增加 HTTP 次数，KPA 看到的是负载，不是去重后的订单数。若订阅者是没有唤醒机制的普通零副本 Service，单纯延长超时没有用。
 
 ## 7. 监控和调试 {/* #监控和调试 */}
 
-Knative Eventing 提供丰富的监控和调试手段，便于事件流追踪和故障排查。
-
 ### 7.1 事件流监控 {/* #事件流监控 */}
 
-可通过以下命令监控事件流和组件状态。
-
 ```bash
-# 查看 Broker 状态
-kubectl get broker
-
-# 查看 Trigger 状态
-kubectl get trigger
-
-# 查看事件源状态
-kubectl get source
-
-# 查看事件流
-kubectl get eventtypes
+kubectl -n demo get brokers.eventing.knative.dev orders -o json | jq '
+  {url:.status.address.url, conditions:.status.conditions}'
+kubectl -n demo get triggers.eventing.knative.dev -o json | jq '
+  .items[] | {name:.metadata.name,broker:.spec.broker,
+    filter:.spec.filter,filters:.spec.filters,target:.status.subscriberUri,
+    delivery:.spec.delivery,conditions:.status.conditions}'
+kubectl api-resources --api-group=sources.knative.dev
 ```
+
+目标地址可能包含内部信息，分享前先脱敏。Trigger Ready 只能证明对应规则已经配置，不是每次交付的回执。若目标地址字段在所装版本中未提供，回到对象的完整状态和条件。
 
 ### 7.2 调试事件 {/* #调试事件 */}
 
-常用调试方法如下：
-
-```bash
-# 查看 Broker 日志
-kubectl logs -n knative-eventing deployment/eventing-controller
-
-# 查看事件投递状态
-kubectl describe trigger <trigger-name>
-
-# 测试事件发送
-curl -X POST http://broker-ingress-url \
-  -H "Content-Type: application/cloudevents+json" \
-  -d '{
-    "specversion": "1.0",
-    "type": "test.event",
-    "source": "/test",
-    "id": "1234567890"
-  }'
-```
+把生产者的 `source + id`、Trigger 名、订阅者收到的事件、HTTP 结果、业务操作号、提交结果排在同一条时间线上。若发生转换，还需记录输入和输出 ID 的对应关系。不要用一条 Kubernetes Event 替代业务事件记录。
 
 ### 7.3 指标监控 {/* #指标监控 */}
 
-可通过 Prometheus 集成采集事件相关指标。
-
-```yaml
-# Prometheus ServiceMonitor
-apiVersion: monitoring.coreos.com/v1
-kind: ServiceMonitor
-metadata:
-  name: knative-eventing
-  namespace: monitoring
-spec:
-  selector:
-    matchLabels:
-      app.kubernetes.io/name: knative-eventing
-  endpoints:
-  - port: http-metrics
-    path: /metrics
-    interval: 30s
-```
+分别统计接收数、命中数、尝试数、最终成功数、死信交付数和业务提交数。一个事件命中两个订阅者、其中一个多试一次，就可能产生三次投递尝试。用订单 ID 查日志和流水，不要用它作为监控时序标签。
 
 ## 8. 故障排除 {/* #故障排除 */}
 
-常见问题及调试技巧，帮助快速定位和解决问题。
-
 ### 8.1 常见问题 {/* #常见问题 */}
 
-1. **事件无法投递**
-
-   ```bash
-   # 检查 Broker 状态
-   kubectl get broker -o yaml
-
-   # 检查 Trigger 配置
-   kubectl describe trigger <trigger-name>
-   ```
-
-2. **Trigger 不匹配事件**
-
-   ```bash
-   # 检查事件格式
-   kubectl logs -n knative-eventing -l app=broker
-
-   # 验证过滤条件
-   kubectl get trigger <trigger-name> -o yaml
-   ```
-
-3. **事件源连接失败**
-
-   ```bash
-   # 检查事件源状态
-   kubectl get source <source-name> -o yaml
-
-   # 查看连接日志
-   kubectl logs -n knative-eventing -l eventing.knative.dev/source=<source-name>
-   ```
+- Broker 已收到、Trigger 完全未匹配：先比对真实事件属性和规则，再看 Broker 名字与命名空间。
+- 规则已匹配，没有成功响应：检查目标地址、路径、状态码、交付超时、版本路由和冷启动。
+- 接收端成功，业务记录缺失：检查应用是否在可靠保存之前就提前确认。
+- 重试已耗尽，死信也不存在：查死信目标配置、可达性、实际接收和存储，不能仅看原 Trigger。
 
 ### 8.2 调试技巧 {/* #调试技巧 */}
 
-1. **启用事件日志**
-
-   ```yaml
-   # 修改 ConfigMap 启用调试
-   apiVersion: v1
-   kind: ConfigMap
-   metadata:
-     name: config-logging
-     namespace: knative-eventing
-   data:
-     zap-logger-config: |
-       level: debug
-   ```
-
-2. **使用事件查看器**
-
-   ```bash
-   # 创建事件查看器服务
-   kubectl apply -f https://github.com/knative/eventing-contrib/releases/download/v0.19.0/event-display.yaml
-   ```
-
-3. **检查网络配置**
-
-   ```bash
-   # 验证 Broker Ingress
-   kubectl get ingress -n knative-eventing
-
-   # 检查服务网格配置
-   kubectl get gateway -n istio-system
-   ```
+同一个事件多个订阅者中只有一个失败，优先按失败分支排查。向原 Broker 重新投递可能让其他已成功的分支再次执行。若选择定向补偿，仍应保留原始关联信息并复核去重边界。
 
 ## 9. 最佳实践 {/* #最佳实践 */}
 
-合理的事件设计和架构模式有助于提升系统的健壮性和可维护性。
-
 ### 9.1 事件设计 {/* #事件设计 */}
 
-- **标准化事件格式**
-
-  ```json
-  {
-    "specversion": "1.0",
-    "type": "com.example.domain.event",
-    "source": "/domain/entity/id",
-    "subject": "entity-id",
-    "id": "unique-event-id",
-    "time": "2023-10-19T10:30:00Z",
-    "data": {
-      "entity": "data"
-    }
-  }
-  ```
-
-- **合理的事件粒度**
-  - 单个事件代表一个业务事实
-  - 避免在一个事件中包含过多数据
-  - 使用事件链表示复杂业务流程
-
-- **事件版本管理**
-
-  ```yaml
-  # 事件类型命名约定
-  type: com.company.service.v1.event.created
-  type: com.company.service.v2.event.updated
-  ```
+对同一消费者，可用 `消费者名 + source + id` 建立唯一约束。多个独立订阅者共享去重表时若少了消费者维度，先到的库存处理可能让通知服务误以为自己也已处理。
 
 ### 9.2 架构模式 {/* #架构模式 */}
 
-- **事件溯源（Event Sourcing）**
-
-  ```yaml
-  # 事件存储和重放
-  apiVersion: sources.knative.dev/v1
-  kind: ApiServerSource
-  metadata:
-    name: eventstore-watcher
-  spec:
-    resources:
-    - apiVersion: v1
-      kind: Event
-    sink:
-      ref:
-        apiVersion: serving.knative.dev/v1
-        kind: Service
-        name: event-processor
-  ```
-
-- **Saga 模式**
-
-  ```yaml
-  # 分布式事务协调
-  apiVersion: flows.knative.dev/v1
-  kind: Sequence
-  metadata:
-    name: saga-sequence
-  spec:
-    steps:
-    - ref:
-        apiVersion: serving.knative.dev/v1
-        kind: Service
-        name: reserve-inventory
-    - ref:
-        apiVersion: serving.knative.dev/v1
-        kind: Service
-        name: process-payment
-    - ref:
-        apiVersion: serving.knative.dev/v1
-        kind: Service
-        name: ship-order
-  ```
+能在同一数据库完成时，在同一个事务中插入去重记录并扣库存，提交成功再确认。先写去重记录、另一个事务扣库存，中途宕机会出现“记作已处理但没有扣库存”。若操作跨外部系统，还要用业务幂等键、事务外盒或对账补偿。Sequence 排好调用顺序不等于自动实现回滚。
 
 ### 9.3 性能优化 {/* #性能优化 */}
 
-- **事件过滤优化**
-
-  ```yaml
-  # 在 Trigger 层面过滤，减少不必要的事件投递
-  spec:
-    filter:
-      attributes:
-        type: specific.event.type
-        source: specific.source
-  ```
-
-- **批处理事件**
-
-  ```yaml
-  # 使用批处理减少网络开销
-  spec:
-    delivery:
-      options:
-        specversion: "1.0"
-        type: "batch.events"
-  ```
-
-- **异步处理**
-
-  ```yaml
-  # 使用 Channel 实现异步事件处理
-  apiVersion: messaging.knative.dev/v1
-  kind: InMemoryChannel
-  metadata:
-    name: async-channel
-  ```
+处理能力不足时，先区分新增事件、重试流量和积压年龄。若依赖系统已饱和，无限制增加并发会加重失败；若主要是冷启动，则比较保留热副本、调整交付预算与异步接收三种方案，并明确接收成功后由谁负责完成工作。
 
 ## 10. 总结 {/* #总结 */}
 
-Knative Eventing 为 Kubernetes 提供了强大且灵活的事件驱动架构：
+**自检：** 三次投递，两次响应失败，一次成功，能推断库存只扣了一次吗？
 
-- **标准化事件处理**：完全兼容 CloudEvents 规范
-- **松耦合通信**：生产者和消费者完全解耦
-- **丰富的集成**：支持多种事件源和目标
-- **高级处理模式**：支持序列、并行、过滤等复杂处理逻辑
-
-通过 Knative Eventing，企业可以构建真正的事件驱动应用，实现微服务间的松耦合通信，提高系统的响应性和可维护性。这对于构建现代化的云原生应用架构至关重要。
+**答案：** 不能。用业务流水与唯一约束验证。失败可能发生在提交之后，成功也可能只是成功接受了异步任务。
 
 ## 11. 参考资料 {/* #参考文献 */}
 
-1. [Knative 官方文档 - knative.dev](https://knative.dev/)
-2. [Kubernetes 官方文档 - kubernetes.io](https://kubernetes.io/)
-3. [CloudEvents 官方文档 - cloudevents.io](https://cloudevents.io/)
-4. [Knative Eventing 源码 - github.com/knative/eventing](https://github.com/knative/eventing)
+[CloudEvents](https://github.com/cloudevents/spec/blob/main/cloudevents/spec.md) · [事件源](https://knative.dev/docs/eventing/sources/) · [KafkaSource](https://knative.dev/docs/eventing/sources/kafka-source/) · [过滤与订阅](https://knative.dev/docs/eventing/triggers/) · [失败投递](https://knative.dev/docs/eventing/event-delivery/) · [Sequence](https://knative.dev/docs/eventing/flows/sequence/) · [Parallel](https://knative.dev/docs/eventing/flows/parallel/) · [ACK 事件驱动](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/overview-7/)

@@ -71,6 +71,38 @@ ACK 的共享显存文档有按 1 GiB 和按 128 MiB 计量的配置。先看当
 
 这也解释了为什么 `nvidia-smi` 显示一张卡实际只用了 2 GiB，新的 12 GiB 请求仍可能调度失败：已有进程尚未用满它的预留，调度器也不能把这份预留自动许诺给别人。
 
+### 3.1 显存够、算力也够，为什么还不能排
+
+前面的算法只看一项资源。若节点还支持[显存和算力联合申请](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/use-cgpu-to-allocate-computing-power)，就要在同一张卡上同时找到两个维度的余量。下例**另用每单位 1 GiB** 的配置，假设该节点已启用按算力百分比申请，支持单卡共享；这是一个容器的资源片段。
+
+```yaml
+resources:
+  limits:
+    aliyun.com/gpu-mem: 2
+    aliyun.com/gpu-core.percentage: 30
+```
+
+| 设备 | 账面剩余显存 | 算力剩余百分点 | 能否满足 |
+| --- | ---: | ---: | --- |
+| GPU A | 8 GiB | 20 | 算力差 10 个百分点 |
+| GPU B | 1 GiB | 70 | 显存差 1 GiB |
+
+虽然加起来还有 9 GiB 和 90 个百分点，但没有一张同时满足。若 B 再释放 3 GiB，其他条件不变，B 最多还可放 `min(floor(4/2), floor(70/30)) = 2` 份。它是调度上界，不是吞吐保证。算力百分比也不是监控里瞬时的 GPU Util。
+
+### 3.2 从节点配置判断该用哪张表
+
+```bash
+kubectl get node gpu-a -o json | jq '{
+  mode:.metadata.labels["ack.node.gpu.schedule"],
+  capacity:(.status.capacity | with_entries(select(.key | startswith("aliyun.com/gpu")))),
+  allocatable:(.status.allocatable | with_entries(select(.key | startswith("aliyun.com/gpu"))))
+}'
+```
+
+- 只有显存键，没有 `aliyun.com/gpu-core.percentage`：先核对节点模式、驱动、组件与调度器版本。不能直接把 Pod 的百分比字段补上，更不能把没上报解释成还剩 100%。
+- 四卡节点上报 `400`：若每张卡按 100 份登记，这是全节点容量，既不是单卡可以申请 400%，也不是当前空闲比例。
+- 有资源键仍要核对单卡映射与运行时隔离。按[共享组件的适用条件](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/install-and-use-ack-ai-installer-and-the-gpu-inspection-tool)和[显存单位配置](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/modify-the-smallest-allocatable-unit-for-gpu-sharing)查实际值，迁移到其他插件时重新换算，不能只做字段重命名。
+
 ## 4. 选卡策略改变下一次放置，也改变故障范围
 
 假设四张卡起初都是空的，依次加入五个同规格副本。按上述单卡约束，每卡最多三份：
@@ -81,6 +113,22 @@ ACK 的共享显存文档有按 1 GiB 和按 128 MiB 计量的配置。先看当
 ```
 
 Binpack 倾向先用满一张卡，Spread 倾向分散到同一节点的多张卡。紧凑布局给大任务留下连续空间，分散布局可能减轻同卡竞争。这里的两个布局是可能结果，不能凭结果倒推唯一策略。**卡间 Spread 不能替代主机间反亲和**，两种布局在整机离线时都可能失去全部五份。
+
+### 4.1 四份副本分开了，故障域也分开了吗
+
+假设每个副本申请相同的显存份额，业务至少需要三份健康副本。下面只考虑故障后的瞬时容量，不假设调度器已经补齐副本。
+
+| 实际布局 | 损失最繁忙的一张物理卡后 | 损失承载最多副本的整台主机后 |
+|---|---:|---:|
+| 同一主机，两张卡各两份 | 2 | 0 |
+| 两台主机，每台两张卡各一份 | 3 | 2 |
+| 四台主机，每台一份 | 3 | 3 |
+
+四份逻辑设备分配记录不能回答这道题。需要把它们还原到 Pod UID、节点和物理 GPU UUID。按节点的拓扑分布约束可以改变主机布局，但不会自动要求同机副本落在不同物理卡上；还要看共享调度器的选卡策略及实际结果。
+
+**问题：** 已开启显存隔离，为什么还要做这张表？
+
+**答案：** [显存隔离](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/usage-notes-for-memory-isolation-capability-of-cgpu)约束的是支持范围内的用量，不会为每份配额创造独立的电源、驱动和互联。单个进程 OOM 不一定影响邻居；若整张卡不可用，同卡实例可能一起丢失。先按故障范围计算剩余健康副本，再按实测吞吐判断是否可以接流。
 
 ## 5. 从账本到进程
 

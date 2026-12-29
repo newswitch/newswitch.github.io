@@ -84,9 +84,9 @@ authorization:
 
 ### 3.2 容器运行时安全 {/* #容器运行时安全 */}
 
-- 使用非特权容器运行工作负载
-- 配置 Pod Security Standards（PSS）替代已废弃的 PSP
-- 启用容器镜像签名验证，确保镜像来源可信
+- [Pod 安全标准](https://kubernetes.io/docs/concepts/security/pod-security-standards/)定义限制，PSA 在请求路径中实施。历史 PSP 已在 v1.25 移除；[旧策略的默认值与自定义限制](https://kubernetes.io/docs/tasks/configure-pod-container/migrate-from-psp/)不能仅靠贴命名空间标签恢复。
+- 用[安全上下文](./15-安全上下文与容器进程权限.md)落实进程身份、能力与文件系统边界。普通业务、需要访问宿主的节点代理、平台控制器应分别核对，而不是共享一份特权模板。
+- 按[安全检查清单](https://kubernetes.io/docs/concepts/security/security-checklist/)分开验证镜像来源、部署权限和运行时约束。镜像可信不代表可以读取宿主目录，准入合规也不证明镜像已经过签名验证。
 
 ## 4. 安全扫描与审计工具 {/* #安全扫描与审计工具 */}
 
@@ -96,10 +96,7 @@ authorization:
 
 [kube-bench](https://github.com/aquasecurity/kube-bench) 是基于 CIS Kubernetes Benchmark 的安全扫描工具，可自动检测集群配置风险。
 
-```bash
-kubectl apply -f https://raw.githubusercontent.com/aquasecurity/kube-bench/main/job.yaml
-kubectl logs job.batch/kube-bench
-```
+基线检查任务本身可能需要访问节点配置，不能直接套用远端主分支的可变清单。先核对固定版本、目标基线、镜像来源、节点范围、宿主挂载和输出脱敏；托管控制面不可见的项目应注明无法观测，不把它们算作通过。
 
 **主要功能：**
 
@@ -161,6 +158,35 @@ spec:
 - 配置异常行为告警
 - 建立事件响应流程
 - 定期进行安全演练
+
+### 6.3 两个团队都能创建 Pod，彼此就隔离了吗
+
+假设 blue 和 green 都有名为 worker 的 ServiceAccount。向 API Server 发请求时，它们的用户名分别带有自己的命名空间；两个容器里却都可能执行着 UID 0 的进程。这是两套不同的身份系统。
+
+| 想限制的行为 | 实际做判断的位置 | 容易漏掉的反例 |
+|---|---|---|
+| 读取对方的 Secret | API Server 授权，核查 RoleBinding 和 ClusterRoleBinding | 不能直接 get Secret 的人，若能创建任意 Pod，仍可能通过挂载读取同一命名空间的 Secret |
+| 访问对方的服务 | 支持 NetworkPolicy 的网络实现，分别检查出口和入口 | 命名空间不同不会自动断网；默认拒绝出口后还要考虑 DNS |
+| 以高权限方式运行 | 准入时限制特权、宿主目录和命名空间，运行时再落实隔离 | 非 root 的进程也可能持有敏感的服务账号令牌 |
+| 挤占资源或读到旧数据 | 配额、调度策略、存储后端的身份与回收策略 | CPU 配额不能隔离共享磁盘的 IOPS，也不负责清理留存卷 |
+
+Linux Pod 可通过 `spec.hostUsers: false` 选择独立的[用户命名空间](https://kubernetes.io/docs/concepts/workloads/pods/user-namespaces/)。例如容器内 UID 0 映射到节点上的非特权 UID，`runAsUser` 仍按容器内的编号理解。内核、CRI 运行时和所用文件系统要支持相应的 ID 映射挂载；不能同时请求 hostPID、hostIPC 或 hostNetwork。它没有为每个租户提供独立内核，也不改变 Kubernetes RBAC。参见[同一份卷，两组不同的用户映射](./17-用户命名空间与容器身份映射.md)。[多租户方案](https://kubernetes.io/docs/concepts/security/multi-tenancy/)要从信任边界反推是否需要隔离节点、沙箱或独立集群。
+
+### 6.4 一条 403，先分清授权和准入
+
+```bash
+kubectl auth can-i create pods -n blue
+kubectl get namespace blue --show-labels
+kubectl get events -n blue --field-selector involvedObject.kind=ReplicaSet
+```
+
+第一行检查当前调用身份，不能代替控制器的身份。若提交 Deployment 成功但一直没有 Pod，先找 ReplicaSet 的 FailedCreate，再由有权限的人按时间、资源和请求身份查[审计事件](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/)。以下是示意片段，不是完整事件：
+
+```json
+{"auditID":"req-17","stage":"ResponseComplete","verb":"create","user":{"username":"system:serviceaccount:blue:worker"},"objectRef":{"resource":"pods","namespace":"blue"},"responseStatus":{"code":403},"annotations":{"authorization.k8s.io/decision":"allow"}}
+```
+
+这里授权器已经允许请求。接下来对照响应消息、命名空间安全标签和[准入策略](13-Pod安全准入与CEL校验.md)，查是否有策略拒绝；仅凭 403 不能锁定某个 Webhook。按 auditID 串起同一次请求的不同阶段，控制器另发的请求则用时间和对象关系关联。Metadata 级别不记录请求或响应正文；排障时避免为了看一次拒绝而对所有 Secret 开启正文记录。
 
 ## 7. 总结 {/* #总结 */}
 

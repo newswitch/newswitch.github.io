@@ -50,6 +50,21 @@ conntrack -S 2>/dev/null
 
 表满或插入失败时，新流包可能被丢弃，表现为偶发连接超时、重试成功，已有连接可能仍工作。只调大 max 会增加内存并延迟再次耗尽，还要找短连接、扫描、超时和流量模型根因。
 
+### 4.1 节点加了 CPU，跟踪表就会自动变大吗
+
+先确认流量走的是 Netfilter。按 [kube-proxy 配置定义](https://kubernetes.io/docs/reference/config-api/kube-proxy-config.v1alpha1/)，启用相应管理时，目标上限按 `max(核数 × conntrack.maxPerCore, conntrack.min)` 计算。假设配置是每核 32768、下限 131072，那么 2 核和 4 核的计算值都为 131072，8 核才是 262144。若 `maxPerCore: 0`，则保持现值并忽略 `min`，不是容量变成零。算出的是配置意图，仍要在目标节点核实生效值、组件启动时间和其他参数管理者。
+
+```text
+同一节点、同一启动周期，conntrack -S 各 CPU 计数汇总示例
+时间       count / max      insert_failed   drop   early_drop
+14:00:00   130000 / 131072       30          100       320
+14:00:30   130900 / 131072       32          580       960
+```
+
+占用只增加 900，期间 `early_drop` 增加 640，说明有旧条目被提前淘汰；`drop` 增加 480。淘汰旧条目可能给新流腾出位置，不能把两列相加当作失败请求数。再对齐内核表满日志、新建连接失败和同池健康节点。只看到 `insert_failed` 增加两次不能证明容量耗尽，瞬时读到表未满也不能排除峰值。
+
+[内核的 count 与 max](https://docs.kernel.org/networking/nf_conntrack-sysctl.html) 描述当前表，不包含另一个设备上的 NAT 状态。若插件维护独立的 BPF 表，应另看[数据面映射与回收](../../../../cloud-native/public-cloud/alibaba-cloud/ack/01-ACK控制面节点池网络存储身份与升级.md)。
+
 ## 5. 规则性能和可观测性
 
 iptables 规则、nftables 集合、conntrack 和 eBPF Service 数据面具有不同匹配结构和可观测接口。规则数量大不自动等于性能差，需测新建连接路径、每包成本和 CPU Cache 行为。

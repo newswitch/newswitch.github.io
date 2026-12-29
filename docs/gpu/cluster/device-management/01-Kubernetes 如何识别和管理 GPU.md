@@ -83,7 +83,7 @@ nvidia.com/gpu
 
 | 接口 | 是否必须 | 作用 |
 |------|----------|------|
-| `GetDevicePluginOptions` | 可选 | 插件元数据 / 选项（如是否需要 PreStart） |
+| `GetDevicePluginOptions` | 返回选项（可为空配置） | 插件元数据 / 选项（如是否需要 PreStart） |
 | `ListAndWatch` | **必须** | 列出设备并持续上报状态变化 |
 | `GetPreferredAllocation` | 可选 | 向 Kubelet 提供分配偏好 |
 | `Allocate` | **必须** | 请求分配设备，告诉 Kubelet 如何把设备交给容器 |
@@ -103,6 +103,8 @@ Device Plugin 一般以 **DaemonSet** 跑在每个节点（要管节点本地设
 4. Kubelet 更新 Node 状态，把发现的资源写入 Capacity / Allocatable
    → `kubectl get node -o yaml` 中可见例如 `nvidia.com/gpu`
 5. 用户创建 Pod 申请该资源；调度完成后，本节点 Kubelet 调用插件 `Allocate` 完成分配
+
+**为什么插件进程在，资源却没有回来？** `kubelet.sock` 属于 kubelet 的注册服务，插件自己的 Socket 则由插件监听。kubelet 重启后，旧的注册关系和 Socket 可能已经失效。确认新实例上插件是否重新提供服务、完成注册并重新发送清单；只看 DaemonSet Running 不足以证明恢复。设备变坏但仍报告在清单中，又不同于整个插件缺失，见[四卡节点的数量与健康变化](../../../cloud-native/kubernetes/ai-native/12-设备插件.md)及 [Device Plugin API](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/device-plugins/)。
 
 时序示意：
 
@@ -174,7 +176,7 @@ func (c *GopherDevicePlugin) Allocate(_ context.Context, reqs *pluginapi.Allocat
 }
 ```
 
-其它接口（`GetDevicePluginOptions`、`GetPreferredAllocation`、`PreStartContainer`）可先做空实现。
+`GetDevicePluginOptions` 要正确返回插件能力；不支持优选或启动前准备时不要声明支持。`GetPreferredAllocation` 给的是建议集合，最终决定由 kubelet 做出。`Allocate` 要校验设备 ID，不能承诺尚未就绪的硬件。
 
 ### 3.3 对照：NVIDIA Device Plugin 的 Allocate
 
@@ -188,7 +190,7 @@ NVIDIA_VISIBLE_DEVICES=<deviceIDs>
 
 结合 [GPU Operator](./05-NVIDIA%20GPU%20Operator%20架构与组件说明.md) 安装的 **NVIDIA Container Toolkit**：启动容器时识别该环境变量，再把对应 GPU 设备挂进容器。
 
-此外还会通过 `DeviceSpec` 声明设备路径挂载，例如：
+当配置启用了 `passDeviceSpecs` 等相关选项时，还可通过 `DeviceSpec` 声明设备路径和访问权限。不要假定每种策略都返回这个字段。例如：
 
 ```go
 spec := &pluginapi.DeviceSpec{
@@ -345,7 +347,7 @@ rm -f /etc/gophers/g2   # ListAndWatch 上报后 Capacity 回到 1
 |------|------------|
 | `lixueduan.com/gopher` | `nvidia.com/gpu` |
 | `/etc/gophers` 下文件 | 节点上的 GPU 设备 |
-| Allocate 写 `Gopher=` | Allocate 写 `NVIDIA_VISIBLE_DEVICES=`（并挂 `/dev/nvidia*`） |
+| Allocate 写 `Gopher=` | envvar 模式下返回 `NVIDIA_VISIBLE_DEVICES`，运行时配合注入；CDI 走另一条交付路径 |
 | 无额外 runtime | 依赖 NVIDIA Container Toolkit 识别环境变量并挂设备 |
 
 因此理解 Device Plugin，就能理解：

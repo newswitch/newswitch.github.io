@@ -29,22 +29,26 @@ tags: [Kubernetes, 集群资源管理, 学习路线]
 节点条件反映节点的健康和可调度状态，常见类型如下：
 
 - **Ready**：节点是否准备就绪接受 Pod 调度。
-  - `True`：节点健康且可调度。
+  - `True`：节点就绪，但可能被标记为不可调度、带有污点或剩余资源不够。
   - `False`：节点存在问题，不可调度。
-  - `Unknown`：Node Controller 在 40 秒内未收到节点状态报告。
+  - `Unknown`：控制面在配置的监测宽限期内没有收到有效心跳，需核对节点 Lease 与状态更新时间。
 - **MemoryPressure**：节点内存资源紧张时为 `True`。
-- **DiskPressure**：节点磁盘空间不足时为 `True`。
+- **DiskPressure**：节点可用空间或 inode 等信号触发磁盘压力时为 `True`。
 - **PIDPressure**：节点进程数接近限制时为 `True`。
 - **NetworkUnavailable**：节点网络配置异常时为 `True`。
 
 ### 1.3 容量信息（Capacity） {/* #容量信息capacity */}
 
-节点的容量信息用于资源分配和调度，主要包括：
+[节点状态](https://kubernetes.io/docs/reference/node/node-status/)中的 `capacity` 是节点报告的总量，`allocatable` 是可供 Pod 分配的上限。用一条命令把两列放在一起：
 
-- **CPU**：可分配的 CPU 资源。
-- **Memory**：可分配的内存资源。
-- **Pods**：可运行的最大 Pod 数量。
-- **Storage**：可用存储容量。
+```bash
+kubectl get node worker-a -o json |
+  jq '{ready:[.status.conditions[] | select(.type=="Ready") | .status],
+       cordoned:(.spec.unschedulable // false),
+       capacity:.status.capacity, allocatable:.status.allocatable}'
+```
+
+例如内存总量 126 GiB，可分配 120 GiB。再启动一个请求 8 GiB 的 Pod，通常不会把 `allocatable.memory` 改成 112 GiB；变化的是已分配请求合计。`pods` 是数量维度，`ephemeral-storage` 是本地临时空间，也不是 PVC 总容量。详见[从节点预留到 Pod 可调度容量](./15-从节点预留到Pod可调度容量.md)。
 
 ### 1.4 节点信息（NodeInfo） {/* #节点信息nodeinfo */}
 

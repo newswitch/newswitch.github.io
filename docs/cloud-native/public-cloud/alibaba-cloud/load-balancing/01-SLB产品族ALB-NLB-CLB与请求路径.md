@@ -47,6 +47,20 @@ TLS 可在负载均衡终止，也可按支持模式透传到后端。前端 HTT
 
 四层场景可能涉及源地址保持或 PROXY Protocol 等机制，必须同时检查两端支持与实际配置。不要在后端不支持时单方面启用额外协议头，也不要因主机抓包看到入口地址就直接认定来源追踪失效。
 
+### 4.1 后端只看到入口 IP，先按监听类型选证据
+
+四层、七层描述的是负载均衡器理解什么协议，不直接回答“服务器看到谁”。先按具体产品的监听、服务器组和地址族确定来源如何传递，再看中间是否还有第二次代理。
+
+| 场景 | 第一个接收进程要检查什么 |
+|---|---|
+| [ALB HTTP/HTTPS](https://help.aliyun.com/zh/slb/application-load-balancer/preserve-client-ip-addresses) | 回源连接的直接对端通常是 ALB。核对监听怎样处理 XFF，再看接收端实际采用了哪个值 |
+| [NLB 四层入口](https://help.aliyun.com/zh/slb/network-load-balancer/use-cases/obtain-client-ip-addresses) | 核对服务器组的客户端地址保持。IPv6 访问 IPv4 后端、TCPSSL 监听、IP 类型服务器组等场景，按产品说明核对 PROXY Protocol v2 支持 |
+| [CLB 四层入口](https://help.aliyun.com/zh/slb/classic-load-balancer/use-cases/enable-proxy-protocol-for-a-layer-4-listener-to-retrieve-client-ip-addresses/) | 常规保源路径可直接观察来源；跨族如 IPv6 到 IPv4 需另核对连接前缀，不能把普通 IPv4 结论照搬过来 |
+
+**反例：IPv6 用户，回源连接只有 IPv4。** 在该 IPv4 连接的网络层源地址字段中放不下原来的 IPv6 地址。若需保留完整来源，就需要上层元数据。对本文所列 NLB 路径，接收方只支持文本 v1 不够。若它再把请求转给应用，还要确认下一段如何传递。对 ALB，后端有 XFF 也不表示客户端已通过身份认证。
+
+对照[接收与发送前缀](../../../../networking/load-balancing-proxy/nginx/03-protocols/18-Nginx-Stream-TCP-UDP-TLS-Preread与PROXY-Protocol.md)和[可信代理链](../../../../networking/kubernetes/service-routing/13-客户端真实IP与多级代理信任边界.md)。由 Kubernetes 协调入口时，先核对目标控制器和版本能表达哪些配置，不要只按产品支持清单假定对应注解存在。
+
 ## 5. 与 Kubernetes Service/Ingress 的关系
 
 云入口和 Kubernetes 内部转发是不同层。具体控制器可能把 ECS、节点端口或 Pod 地址注册成后端，路径不同会影响源地址、健康检查、端口和网络策略。

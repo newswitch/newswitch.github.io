@@ -96,6 +96,21 @@ mpirun -np 16 -N 8 --hostfile hosts \
 
 `busbw` 不是某一根物理链路的直接计数器；Ring/Tree/CollNet/NVLS、Rank 数、拓扑和 Collective 都会影响换算与路径。不要把它直接等同于网卡端口线速。
 
+### 5.1 从一行 AllReduce 结果反算带宽
+
+假设 2 台机器，每台 4 张 GPU，每张卡一个 rank。只取同一种数据类型与操作的 out-of-place 一组列，下面是便于手算的示意值：
+
+```text
+size(B)     count       type    op    time(us)   algbw(GB/s)   busbw(GB/s)  #wrong
+268435456   67108864    float   sum   13421.77       20.00         35.00       0
+```
+
+1. 每个 rank 输入 256 MiB，等于 `67,108,864 × 4` 字节。除以 `0.01342177` 秒得到约 20 GB/s。注意输入是二进制 MiB，输出是十进制 GB/s。
+2. 按 [nccl-tests 的定义](https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md)，AllReduce 的 `busbw = algbw × 2 × (n − 1) / n`。用环形算法理解：归约分散和全收集各有 `n − 1` 轮，每轮每个 rank 发一份 `S/n` 的分块。这里 n 是 8 个 rank，不是 2 台机器，所以是 35 GB/s。
+3. 35 GB/s 换成 280 Gbit/s，**不意味着某张 200G 网卡超速**。它是归一化结果，不能区分机内 NVLink 和机间网络，也不能证明实际选择了环形算法。要查物理口，回到[端口计数器](../../networking/ai-fabric/production/05-AI网络可观测性指标体系.md)。
+
+只有在启用了校验且该列有效时，`#wrong=0` 才表示本次检查未发现错误。先保证结果正确，再比较相同拓扑、消息档位和迭代设置下多轮结果；平均 time 不能代替业务 P99。
+
 ## 6. 环境变量按证据最小化使用
 
 ```bash

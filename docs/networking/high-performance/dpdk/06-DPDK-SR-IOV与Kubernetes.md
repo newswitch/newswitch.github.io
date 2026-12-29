@@ -103,12 +103,18 @@ spec:
   volumes:
     - name: hugepage
       emptyDir:
-        medium: HugePages
+        medium: HugePages-1Gi
 ```
 
 Guaranteed QoS 要求容器 CPU/内存的 Requests 与 Limits 相等。HugePage 不可超卖，节点必须事先预留对应页大小。
 
 不要机械添加 `privileged: true`。应根据设备插件、VFIO 权限和应用行为授予最小设备、Capability 与 Seccomp/AppArmor 权限。
+
+### 4.1 大页总量够，为什么 EAL 在一个 socket 上初始化失败
+
+上例的 `hugepages-1Gi: 2Gi` 对应两个 1 GiB 页。假设设备使用的内存域是 0，EAL 也要求在域 0 准备 2 GiB 缓冲区。若两个域各有一个 1 GiB 页，整机容量满足请求，域 0 却只够一半。开启严格拓扑协调且相关资源提供提示时，节点就可能拒绝；没有在准入时拦下，也可能到应用分配时才暴露。
+
+依次对照 VF 的 PCI 地址与 NUMA、EAL 实际要求的每域内存、容器允许的内存域、每种页型的可用数量，以及应用打开的 hugetlbfs 路径。[ACK DPDK 示例](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/run-dpdk-applications)使用的是 2 MiB 页，不能把其中的池和挂载照搬到本例。继续看[显式大页与分域余量](../../../cloud-native/kubernetes/scheduling/17-HugePages资源申请与节点内存分配.md)。
 
 ## 5. 调度成功不等于拓扑正确
 

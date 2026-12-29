@@ -144,6 +144,76 @@ Pod 改为引用 `resourceClaimName: accelerator-shared`，不要同时填 Templ
 
 先看最终对象而非只看提交前 YAML；启用请求转换 Webhook 时尤其如此。不要手工编辑 Claim 的分配结果来“修好”调度，也不要因为节点 gRPC 探针成功就宣布设备和模型健康。
 
+### 5.1 从容器别名追到实际设备
+
+沿用第 3 节普通独立 Pod 的模板。打开一个名为 `accelerator-one` 的模板，只能知道准备申请什么。要查这次分到了什么，需要做两次关联：容器引用 → Pod 内的请求来源 → 当前 Claim 的分配结果。
+
+```bash
+ns=default
+pod=dra-demo
+kubectl -n "$ns" get pod "$pod" -o json | jq '{
+  uid:.metadata.uid, node:.spec.nodeName,
+  consumers:[.spec.containers[] | {name,claims:.resources.claims}],
+  sources:.spec.resourceClaims,
+  generated:.status.resourceClaimStatuses,
+  extended:.status.extendedResourceClaimStatus
+}'
+```
+
+下面是同一个示意快照的摘录，UID 已缩写。模板创建的 Claim 名不可由模板名推算。
+
+```text
+Pod UID       pod-71
+app           resources.claims[0].name = accelerator
+Pod spec      accelerator -> resourceClaimTemplateName: accelerator-one
+Pod status    accelerator -> resourceClaimName: dra-demo-accelerator-k9p4x
+nodeName      gpu-a
+```
+
+如果是手工 Claim，从 Pod 的 `spec.resourceClaims[].resourceClaimName` 直接取真实名称，不必等待模板状态。若是 DRA 承接扩展资源，在支持的版本中另查 `status.extendedResourceClaimStatus.resourceClaimName` 和 `requestMappings`，把各容器的扩展资源对应到自动生成的 Claim。不要用“没有生成模板状态”排除所有 DRA 路径。
+
+```bash
+claim=dra-demo-accelerator-k9p4x
+kubectl -n "$ns" get resourceclaim "$claim" -o json | jq '{
+  uid:.metadata.uid, owner:.metadata.ownerReferences,
+  consumers:.status.reservedFor,
+  result:.status.allocation.devices.results,
+  nodes:.status.allocation.nodeSelector,
+  driverStatus:.status.devices
+}'
+```
+
+```text
+reservedFor: name=dra-demo uid=pod-71
+result: request=accelerator driver=driver.example.com pool=gpu-a device=gpu-3
+driverStatus: null
+```
+
+`reservedFor` 表示允许使用该分配的消费者，不是进程清单。比对 UID 可以排除同名 Pod 重建。`driver + pool + device` 才能定位这里的设备，`gpu-3` 不是容器里的 `cuda:3`。驱动没有上报 `status.devices` 时，不能推断设备坏了或健康。字段见 [Pod 状态](https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/)和 [ResourceClaim](https://kubernetes.io/docs/reference/kubernetes-api/resource/resource-claim-v1/)。
+
+### 5.2 已选到设备，为何还没启动
+
+接上面的 `gpu-a / gpu-3`。命名空间、Pod 与 Claim 名沿用上节。
+
+```bash
+kubectl -n "$ns" describe pod "$pod"
+kubectl -n "$ns" describe resourceclaim "$claim"
+kubectl get resourceslices -o json |
+  jq '.items[] | select(.spec.driver=="driver.example.com" and .spec.pool.name=="gpu-a")
+      | {slice:.metadata.name,pool:.spec.pool,devices:[.spec.devices[]?.name]}'
+```
+
+| 最后一个吻合的结果 | 先查哪里 | 原因 |
+| --- | --- | --- |
+| 模板存在，普通 Pod 未生成 Claim | Pod 事件、引用名、命名空间、控制器 | 请求还没准备好，不能认定是卡少 |
+| Claim 存在，没有分配结果 | 调度事件、类别、池的代次、容量与可达节点 | 有库存不等于有合适且空闲的设备 |
+| 已分配但 Pod 未绑定 | 预留者、节点限制、驱动绑定条件及其他调度约束 | 可能还在等待绑定前条件满足 |
+| 已绑定，节点日志明确显示 Prepare 失败 | kubelet 与节点驱动、Claim UID、设备名 | 节点准备并未完成 |
+| 准备完成，创建容器时报 CDI 设备无法解析 | 返回的限定设备名、节点运行时与 CDI 规范 | 返回标识和成功应用规范分属两层 |
+| 已启动，应用不计算 | 可见设备、驱动库与实际算子日志 | 睡眠容器成功不能验收模型 |
+
+有权限的节点采集器还可通过 PodResources 的 `DynamicResource` 数据把容器名与 Claim、设备关联起来。和进程采样对齐时间，不能把 `reservedFor` 或 `status.devices` 当成进程正在计算的证明。参见 [DRA 可观测性](https://kubernetes.io/docs/concepts/resource-management/dynamic-resource-allocation/dra-observability/)、[分配时序](https://kubernetes.io/docs/concepts/resource-management/dynamic-resource-allocation/how-dra-works/)与[容器内检查](../troubleshooting/04-Pod%20分配%20GPU%20后看不到%20GPU.md)。
+
 ## 6. 回收与恢复边界
 
 测试结束先删除消费者：

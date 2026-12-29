@@ -92,6 +92,8 @@ runC 按 Spec 启动容器时会执行该 hook，真正干活的是 hook。
 
 ### 1.3 端到端小结
 
+以下六步只对应使用环境变量并通过 legacy hook 注入的路径：
+
 ```text
 1. Device Plugin 上报节点 GPU
 2. 用户创建 Pod，resources 申请 nvidia.com/gpu；Scheduler 选有足够 GPU 的节点
@@ -107,6 +109,28 @@ runC 按 Spec 启动容器时会执行该 hook，真正干活的是 hook。
 - **nvidia-container-toolkit**：按 Env（等）把设备和驱动库挂进容器
 
 也可以只有 Device Plugin、不配自家 toolkit：例如某些厂商实现只通过 `DeviceSpec` 挂 `/dev/xxx`。那样容器启动时会挂设备节点，但**若不挂驱动库，容器镜像里需要自带驱动用户态**。NVIDIA 路线则是 Plugin + Toolkit 分工明确、也兼容 Docker 的 `NVIDIA_VISIBLE_DEVICES` / `--gpus`。
+
+### 1.4 插件已经返回设备，谁把它变成容器内的文件
+
+以同一个设备 UUID 为例。设备 ID 是选择结果，具体依赖哪些设备节点、库、挂载和环境变量，则取决于交付协议。以下是 [NVIDIA 插件](https://github.com/NVIDIA/k8s-device-plugin)支持的几种描述方式，并非要求同时启用。
+
+| 插件交给下游的线索 | 谁需要识别它 | 优先核对 |
+| --- | --- | --- |
+| `envvar` | 配置过 NVIDIA 支持的运行时链路 | 设备列表、运行时选择、Toolkit 模式 |
+| `volume-mounts` | 理解设备列表挂载约定的 NVIDIA 运行时 | 挂载约定和运行时配置是否配套 |
+| `cdi-annotations` | 理解 CDI 注解的运行时 | 注解是否传到运行时，限定名能否解析 |
+| `cdi-cri` | kubelet、CRI 与支持 CDI 的容器运行时 | CDI 设备字段、规格文件、实际设备与库 |
+
+在已经安装相应工具的**目标节点**上查看，不是在任意管理机上查：
+
+```bash
+nvidia-smi --query-gpu=uuid,pci.bus_id --format=csv
+nvidia-ctk cdi list
+```
+
+例如，容器创建日志里是 `unresolvable CDI devices`，主机驱动却能正常列卡。先把报错里的完整限定名和该节点实际 CDI 清单逐字对照。若不在清单中，查节点归属、驱动或 MIG 布局变化、规范同步；若在清单中，再查运行时启用状态、发现目录、读取权限和刷新时间。工具能列出设备不保证运行时读的是同一目录。
+
+若采用传统环境变量方式，没有 CDI 清单不能单独证明故障。相反，CDI 模式下无需先补上一个 `NVIDIA_VISIBLE_DEVICES=all` 来试；那会改变可见范围，反而掩盖错误。继续对照 [Toolkit CDI 支持](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html)及[容器侧可见性检查](../troubleshooting/04-Pod%20分配%20GPU%20后看不到%20GPU.md)。
 
 ## 2. Device Plugin 源码要点（Allocate）
 

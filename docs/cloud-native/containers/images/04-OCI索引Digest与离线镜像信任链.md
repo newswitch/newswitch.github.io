@@ -24,6 +24,42 @@ Index 汇总具体平台的 Manifest，Manifest 引用配置和层；部分镜�
 
 因此顶层 Index Digest、选中的平台 Manifest Digest、Config Digest 和本地运行时显示的 Image ID 不应混为一谈。排查“同版本为什么不同”时，先确定比较的是哪一层。
 
+### 1.1 为什么重新压缩会改变分发摘要
+
+把基础层解压后的同一条 tar 字节流分别以两种压缩级别打包。假如压缩结果不同，Manifest 中层描述符的 `digest` 就不同，引用这些层的 Manifest 内容也会改变。但 [OCI 配置里的 DiffID](https://github.com/opencontainers/image-spec/blob/main/config.md) 针对**未压缩的层字节流**，本例可以相同。两个目录看起来一样，不代表导出的 tar 字节流相同：文件顺序、时间戳和权限等也参与表示。
+
+再考虑相同的应用层 L2 分别叠在基础层 B1 和 B2 上。L2 自己的 DiffID 不变，不代表整个文件系统视图相同。`ChainID` 把有序父链和当前层的 DiffID 结合起来，说明为什么判断可复用性时还要看它叠在谁上面。运行时具体如何索引快照取决于实现，不要拿 ChainID 猜磁盘目录名。
+
+所以跨仓库或跨节点对照时，先说清是要验证发布引用、平台内容、分发字节还是已经展开的快照。要判断这些差异对启动耗时的影响，再读[下载、解包与容器写层](./05-从镜像拉取到容器启动与节点缓存.md)。
+
+### 1.2 只构建了两个平台，为什么索引中有四行
+
+先用 [imagetools inspect](https://docs.docker.com/reference/cli/docker/buildx/imagetools/inspect/) 读仓库返回的原始对象。标签只用来发现根摘要；需要多次查询时，用第一步输出中的顶层 Digest 固定后续读取，以免两次观察的不是同一版。
+
+```bash
+docker buildx imagetools inspect registry.example.com/ai/infer:v7
+
+# IMAGE_BY_DIGEST 由上一步的仓库路径和完整根摘要组成
+docker buildx imagetools inspect "${IMAGE_BY_DIGEST:?need pinned image}" --raw |
+  jq -r '.manifests[]? |
+    [.platform.os, .platform.architecture, .digest,
+     .annotations["vnd.docker.reference.type"] // "-",
+     .annotations["vnd.docker.reference.digest"] // "-"] | @tsv'
+```
+
+一种 BuildKit 输出如下，摘要已缩写，顺序不是识别依据：
+
+```text
+linux    amd64     A    -                       -
+linux    arm64     B    -                       -
+unknown  unknown   X    attestation-manifest    A
+unknown  unknown   Y    attestation-manifest    B
+```
+
+X、Y 是附带证明的清单。第四列标明用途，第五列能让读者把 X 关联到 A、把 Y 关联到 B。再读取 X 的描述和证明正文，才知道里面是来源证明、SBOM 还是其他声明。这四行既不是四个可运行平台，也没有证明每个平台的两种材料都齐全。
+
+这是 [Docker 构建证明的存放约定](https://docs.docker.com/build/metadata/attestations/attestation-storage/)，不是所有 OCI 对象都必须有这两个注解。不能把所有 `unknown/unknown` 都认作证明或直接删掉。若命令没有打印行，先检查原始文档的 `mediaType` 和命令退出状态：单平台清单可能只有 `config`、`layers`，没有 `manifests`。
+
 ## 2. Digest 验证字节，不替代来源授权
 
 Digest 根据内容计算。文件被改动后，应当不能继续匹配原来的摘要；但攻击者完全可以给恶意内容计算一个新的正确摘要。下载内容与摘要一致，证明的是完整性，不是组织是否允许使用它。
@@ -55,6 +91,15 @@ OCI 使用 subject、referrers 等机制关联其他制品；实际 Registry、�
 只复制镜像的 Config 和 Layers，可能留下签名、SBOM 或证明材料。即使 Registry 支持保存它们，也要确认复制工具是否请求了关联对象、是否保留引用，以及接收端验证工具能否找到。
 
 因此离线清单应分别记录镜像根、实际平台集合、依赖对象、验证材料与信任策略。制品存在但无法发现，和制品根本没有复制，是两种不同问题。
+
+### 5.1 根摘要没变，证明为什么还会丢
+
+从箭头方向判断，而不是从仓库页面上“附件”的位置判断：
+
+- **索引指向证明清单**：I 中写着 X 的摘要。删掉该描述符再序列化会得到另一份索引；若保持 I 不变却没有复制 X，目标就保留了指向缺失对象的引用。此时只拉 A 仍可能成功。
+- **外部证明指向主体**：证明 S 的 subject 指向 I。新增 S 不需要重写 I，因此两个仓库拥有同一个 I，也可能只有一个能发现 S。还需区分没有读取权限、发现接口不兼容、复制规则遗漏与对象已删除。
+
+诊断顺序是：比根摘要 → 沿索引读取必需子项 → 从主体反查外部关联对象 → 用目标集群的验证身份重新检查。仓库内怎样看这些证据见[Harbor 扫描与签名](../../../automation/harbor/05-扫描SBOM签名与不可变制品.md)，如何应用于 Pod 见[镜像供应链准入](../../kubernetes/security/cluster/16-镜像签名验证与供应链准入.md)。
 
 ## 6. 离线验证必须提前准备信任材料
 

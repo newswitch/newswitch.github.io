@@ -107,7 +107,7 @@ server {
 
 ## 7. PROXY Protocol
 
-经过四层 LB 后，后端 TCP 对端地址是代理地址。PROXY Protocol 在业务字节前传递原客户端/目标地址：
+四层负载均衡既可能保留源地址转发，也可能由代理另建 TCP 连接。只有后者且没有透明保源时，后端对端通常才是代理。若需要在这条新连接上传递原来两端的信息，可以约定 [PROXY Protocol](https://www.haproxy.org/download/2.8/doc/proxy-protocol.txt)。下例是 **v1 文本格式**，先由接收端解析前缀，再交给 TLS：
 
 ```text
 PROXY TCP4 198.51.100.20 203.0.113.10 51500 443\r\n
@@ -129,6 +129,19 @@ proxy_protocol on;
 两端必须一致。普通客户端直连启用 PROXY Protocol 的端口会被当作非法；未启用的后端收到 PROXY 前缀也会协议失败。
 
 只允许可信 LB 访问该端口，否则攻击者可以伪造 PROXY Header 地址。
+
+### 7.1 接收、采用、再发送是三件事
+
+| 配置或变量 | 所在方向 | 具体作用 |
+|---|---|---|
+| `listen 443 proxy_protocol;` | 上一跳到本机 | 本监听要求前缀；终止或透传 TLS 是另一个决定 |
+| `$proxy_protocol_addr` | 本机解析 | 表示发送者报告的原始地址，字段存在本身不代表已验证 |
+| `set_real_ip_from` | 本机 Stream RealIP 模块 | 受信对端才采用前缀改写地址；原始对端可从 `$realip_remote_addr` 核对 |
+| `proxy_protocol on;` | 本机到下一跳 | 主动向上游发送 v1 文本前缀，不是把收到的字节原样转发 |
+
+v2 使用二进制格式，不能靠寻找文本 `PROXY TCP4` 判断有没有前缀。能接收 v2 不代表一定能发送 v2；[Stream 代理指令](https://nginx.org/en/docs/stream/ngx_stream_proxy_module.html#proxy_protocol)从 1.31.4 起另列 `v2` 参数，使用较早版本时不能照抄。用 `nginx -V` 核对构建版本和可用模块。见[监听变量](https://nginx.org/en/docs/stream/ngx_stream_core_module.html#variables)与[Stream RealIP](https://nginx.org/en/docs/stream/ngx_stream_realip_module.html)。
+
+例如负载均衡到网关发送 v2，网关到应用约定普通 TLS。网关应在入站消费前缀，出站不能额外发 v1；反过来，若应用确实需要前缀，应明确下一段的版本与地址来源。两段都要单独确认健康检查的首个字节约定。若不同用户复用同一条后端连接，转到[按 HTTP 请求辨认来源](../../../kubernetes/service-routing/13-客户端真实IP与多级代理信任边界.md)。
 
 ## 8. Stream 访问控制
 

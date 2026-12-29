@@ -126,7 +126,7 @@ sequenceDiagram
 在多团队或多租户场景下，合理分配和限制每个 Namespace 的资源使用非常关键。Kubernetes 提供了 ResourceQuota 和 LimitRange 两种机制：
 
 - **ResourceQuota**：限制 Namespace 内所有资源对象的总量（如 Pod 数量、CPU/内存总量、PVC 数量等）。
-- **LimitRange**：为单个 Pod 或容器设置默认和最大/最小的资源 request/limit。
+- **LimitRange**：可给容器补默认请求和上限，也可按类型约束单个容器、整个 Pod 或 PVC。
 
 ```mermaid
 flowchart TD
@@ -180,18 +180,23 @@ spec:
     type: Container
 ```
 
-应用后，未显式声明资源的 Pod/容器会自动继承默认 request/limit。
+新创建的 Pod 如果有两个普通容器，都没有填写 CPU、内存，则每个容器都会得到上面的默认值。单份 Pod 请求 400m 和 1 GiB，限制合计 2 CPU、4 GiB。假设 dev 中没有其他占用，最多能同时创建几份？
+
+| 配额项目 | 计算 | 上限 |
+| --- | --- | ---: |
+| pods | 每份占一个 | 20 |
+| requests.cpu | 10 ÷ 0.4 | 25 |
+| requests.memory | 40 ÷ 1 | 40 |
+| limits.cpu | 20 ÷ 2 | 10 |
+| limits.memory | 80 ÷ 4 | 20 |
+
+**答案是 10 份。** 第 11 份先受 CPU limits 总额约束。这里比较的是准入后的规格，并不要求此时真实用满 20 核。
 
 ### 7.3 配置与管理建议 {/* #配置与管理建议 */}
 
-- 启用 ResourceQuota 和 LimitRange 准入控制器（现代集群默认已启用）：
-
-  ```bash
-  --enable-admission-plugins=ResourceQuota,LimitRange
-  ```
-
-- 为每个 Namespace 规划合理的配额，避免资源争抢或浪费。
-- 定期监控配额使用情况，及时调整。
+- 策略对象叫 `LimitRange`，对应的[准入插件](https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/)叫 `LimitRanger`；配额插件叫 `ResourceQuota`。上游默认启用这两个插件，不要把对象名直接抄到启用参数中。
+- 先核对目标命名空间的策略，再查看已创建 Pod 的资源字段。后来增加默认值，不会直接重写存量 Pod。见[从默认值推导配额拒绝](./10-LimitRange默认值与ResourceQuota准入.md)。
+- 配额是上限，不是物理隔离。能否运行还要看[单节点剩余可调度容量](./15-从节点预留到Pod可调度容量.md)。
 
 ## 8. 最佳实践 {/* #最佳实践 */}
 

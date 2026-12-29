@@ -46,7 +46,7 @@ webhooks:
     clientConfig:
       service:
         name: pod-policy-webhook
-        namespace: kube-system
+        namespace: policy-system
         path: /validate
       caBundle: <CA_BUNDLE>
     rules:
@@ -56,6 +56,9 @@ webhooks:
         resources: ["pods"]
     admissionReviewVersions: ["v1"]
     sideEffects: None
+    namespaceSelector:
+      matchLabels:
+        example.com/pod-check: "enabled"
     failurePolicy: Fail
     timeoutSeconds: 5
 ```
@@ -73,174 +76,144 @@ webhooks:
 
 ## 4. Webhook 服务实现 {/* #webhook-服务实现 */}
 
-Webhook 服务通常由一个 HTTPS 服务端实现。API Server 会发送 AdmissionReview 请求，Webhook 返回 AdmissionResponse。
-
-以下为 Go 语言实现的典型示例：
+以下 Go 处理函数只演示普通 Pod 的 CREATE、UPDATE 请求。使用匹配的 `k8s.io/api` 与 `k8s.io/apimachinery` 模块；HTTPS 服务将 `/validate` 路由到此函数。它展示对象解码、规则检查和响应封装，不是完整安全基线或可直接对外部署的服务器。
 
 ```go
-package main
+package validator
 
 import (
-  "encoding/json"
-  "net/http"
-  admissionv1 "k8s.io/api/admission/v1"
-  "k8s.io/apimachinery/pkg/runtime"
+    "encoding/json"
+    "net/http"
+
+    admissionv1 "k8s.io/api/admission/v1"
+    corev1 "k8s.io/api/core/v1"
+    metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-func validatePods(w http.ResponseWriter, r *http.Request) {
-  var review admissionv1.AdmissionReview
-  json.NewDecoder(r.Body).Decode(&review)
-
-  var allowed bool = true
-  var message string = "Pod validation succeeded"
-
-  // 解析 Pod 对象
-  var pod map[string]interface{}
-  raw := review.Request.Object.Raw
-  _ = json.Unmarshal(raw, &pod)
-
-  // 例如：禁止使用特权容器
-  spec := pod["spec"].(map[string]interface{})
-  containers := spec["containers"].([]interface{})
-  for _, c := range containers {
-    container := c.(map[string]interface{})
-    if sc, ok := container["securityContext"].(map[string]interface{}); ok {
-      if privileged, ok := sc["privileged"].(bool); ok && privileged {
-        allowed = false
-        message = "Privileged containers are not allowed"
-      }
+func ValidatePods(w http.ResponseWriter, r *http.Request) {
+    var in admissionv1.AdmissionReview
+    if err := json.NewDecoder(r.Body).Decode(&in); err != nil ||
+        in.Request == nil || in.Request.UID == "" ||
+        in.APIVersion != "admission.k8s.io/v1" || in.Kind != "AdmissionReview" {
+        http.Error(w, "invalid review", http.StatusBadRequest)
+        return
     }
-  }
-
-  response := admissionv1.AdmissionReview{
-    TypeMeta: review.TypeMeta,
-    Response: &admissionv1.AdmissionResponse{
-      UID:     review.Request.UID,
-      Allowed: allowed,
-      Result: &runtime.Status{Message: message},
-    },
-  }
-
-  w.Header().Set("Content-Type", "application/json")
-  json.NewEncoder(w).Encode(response)
-}
-
-func main() {
-  http.HandleFunc("/validate", validatePods)
-  http.ListenAndServeTLS(":8443", "/tls/tls.crt", "/tls/tls.key", nil)
+    req := in.Request
+    var pod corev1.Pod
+    if req.Resource.Group != "" || req.Resource.Resource != "pods" ||
+        req.SubResource != "" ||
+        (req.Operation != admissionv1.Create && req.Operation != admissionv1.Update) ||
+        json.Unmarshal(req.Object.Raw, &pod) != nil || len(pod.Spec.Containers) == 0 {
+        http.Error(w, "unexpected object", http.StatusBadRequest)
+        return
+    }
+    out := &admissionv1.AdmissionResponse{UID: req.UID, Allowed: true}
+    for _, group := range [][]corev1.Container{pod.Spec.Containers, pod.Spec.InitContainers} {
+        for _, c := range group {
+            sc := c.SecurityContext
+            if sc != nil && sc.Privileged != nil && *sc.Privileged {
+                out.Allowed = false
+                out.Result = &metav1.Status{Code: 403, Message: "privileged container: " + c.Name}
+            }
+        }
+    }
+    w.Header().Set("Content-Type", "application/json")
+    json.NewEncoder(w).Encode(admissionv1.AdmissionReview{
+        TypeMeta: in.TypeMeta, Response: out,
+    })
 }
 ```
+
+请求体无法解码时，HTTP 400 表示调用失败；合法请求不符合规则时返回 HTTP 200 和 `allowed:false`。返回新的 AdmissionReview，沿用协议版本与 UID，不把整个输入对象写进响应或日志。这个例子没有覆盖临时容器子资源；若目标是整体 Pod 安全边界，先评估[Pod 安全准入](../../security/cluster/13-Pod安全准入与CEL校验.md)。
 
 ## 5. 部署步骤 {/* #部署步骤 */}
 
-部署 ValidatingWebhook 需完成以下步骤：
+先准备独立的 `policy-system` 命名空间、受信任的签发链和 Secret。服务证书 DNS SAN 要包含 `pod-policy-webhook.policy-system.svc`，只写 CN 不够。以下是端口关系示例；需替换示意镜像，确保程序确实监听 HTTPS 8443 并从挂载路径读取证书与私钥。
 
-1. **生成 TLS 证书**
-
-    Webhook 服务必须使用 HTTPS，API Server 通过 CA 验证证书。
-
-    ```bash
-    openssl req -x509 -newkey rsa:4096 -keyout tls.key -out tls.crt \
-    -days 365 -nodes -subj "/CN=pod-policy-webhook.kube-system.svc"
-    ```
-
-2. **部署 Webhook 服务**
-
-    以下为典型 Deployment 配置：
-
-    ```yaml
-    apiVersion: apps/v1
-    kind: Deployment
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pod-policy-webhook
+  namespace: policy-system
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: pod-policy-webhook
+  template:
     metadata:
-    name: pod-policy-webhook
-    namespace: kube-system
-    spec:
-    replicas: 1
-    selector:
-        matchLabels:
+      labels:
         app: pod-policy-webhook
-    template:
-        metadata:
-        labels:
-            app: pod-policy-webhook
-        spec:
-        containers:
-            - name: webhook
-            image: example.com/pod-policy-webhook:v1
-            ports:
-                - containerPort: 8443
-            volumeMounts:
-                - name: webhook-certs
-                mountPath: /tls
-        volumes:
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: webhook
+          image: example.com/pod-policy-webhook:v1
+          ports:
+            - name: https
+              containerPort: 8443
+          volumeMounts:
             - name: webhook-certs
-            secret:
-                secretName: webhook-server-cert
-    ```
+              mountPath: /tls
+              readOnly: true
+      volumes:
+        - name: webhook-certs
+          secret:
+            secretName: pod-policy-webhook-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pod-policy-webhook
+  namespace: policy-system
+spec:
+  selector:
+    app: pod-policy-webhook
+  ports:
+    - port: 443
+      targetPort: https
+```
 
-3. **注册 ValidatingWebhookConfiguration**
-
-    将 CA 公钥编码为 base64 填入 `caBundle` 字段并应用配置：
-
-    ```bash
-    kubectl apply -f validating-webhook.yaml
-    ```
+先确认程序能加载证书并处理验证请求，再核对 Service 后端，最后才考虑注册第 3 节配置。用可信 CA 的 PEM 字节做 Base64 编码填入占位符，不填私钥。该示例仅选择带指定标签的命名空间，策略服务本身不应落入这条规则；业务侧不能自行随意修改受控标签。生产还需就绪检查、跨故障域部署和证书轮换。
 
 ## 6. 实战示例：阻止特权容器运行 {/* #实战示例阻止特权容器运行 */}
 
-以下命令演示策略效果：
-
-```bash
-kubectl run test-pod --image=nginx --privileged=true
-```
-
-输出示例：
+假设业务命名空间已匹配第 3 节的选择器，控制器尝试创建的 Pod 中有一个不合规的初始化容器 `setup`，预期会看到类似事件：
 
 ```text
-Error from server (Privileged containers are not allowed): admission webhook "validate-pods.example.com" denied the request
+FailedCreate  admission webhook "validate-pods.example.com" denied the request: privileged container: setup
 ```
+
+这个消息说明验证服务已经处理了请求。此时改大超时时间或修复 Service 端口都不能解决对象本身的问题。应检查生成该 Pod 的模板、注入结果和相关权限需求。
 
 ## 7. 高级特性 {/* #高级特性 */}
 
-ValidatingWebhook 支持多种高级能力，提升策略灵活性和可维护性：
-
-- **多 Webhook 链式执行**
-  多个 Webhook 可按顺序执行，任一拒绝即中止后续校验。
-- **动态配置更新**
-  通过更新 ValidatingWebhookConfiguration，可实时生效，无需重启集群。
-- **与 OPA/Gatekeeper 集成**
-  可结合 OPA/Gatekeeper 等策略引擎，实现复杂策略编排与统一审计。
-- **Fail-Open 与 Fail-Closed 模式**
-  - Fail-Open（Ignore）：Webhook 异常时继续放行（适合非关键逻辑）
-  - Fail-Closed（Fail）：Webhook 异常即拒绝请求（适合安全策略）
+匹配同一请求的多个验证 Webhook 可以并行调用，不能设计成“验证器 B 等 A 写完字段”。验证阶段不会修改对象；依赖默认字段的检查要以修改阶段结束后的实际对象为准。修改配置也要给各 API Server 的观察与缓存留时间。
 
 ## 8. 调试与测试 {/* #调试与测试 */}
 
-日常调试和测试可参考以下方法：
+```bash
+kubectl get validatingwebhookconfiguration pod-policy-webhook -o json |
+  jq '.webhooks[] | {name,service:.clientConfig.service,rules,namespaceSelector,failurePolicy,timeoutSeconds}'
+kubectl -n policy-system get svc pod-policy-webhook -o yaml
+kubectl -n policy-system get endpointslice -l kubernetes.io/service-name=pod-policy-webhook
+kubectl -n policy-system logs -l app=pod-policy-webhook --since=10m --prefix
+```
 
-- 查看 Webhook 配置状态：
+### 8.1 明明进程在监听，为什么 API Server 仍然调用失败
 
-  ```bash
-  kubectl describe validatingwebhookconfiguration
-  ```
+按路径定位。没有可用端点时检查 selector、容器就绪和命名端口；连接拒绝时比较 EndpointSlice 的端口与程序实际监听端口；TLS 报主机名错误时核对服务引用对应的 SAN；返回 404 时核对 `/validate`。从运维机访问成功不能证明控制面网络可达，证书可信也不意味着路径正确。
 
-- 查看服务日志：
+如果所有副本都退出，而修复该服务所需的 Pod 创建也被同一个 `Fail` 规则拦截，就会形成自依赖。检查命中范围和恢复路径，避免通过放宽全群安全策略来掩盖这个问题。参见[避免准入死锁](https://kubernetes.io/docs/concepts/cluster-administration/admission-webhooks-good-practices/)。
 
-  ```bash
-  kubectl logs -l app=pod-policy-webhook -n kube-system
-  ```
-
-- 使用 curl 本地模拟 API Server 调用：
-
-  ```bash
-  curl -k https://localhost:8443/validate -d @admission-review.json
-  ```
+证书续签后仍失败，继续核对[注入来源、过渡信任包和各副本的实际证书](../01-api-operators/08-Admission-Webhook扩展.md)。这里要验证的是 `pod-policy-webhook.policy-system.svc`，不是节点 IP，也不是示例中另一套修改型 Webhook 的服务名。
 
 ## 9. 最佳实践 {/* #最佳实践 */}
 
 - 为每个 Webhook 指定明确的 `rules` 范围，避免拦截过多请求。
 - 设置合理的 `timeoutSeconds`（推荐 5s 以内）。
-- 使用 `failurePolicy=Ignore` 降低可用性风险。
+- 对强制规则明确评估漏检风险与不可用影响；先隔离作用域和保障验证服务可用性，再决定调用异常时的策略。
 - 配置 readiness/liveness 探针，防止 API Server 卡死。
 - 保证幂等性：Webhook 逻辑应可重复执行。
 

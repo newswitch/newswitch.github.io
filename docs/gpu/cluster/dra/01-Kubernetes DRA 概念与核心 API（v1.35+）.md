@@ -34,6 +34,30 @@ Device Plugin 典型地向 Node 发布一个整数容量；DRA 则让调度器�
 
 驱动发布 pool、设备名称、可访问节点及属性/容量。一个池可以有多个 Slice；调度器必须获得一致的池描述，不能把一个旧 Slice 与新布局随意拼接。应用不应手工修改厂商 Slice 来伪造库存。
 
+#### 2.1.1 同一个池的三份清单能否相加
+
+假设驱动将一个设备池拆成两片。设备布局发生变化，观察者可能暂时同时看到新旧代次。下列为教学快照，最后一列只表示库存，不是空闲卡。
+
+```text
+driver               pool   slice  generation  resourceSliceCount  devices
+driver.example.com   gpu-a  old-0  17          2                   a,b
+driver.example.com   gpu-a  old-1  17          2                   c,d
+driver.example.com   gpu-a  new-0  18          2                   a,c
+```
+
+1. 按 `spec.driver` 和 `spec.pool.name` 分组。设备名只在驱动与池的上下文中有意义。
+2. 看最高的 `spec.pool.generation`，不是每个对象的 `metadata.generation`。第 18 代声明有两片，目前只有一片，池更新尚未完整。不能用旧片补洞，也不能把三个对象看作六份资源。
+3. 若随后 `new-1` 报出 `b,e`，第 18 代库存才是 `a,b,c,e`。检查节点可达范围、选择条件、已分配 Claim 和共享约束后，才知道新请求能用哪些设备。
+
+```bash
+kubectl get resourceslices -o json | jq -r '
+  .items[] | [.spec.driver,.spec.pool.name,.metadata.name,
+  .spec.pool.generation,.spec.pool.resourceSliceCount,
+  ([.spec.devices[]?.name] | join(","))] | @tsv'
+```
+
+如果只是短暂过渡，下一次读取会收敛；若长时间缺片，查驱动发布、API 写入错误和观察者权限。不要手工补写一个 Slice 来凑数。参见 [ResourcePool 的代次与片数](https://kubernetes.io/docs/reference/kubernetes-api/resource/resource-slice-v1/)。
+
 ### 2.2 DeviceClass 是类别入口
 
 这是集群级对象，通过 CEL 选择驱动与设备，另可提供厂商配置。当前结构不是旧提案中的 `spec.driverName`；通常通过 `spec.selectors[].cel.expression` 匹配 `device.driver`。Class 不会自动安装驱动或创建物理设备。
@@ -113,6 +137,24 @@ CEL 筛选不等于把配置写入设备。例如表达式匹配 40 GiB 容量�
 | Optional Node Operations | Alpha，默认关闭 | 针对特定驱动跳过操作，不改变普通 GPU 的准备要求 |
 
 阶段对应 **Kubernetes 特性**，不是厂商端到端认证。[特性说明](https://kubernetes.io/docs/concepts/resource-management/dynamic-resource-allocation/dra-features/)、[Feature Gates](https://kubernetes.io/docs/reference/command-line-tools-reference/feature-gates/)。
+
+### 6.1 v1.38 对照：容量扣减和重叠布局
+
+[容量共享与可分区设备](https://kubernetes.io/docs/concepts/resource-management/dynamic-resource-allocation/capacity-sharing/)在上游 v1.38 的对应机制已标注稳定。上表保留 v1.37 口径。不能从 Kubernetes 版本推定某个驱动已经提供这些能力。
+
+- **单设备扣额度**：假设设备允许多个独立 Claim 申请，共 48 GiB，已分配 20、16 GiB，只剩 12 GiB。新的 14 GiB 不能靠当前实际仅占用 5 GiB 而通过。这里假设没有最小粒度和额外舍入。
+- **多个候选设备共用底层资源**：驱动公布四个各值 1 的独立计数器 A、B、C、D。大分区 X 消耗 A、B，小分区 Y 消耗 B，小分区 Z 消耗 C。选 X 后能选 Z、不能选 Y，即使候选列表中三个名字全在。调度器需要看到共享计数关系，才知道它们重叠。
+
+分配结果回答“谁获得什么”，不证明运行时已经限制带宽或显存。把它与[设备污点及使用证据](../../../cloud-native/kubernetes/extensions/03-scheduling/13-动态资源分配-DRA.md)对照阅读。
+
+### 6.2 高优先级任务为什么还在等卡
+
+假设一个低优先级 Pod 使用节点上唯一的 GPU。上游 v1.38 中，**不能默认指望调度器通过抢占释放 DRA 设备**。`DRAPreemption` 属于 Alpha，默认关闭。即使启用，也要检查请求和释放是否在支持范围内。
+
+- 普通 Pod 通过模板生成并拥有 Claim，设备为单节点独占，且没有其他预留消费者：才具备讨论该抢占路径的部分前提，仍需满足优先级与其他调度约束。
+- 手工 Claim 可以独立于消费者存在。一个 Pod 退出，不能据此断定这份分配就被释放；可消耗容量共享和 DRA 承接的扩展资源也不在此版本该抢占机制的支持范围内。
+
+另一个容易误读的信号是“没有节点准备调用”。v1.38 的可选节点操作已为 Beta。对确实声明了 `skipNodeOperations` 的设备，需读实际分配结果再判断哪些操作应当发生。普通需要 CDI 交付的 GPU 驱动不能据此省略准备检查。参见 [DRA 特性与限制](https://kubernetes.io/docs/concepts/resource-management/dynamic-resource-allocation/dra-features/)。
 
 ## 7. 与扩展资源过渡
 

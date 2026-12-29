@@ -270,6 +270,20 @@ calicoctl get workloadendpoints -A -o wide
 典型 IPAM 故障：Pool 耗尽、Node Selector 不匹配、Block 泄漏、旧 WorkloadEndpoint 未清理、
 Pod CIDR 与宿主机/数据中心网段重叠。
 
+### 9.1 同一副本访问两个外部地址，源地址为什么不同
+
+读 `calicoctl get ippools -o yaml` 时做两次匹配。先看**源 Pod 属于哪个池**，再看**目的地址是否落在任意 Calico 地址池里**。以普通 IPv4 工作负载、没有其他 NAT 为例：
+
+```text
+源池 A    10.244.0.0/16   natOutgoing: true
+专网池 B  172.20.0.0/16   disabled: true
+```
+
+- `10.244.2.17 → 198.51.100.20`：源池开启出站转换，目标在所有池外，通常在离开节点时伪装成节点出接口地址。
+- `10.244.2.17 → 172.20.5.3`：B 禁止分配新地址，但仍可用来声明无需出站转换的目的范围。此时专网需要知道如何把响应送回 `10.244.2.17`。
+
+因此“目的网段是私网”本身不是匹配条件；也别因为想保留一段专网的源地址就关闭整个源池的转换。排障时将池配置、节点出接口地址和对端回程路由放在一起读。IPIP/VXLAN 解决节点间怎样运，不能据此推断最后的[公网出口身份](./06-Pod出站网络与固定出口排障.md)。见 [Calico 的出站 NAT 说明](https://docs.tigera.io/calico/latest/networking/configuring/workloads-outside-cluster)。
+
 ## 10. MTU 必须从最外层反推
 
 ```text
@@ -328,6 +342,22 @@ Policy 是否选中目标 Pod
 
 Calico GlobalNetworkPolicy、Tier、HostEndpoint 能控制更大范围，威力也更大。应先在 Audit/Staged 或
 测试环境验证，再灰度到生产节点。
+
+### 11.1 路由已经学到了，为什么换一个标签就连不上
+
+上例的 `role: gateway` 位于 `namespaceSelector` 下，检查的是**来源命名空间的标签**。假设只有这条入站许可，两个来源 Pod 都叫 `app=gateway`，但只有其中一个所在的命名空间带 `role=gateway`。两者能查到相同路由，却只有前者能按这条规则进入推理服务。反过来，该命名空间里其他普通 Pod 也符合来源条件；若只想允许网关，还需要把 Pod 选择器放进同一个来源项。
+
+沿 [Kubernetes 的 Calico 策略入口](https://kubernetes.io/docs/tasks/administer-cluster/network-policy-provider/calico-network-policy/)看[组件分工](https://docs.tigera.io/calico/latest/reference/architecture/overview)：路由告诉内核去哪里，Felix 还要根据本机工作负载端点及适用策略更新数据面。即使 BGP 邻居正常、前缀齐全，也不能证明某条入站许可已经装好；只提供策略的安装甚至可以不由 Calico 负责跨节点路由。
+
+```bash
+kubectl get namespace gateway --show-labels
+kubectl -n gateway get pods -l app=gateway -o wide --show-labels
+kubectl -n inference get pods -l app=vllm -o wide --show-labels
+kubectl -n inference describe networkpolicy allow-gateway
+kubectl -n calico-system get pods -l k8s-app=calico-node -o wide
+```
+
+这里假设源命名空间叫 `gateway`，仅名字相同不会自动补上 `role` 标签。最后一条按实际安装命名空间调整。若故障只跟随一个后端，按节点名找该机的 Felix 同步错误与端点状态，同时确认源端出站。没有编程错误日志不能代替流量判定，eBPF 数据面也不能只查 iptables。继续沿[同一次握手](../security/05-网络策略执行点与跨层丢包定位.md)核对策略之后的链路。
 
 ## 12. Service 数据路径
 

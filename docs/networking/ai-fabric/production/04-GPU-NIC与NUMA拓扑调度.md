@@ -128,7 +128,9 @@ rdma link show
 ibv_devices
 lspci -tv
 numactl --hardware
-taskset -pc 1
+# PID 要换成本地训练进程；PID 1 可能只是启动器
+rank_pid=217
+taskset -pc "$rank_pid"
 cat /sys/fs/cgroup/cpuset.cpus.effective
 ```
 
@@ -140,6 +142,26 @@ cat /sys/fs/cgroup/cpuset.cpus.effective
 - Memory Node；
 - GPU-NIC 相对距离；
 - NCCL 实际 HCA。
+
+### 8.1 两个进程都拿到了近端网卡，为什么其中一个跨了 NUMA
+
+假设节点有两张卡，示意矩阵省略无关列。NIC 编号只在这次输出中解释，不能根据 `NIC0` 猜测接口叫 `eth0`。
+
+```text
+           NIC0    NIC1    NUMA Affinity
+GPU0       PIX     SYS          0
+GPU1       SYS     PIX          1
+NIC Legend: NIC0 = mlx5_0, NIC1 = mlx5_1
+```
+
+节点把两张 GPU 与两个 HCA 都交给了同一个容器。按 GPU UUID 或 PCI 地址对齐训练进程的可见序号，再把[通信日志中的网络设备](./07-训练网络全链路故障排查.md)映射回这张表：
+
+| 本地 rank | 实际 GPU | 通信所用 HCA | 矩阵 |
+| --- | --- | --- | --- |
+| 0 | GPU0 | mlx5_0 | PIX |
+| 1 | GPU1 | mlx5_0 | SYS |
+
+设备集合没少，问题出在进程选择。若启动脚本给所有 rank 强制限定同一张 HCA，第二个进程就不能选 `mlx5_1`。先确认另一端也接入对应网络、端口状态和地址可用，再对照默认自动选路与原配置；如果实际存在代理转发，还要看代理 GPU 所在位置。`SYS` 描述潜在拓扑距离，不证明 CPU 核在搬数据，也不能据此断定吞吐损失。用相同消息规模下的耗时和两端流量检验推断。
 
 ## 9. 调度失败
 

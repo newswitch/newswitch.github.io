@@ -12,26 +12,25 @@ tags: [Kubernetes, 服务发现, 学习路线]
 
 ## 1. 概述 {/* #概述 */}
 
-Ingress 是 Kubernetes 的资源对象，用于管理集群外部到集群内服务的 HTTP 和 HTTPS 访问。它充当智能路由器，根据定义的规则将外部流量路由到集群内的不同服务。
+Ingress 是 Kubernetes 中描述外部 HTTP、HTTPS 请求如何匹配主机名、路径与后端服务的资源对象。真正处理连接的是入口代理或负载均衡器。
 
-Ingress 在 Kubernetes 1.9 正式发布，目前仍被广泛使用。但对于新项目，建议考虑使用更现代的 [Gateway API](./05-Gateway-API.md) 作为替代方案，它提供更强大和灵活的流量管理能力。
+[Ingress API](https://kubernetes.io/docs/concepts/services-networking/ingress/) 已冻结，仍能承载现有规则。需要共享入口、分离监听器与路由归属时，再评估 [Gateway API](./05-Gateway-API.md) 和控制器支持范围。
 
 ## 2. Ingress 架构与核心功能 {/* #ingress-架构与核心功能 */}
 
-Ingress 的工作原理如下图所示，展示了客户端流量如何通过 Ingress 控制器路由到后端服务和 Pod。
+实线表示一条常见的实际转发路径，虚线表示配置来源。Ingress 对象本身不会监听端口。
 
 ```mermaid
-graph LR;
-  client([客户端])-. Ingress-管理的 <br> 负载均衡器 .->ingress[Ingress];
-  ingress-->|路由规则|service[Service];
-  subgraph 集群
-  ingress;
-  service-->pod1[Pod];
-  service-->pod2[Pod];
-  end
+flowchart TD
+    I["Ingress：域名与路径"] -.-> C["Ingress 控制器"]
+    S["Service 与 EndpointSlice"] -.-> C
+    C -.->|"配置监听器、规则与后端"| P["入口代理或负载均衡器"]
+    U["客户端"] -->|"HTTP 或 HTTPS"| P
+    P -->|"选择后端"| A["Pod A"]
+    P -->|"选择后端"| B["Pod B"]
 ```
 
-![Ingress 运作的架构图](/images/k8s/service-discovery/ingress/e0a8252231167704c4f15deeea858784.svg)
+有些实现直接使用端点地址，有些先把流量交给 Service 的虚拟地址或节点端口。要核对实际的后端类型。控制器与代理即使打包在同一进程里，更新配置和处理请求仍是两件事。
 
 Ingress 提供以下核心功能：
 
@@ -119,6 +118,21 @@ spec:
   controller: k8s.io/ingress-nginx
 ```
 
+#### 5.2.1 改了默认类，老域名会自动切到新入口吗
+
+不会。默认类解决的是创建时未声明 `spec.ingressClassName` 的选择问题，不是批量改写已有对象的迁移工具。启用相应准入时，多个类同时标成默认会导致新建的无类 Ingress 被拒绝。已有对象如果仍未指定类，还要查每个控制器是否监听无类对象。
+
+```bash
+kubectl get ingressclass -o json |
+  jq '.items[] | {name:.metadata.name,controller:.spec.controller,params:.spec.parameters,
+    defaultClass:.metadata.annotations["ingressclass.kubernetes.io/is-default-class"]}'
+kubectl -n shop get ingress orders -o json |
+  jq '{class:.spec.ingressClassName,legacy:.metadata.annotations["kubernetes.io/ingress.class"],
+       hosts:[.spec.rules[]?.host],status:.status.loadBalancer}'
+```
+
+若对象仍写着 `edge-old`，应先沿这个名字读 [IngressClass](https://kubernetes.io/docs/reference/kubernetes-api/service-resources/ingress-class-v1/) 的 `spec.controller` 与配置引用，再查控制器的监听范围、事件及 DNS 当前目标。旧注解与字段不是同一个概念，冲突时不能假设所有实现采用相同优先级。切换前另建明确归属的新入口，按[迁移验证](./07-迁移到Gateway-API.md)逐条比较。
+
 ### 5.3 参数化配置示例 {/* #参数化配置示例 */}
 
 #### 5.3.1 集群范围参数 {/* #集群范围参数 */}
@@ -153,6 +167,12 @@ spec:
     namespace: ingress-config
     name: internal-config
 ```
+
+#### 5.3.3 ACK 上名称都叫 alb，分别指什么
+
+在 [ALB Ingress 示例](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/create-and-use-alb-ingress-to-expose-services-to-the-public)中，Ingress 的 `ingressClassName` 引用集群范围的 IngressClass；类的 `spec.controller` 标识实现，`spec.parameters` 再指向 AlbConfig。几个对象碰巧同名，不代表 Kubernetes 会按同名自动关联。
+
+例如 Ingress 已创建、Service 有就绪端点，但入口没有地址。先确认类的参数引用中的组、种类、名称与作用域是否能解析，再查控制器是否有权创建或关联云资源。若入口已分配且只有 `/api` 返回错误，优先转到规则匹配和目标 Service 端口。换到自建环境要寻找目标控制器的入口配置，不能只创建同名的类。
 
 ## 6. 常见使用场景 {/* #常见使用场景 */}
 
@@ -398,6 +418,29 @@ spec:
               number: 80
 ```
 
+### 8.3 网关能识别来源，为什么应用日志只有两个 IP
+
+假设入口 Service 的后端是两个七层网关副本。网关终止 HTTPS，再连接应用。应用日志里的两个地址恰好等于网关 Pod 地址，与客户端出口不同，这是反向代理重连的正常结果。
+
+先确认 IngressClass 由谁接管，再区分三个决策点：入口监听如何处理来源字段、控制器生成的路由有无覆盖该字段、应用是否只接受受信代理报告的地址。若网关按原始网络来源限流，应用却按网关地址限流，两个组件的计数桶不是同一批。先核对 429 来自哪一层，再考虑规则调整。
+
+若控制器直接配置外部七层负载均衡，集群内未必另有这两个网关 Pod，应改查外部监听和后端组。如果是 TLS 透传，未解密的中间代理无法添加 HTTP 字段。参见[同一请求的两段连接](./13-客户端真实IP与多级代理信任边界.md)和[路由头修改的边界](./05-Gateway-API.md)。
+
+### 8.4 WebSocket 返回 101，为什么安静一段时间就断开
+
+以下用于识别存量的 ACK Nginx Ingress 路径，不是所有控制器通用参数。先确认实际的 IngressClass、控制器镜像和生成配置，生命周期边界见 §10.1。按 [ACK WebSocket 说明](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/configure-websocket-services-with-nginx-ingress-controller)，以下注解片段的数值单位为秒：
+
+```yaml
+metadata:
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "30"
+```
+
+读和写都以代理面对上游为参照。120 秒约束相邻读取，30 秒约束向上游发送时两次写入之间的等待，不是要求客户端每 30 秒发一条消息。若外部负载均衡更早关闭空闲连接，仅改这两个字段不会生效。
+
+假设第 0 秒升级成功，第 20 秒代理最后一次读到后端数据，第 140 秒报上游读取超时。对照同一连接检查：上游是否有应答、应用是否只在客户端发送心跳、网关实际配置是否为 120 秒。若每次都在滚动更新后的固定间隔断开，则改查存量连接的排空上限。见[心跳方向与异常关闭](../../load-balancing-proxy/nginx/03-protocols/16-Nginx-WebSocket-SSE-gRPC-FastCGI与流式代理.md)。
+
 ## 9. 管理与维护 {/* #管理与维护 */}
 
 日常管理和维护 Ingress 资源时，可参考以下命令和流程。
@@ -419,16 +462,15 @@ kubectl describe ingress my-ingress
 ### 9.2 故障排查 {/* #故障排查 */}
 
 ```bash
-# 检查 Ingress 控制器日志
-kubectl logs -n ingress-nginx deployment/ingress-nginx-controller
-
-# 检查 Ingress 事件
-kubectl get events --field-selector involvedObject.kind=Ingress
-
-# 验证后端服务
-kubectl get svc
-kubectl get endpoints
+# 先识别实际控制器，托管环境不一定暴露对应的 Deployment
+kubectl get ingressclass
+kubectl -n shop describe ingress orders
+kubectl -n shop get events --field-selector involvedObject.kind=Ingress
+kubectl -n shop get svc orders-api
+kubectl -n shop get endpointslice -l kubernetes.io/service-name=orders-api
 ```
+
+这里按 Ingress 与 Service 同在 shop 举例。先核对它引用的端口，再看端点条件。若要查日志，按实际安装记录定位控制器的命名空间与实例，不能从 Ingress 名称直接推断。
 
 ## 10. 迁移与替代方案 {/* #迁移与替代方案 */}
 

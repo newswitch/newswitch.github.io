@@ -37,8 +37,6 @@ sequenceDiagram
     APIServer-->>User: 拒绝创建 Pod
 ```
 
-![ValidatingWebhook 工作机制](/images/k8s/security/validating-webhook/7052ab1c70c970da081974eb94b006cc.svg)
-
 ValidatingWebhook 作为最终的校验层，在 MutatingWebhook 之后执行。一旦 Webhook 返回拒绝响应，API Server 将直接中止该请求并向用户返回错误信息。
 
 ## 3. Webhook 配置结构 {/* #webhook-配置结构 */}
@@ -83,55 +81,34 @@ webhooks:
 
 Webhook 服务通常由一个 HTTPS 服务端实现。API Server 会发送 AdmissionReview 请求，Webhook 返回 AdmissionResponse。
 
-以下为 Go 语言实现的最简化示例：
+假设请求是向 prod 创建一份带有 `debug=true` 标签的 Pod，服务已收到 `request.uid=review-42`。验证服务可以用 HTTP 200 返回如下简化响应，表示**协议调用成功，业务校验拒绝**：
 
-```go
-package main
-
-import (
-  "encoding/json"
-  "net/http"
-  "k8s.io/api/admission/v1"
-)
-
-func handleValidate(w http.ResponseWriter, r *http.Request) {
-  var review v1.AdmissionReview
-  json.NewDecoder(r.Body).Decode(&review)
-
-  // 默认允许
-  allowed := true
-  msg := "Validation passed"
-
-  // 获取资源对象
-  raw := review.Request.Object.Raw
-  // 例如验证 Pod 是否包含禁止标签
-  if string(raw) != "" && string(raw) != "{}" {
-    // 示例规则：禁止带 label "debug=true"
-    // 实际实现会使用 struct 解析
+```json
+{
+  "apiVersion": "admission.k8s.io/v1",
+  "kind": "AdmissionReview",
+  "response": {
+    "uid": "review-42",
+    "allowed": false,
+    "status": {"code": 403, "message": "debug label is not permitted in prod"}
   }
-
-  review.Response = &v1.AdmissionResponse{
-    UID:     review.Request.UID,
-    Allowed: allowed,
-    Result: &metav1.Status{
-      Message: msg,
-    },
-  }
-  json.NewEncoder(w).Encode(review)
-}
-
-func main() {
-  http.HandleFunc("/validate", handleValidate)
-  http.ListenAndServeTLS(":443", "/certs/tls.crt", "/certs/tls.key", nil)
 }
 ```
 
-部署时需确保：
+`response.uid` 对应这次 AdmissionReview 的 `request.uid`，不是 Pod UID。拒绝原因放在 `response.status`；若处理程序直接返回 HTTP 500，API Server 看到的是调用异常。服务引用省略端口时默认连接 Service 443，Service 可以再转发到容器 8443。见[验证服务的实现和部署](../../extensions/02-admission/09-Validating-Webhook扩展.md)。
 
-- 服务端口为 443
-- 使用 TLS 证书
-- 证书 CA 与 `caBundle` 匹配
-- 与 `ValidatingWebhookConfiguration` 中的 `service` 对应
+### 4.1 配置了 Ignore，为什么请求仍被拒绝
+
+| 验证阶段的观察 | `Fail` | `Ignore` |
+|---|---|---|
+| 请求不匹配规则或选择器 | 不调用 | 不调用 |
+| 正常返回 `allowed:false` | 拒绝 | 仍拒绝 |
+| 超时、服务证书不可信、无法建立连接 | 该调用导致请求失败 | 跳过本次调用错误，后续校验仍可拒绝 |
+| 返回 `allowed:true` | 本项通过 | 本项通过 |
+
+例如创建 Deployment 成功，随后 ReplicaSet 连续报 FailedCreate，信息中包含验证服务超时。检查的是子请求 CREATE pods，不是最初那次写 Deployment。对照 [Webhook 字段](https://kubernetes.io/docs/reference/kubernetes-api/extend-resources/validating-webhook-configuration-v1/)中的资源、操作、命名空间选择器和超时时间。若已查到同名 Pending Pod，先核对 UID 与创建时间，不要把另一轮失败的请求归给它。
+
+如果同一策略的多个副本只有一部分报 `x509` 错误，先把签发链、服务 DNS SAN 和 API Server 的信任包分开核对。[Webhook 证书与信任包过渡](../../extensions/01-api-operators/08-Admission-Webhook扩展.md)以修改型 Webhook 为例，验证型使用相同的 TLS 调用方向；查询时用 `validatingwebhookconfiguration` 和实际的 Webhook 名称。
 
 ## 5. 典型场景 {/* #典型场景 */}
 

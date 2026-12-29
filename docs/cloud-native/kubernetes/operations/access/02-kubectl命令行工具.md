@@ -96,49 +96,65 @@ sequenceDiagram
 
 ![kubectl 证书签发流程](/images/k8s/access/kubectl/eb4487a0e2cbaae9404782167d217556.svg)
 
-## 4. kubectl 认证机制 {/* #kubectl-认证机制 */}
+### 3.1 先确认命令发向哪里
 
-kubectl 通过 kubeconfig 自动完成 API Server 认证，支持多种方式：
-
-- 客户端证书
-- Bearer Token
-- 基本认证
-- OAuth2 Token（外部插件）
-- 服务账号 Token（集群内）
-
-```mermaid
-flowchart TB
-    CMD["kubectl 命令"]
-    CONFIG["配置文件（.kube/config）"]
-    CMD --> CONFIG
-
-    subgraph AUTH["认证方法"]
-        CERT["客户端证书（Client Certificate）"]
-        TOKEN["持有者令牌（Bearer Token）"]
-        BASIC["基本认证（Basic Auth）"]
-        OAUTH["OAuth2 认证"]
-        SA["服务账号（Service Account）"]
-    end
-
-    CONFIG --> CERT
-    CONFIG --> TOKEN
-    CONFIG --> BASIC
-    CONFIG --> OAUTH
-    CONFIG --> SA
-
-    CERT --> REQ
-    TOKEN --> REQ
-    BASIC --> REQ
-    OAUTH --> REQ
-    SA --> REQ
-
-    REQ["携带认证信息的 HTTP 请求"]
-    REQ --> APISERVER
-
-    APISERVER["Kubernetes API 服务器"]
+```bash
+kubectl config current-context
+kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}{"\n"}'
+kubectl -n demo get deployment atlas-chat --request-timeout=8s -o name
 ```
 
-![kubectl 认证流程](/images/k8s/access/kubectl/49abe7da4d4cfc4ab63048cede84ea6d.svg)
+前两条读本地配置，[--minify](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_config/kubectl_config_view/) 只保留当前上下文相关信息，示例只取入口，不打印证书和令牌。第三条才请求集群；显式指定的上下文、认证插件、代理和本地发现缓存都可能影响实际路径。`--request-timeout` 限定单次请求，不是整条命令绝对会在八秒内退出的承诺。共享诊断记录前还要脱敏端点和身份。
+
+### 3.2 没收到 429，为什么日志里却写着限速
+
+[Kubernetes 客户端库](https://kubernetes.io/docs/reference/using-api/client-libraries/)帮应用生成请求、处理身份和传输。以 Go 为例，沿 [client-go 的请求实现](https://raw.githubusercontent.com/kubernetes/client-go/v0.36.0/rest/request.go) 查找 `tryThrottle`：普通 REST 请求在传输之前可以先等本地限速器。下面按相对时间还原一次示例，不是各版本逐字日志：
+
+```text
++  0 ms  操作开始
++ 40 ms  准备好目标资源请求，开始等本地令牌
++440 ms  client-side throttling，目标请求此时才发出
++470 ms  对应 API Server 收到请求
++520 ms  服务端完成响应
++580 ms  客户端处理完结果
+```
+
+这次有 400 毫秒在进程里等。本地计时可以解释为什么命令用了 580 毫秒，服务端只记录约 50 毫秒；实际跨主机比较前必须对齐时钟。若调用上下文在等令牌时已经结束，该次目标请求甚至不会发出去。**没搜到审计日志本身不能证明没发**，还可能是策略省略或日志未送达。
+
+读 [rest.Config](https://pkg.go.dev/k8s.io/client-go/rest) 时区分三个字段：
+
+- `QPS` 表示补充令牌的速率，`Burst` 是可积攒的突发量。普通 RESTClient 构建路径中二者都为零时，库默认分别为 5、10；不是所有 kubectl 版本和控制器实际采用的数值。
+- 自定义 `RateLimiter` 可以替代上述设置。看到配置文件先确认谁构造客户端、哪些请求共享同一限速器；不要把单实例参数当全局配额。
+- 假设一个满桶容量 10、每秒补 5 个令牌，25 个单令牌请求同时到达，没有其他竞争，最后一个最早约在 `(25 - 10) / 5 = 3` 秒后取得令牌。请求返回不会归还令牌，这与[服务端释放执行席位](../../architecture/06-APF请求排队与并发隔离.md)不同。
+
+### 3.3 一次查询为什么在审计里出现两次
+
+```text
+尝试 1    HTTP 429    Retry-After: 2    Audit-Id: a1
+尝试 2    HTTP 200                      Audit-Id: a2
+```
+
+若客户端遵守两秒的等待建议并重试，用户看到一次成功，服务端可能已经处理了两次请求。用时间、目标资源、客户端调用上下文和各次响应标识核对，不要把两条记录误算成两次用户操作。反过来，资源发现、分页和多资源查询也会产生额外请求，需要先核对路径和查询参数。对同一条命令，建议同时记录总耗时、实际发出的尝试次数、重试等待和最终返回码。
+
+## 4. kubectl 认证机制 {/* #kubectl-认证机制 */}
+
+一次 kubectl 调用里，**获取凭据发生在客户端，校验凭据发生在服务端**。本地用户项可以直接指向凭据，也可以指定一个返回短期凭据的插件。
+
+```mermaid
+flowchart TD
+    A["选择配置与上下文"] --> B["目标端点与 CA"]
+    A --> C["用户项"]
+    C --> D["本机文件或内嵌数据"]
+    C --> E["exec 凭据插件"]
+    D --> F["证书与私钥 或 Bearer Token"]
+    E --> F
+    B --> G["验证服务端并发送请求"]
+    F --> G
+    G --> H["服务端识别用户和组"]
+    H --> I["按动作、对象和范围鉴权"]
+```
+
+客户端证书通过 TLS 证明私钥持有权，不把私钥发送给服务器。令牌通常随 HTTP 请求头发送，同样需要 TLS 保护。若故障只出现在流水线，先对照[文件选择](./04-kubeconfig与跨集群访问.md)和[插件的交互要求](../../security/cluster/10-kubeconfig和token认证.md)，再看[身份与权限自查](../../commands/06-kubectl权限指标等待与原始API.md)。
 
 ## 5. kubectl 基本用法 {/* #kubectl-基本用法 */}
 

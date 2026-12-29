@@ -1341,6 +1341,22 @@ Proposal失败和成员健康。
 - [ ] Pod、Service、DNS和大报文路径有黑盒探测；
 - [ ] 日志能够按节点和时间关联。
 
+### 20.6 三台控制面不一定能容忍任意一个机房故障
+
+将本例扩展到[多个可用区](https://kubernetes.io/docs/setup/best-practices/multiple-zones/)。假设三台控制面各带一个有投票权的 etcd 成员，写入需要至少两票。若 A 区放两台、B 区放一台，失去 B 仍有两票，失去 A 则只剩一票。即使 B 的 API Server 能建立 TCP 连接，也不能据此判断能完成写入。三地各放一台可容忍其中一地失联，前提是另外两地仍能及时通信。
+
+```bash
+kubectl get nodes -L topology.kubernetes.io/zone
+kubectl -n kube-system get pods -l component=etcd -o wide
+kubectl get --raw='/readyz?verbose'
+```
+
+节点标签和静态 Pod 布局只是线索。外置 etcd 或托管控制面可能看不到对应 Pod，最终要核实投票成员、实际机房和故障域依赖。经 VIP 访问一次 readyz 只验证了命中的后端，还要分别确认入口本身、各后端和跨区链路。把成员拉得更远可以减少共同故障，但同步复制的尾延迟也会受跨区 RTT 影响。
+
+**问题：** 工作节点从 30 台增加到 300 台，是否只要按比例增加 etcd 成员？
+
+**答案：** 不应按节点数线性加投票成员。先看节点续租、对象变更速率、大列表与 Watch 重连、API 排队、写盘和跨区延迟。增加成员会改变多数派和复制成本；如果负载来自反复全量 List，应先修正客户端缓存和重连行为。
+
 ## 21. 最终应掌握的请求与故障模型
 
 完成部署以后，不应只记住命令，而要能解释下面的链路：

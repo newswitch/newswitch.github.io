@@ -45,8 +45,17 @@ Ambient模式：Application Pod
 12. [多集群、多网络、East-West Gateway、服务发现与故障域](./04-production/12-多集群-多网络-East-West-Gateway-服务发现与故障域.md)
 13. [Revision/Tag、金丝雀升级、Sidecar/Ambient 迁移、兼容与回滚](./04-production/13-Revision-Tag-金丝雀升级-Sidecar-Ambient迁移与回滚.md)
 14. [`istioctl`、Envoy Admin、日志、xDS 与生产故障 Runbook](./04-production/14-istioctl-Envoy-Admin-xDS与生产故障Runbook.md)
+15. [从入口到后端：跨命名空间请求逐跳排障](./04-production/15-跨命名空间请求逐跳排障.md)
 
-## 4. 必做实验
+## 4. 先读案例，再验证推断
+
+没有集群时，先读第 15 篇的两份请求记录，遮住后面的结果，试着回答：
+
+- 入口转发成功还要检查谁？检查 checkout 发起的下一次调用，它有独立的路由、身份和时间预算。
+- Service 有两个 Ready 端点能否保证 v2 可用？不能，版本子集和代理健康状态会进一步筛选。
+- 换成托管网格要重新判断什么？从[ACK 与自建集群对照](../../public-cloud/alibaba-cloud/ack/02-从ACK手册到自建集群.md)第 6 节核对配置归属、代理接管、跨集群连接与指标适配器。
+
+有隔离环境后，再根据需要验证以下行为：
 
 - 安装 Sidecar 与 Ambient 测试网格，并明确版本和 Profile；
 - 观察一条请求的入站/出站 Listener、Route、Cluster 和 Endpoint；

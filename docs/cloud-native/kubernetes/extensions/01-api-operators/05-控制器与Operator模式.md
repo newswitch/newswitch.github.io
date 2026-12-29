@@ -8,139 +8,108 @@ tags: [Kubernetes, 扩展, PartII, 学习路线]
 
 # 控制器与 Operator 模式（Controller & Operator Pattern）
 
-> 控制器（Controller）是 Kubernetes 自动化的核心，Operator 模式则让领域知识与控制循环深度融合，实现复杂系统的声明式管理。本文系统梳理控制器与 Operator 的原理、模式与最佳实践，助力云原生与 AI 场景下的自动化治理。
+用户把 `data/user-db` 从一个成员改成三个，API 立即返回成功。半分钟后第一个新成员才出现。这段时间内是谁在做事？如果程序中途重启，它怎样知道上次做到了哪一步？
 
 ## 1. 概述 {/* #概述 */}
 
-Kubernetes 是一个声明式系统。用户只需定义期望状态（Desired State），系统会通过控制器（Controller）自动调整实际状态（Actual State）使之保持一致。
-
-**控制器（Controller）** 是实现这种自动化的关键组件。几乎所有 Kubernetes 内置资源（Deployment、ReplicaSet、Job 等）都由相应控制器驱动。
-
-在此基础上，社区提出了 **Operator 模式**，将特定领域的知识（如数据库、消息队列、AI 训练任务）封装为自定义控制器，从而实现自定义资源的全生命周期管理。
+[自定义资源定义](./04-CRD.md)把 `Database` 暴露成可读写的 API。控制器是另一个进程，它负责把期望变为现实。Operator 是把数据库主从关系、备份、故障接替等领域知识写进控制循环的一种方式。
 
 ## 2. 控制循环（Control Loop）机制 {/* #控制循环control-loop机制 */}
 
-控制器遵循经典的 **控制循环（Control Loop）** 模式，也称为 **Reconcile Loop**。其基本流程如下：
-
 ```mermaid
 sequenceDiagram
-    participant User as 用户
-    participant APIServer as API Server
-    participant Controller as 控制器
-    participant Cluster as 集群状态
-
-    User->>APIServer: 提交资源对象（期望状态）
-    APIServer->>Controller: 通知资源事件（Add/Update/Delete）
-    Controller->>Cluster: 对比实际状态
-    Controller->>APIServer: 执行操作以收敛至期望状态
-    APIServer-->>User: 状态更新完成
+    participant U as 调用方
+    participant A as API Server
+    participant C as 控制器
+    participant D as 成员管理服务
+    U->>A: 保存期望副本数 3
+    A-->>U: 对象已保存
+    C->>A: 列举对象并持续监听
+    A-->>C: 观察到 user-db 期望为 3
+    C->>D: 检查已有成员并申请缺少的成员
+    D-->>C: 成员创建中
+    C->>A: 更新 status，标记处理中
+    C->>D: 下次调谐再查成员和健康
+    D-->>C: 三个成员均已就绪
+    C->>A: 更新 status，报告已就绪
 ```
 
-![控制循环机制](/images/k8s/extend/controller-extension/fcef017757c65304f2145f3075e726f4.svg)
-
-控制器持续监听资源对象的变更事件，通过不断地 **Reconcile（调谐）** 操作，使系统最终达到期望状态。
+图中让控制器在用户提交之后才启动，故意跳过“收到原始新增事件”这一步。它仍然应当能用当前状态恢复工作。若程序必须依次收到新增、扩容、成功三个事件才能工作，监听断开后就很难正确恢复。
 
 ## 3. Informer 与工作队列（Work Queue） {/* #informer-与工作队列work-queue */}
 
-控制器并不直接轮询 API Server，而是通过 **Informer** 机制订阅资源事件。
+常见实现使用 [Informer](../development/05-client-go-informer源码分析.md) 维护本地对象视图，事件处理器把 `data/user-db` 这样的键放到工作队列。调谐函数取出键，再读当前对象。重连或重列举后可能重复处理，同一键的多次变化也可能合并。
 
-下表简要说明控制器核心组件的作用。
+### 3.1 为什么改了两次副本数，却只调谐了一次
 
-| 组件         | 作用                                   |
-| ------------ | -------------------------------------- |
-| Informer     | 监听资源变更（Add/Update/Delete）并缓存对象 |
-| WorkQueue    | 事件处理队列，用于异步处理资源变更            |
-| Reconciler   | 核心逻辑，执行实际的业务操作                 |
+假设前一个请求还在处理，副本数从 1 改成 3，接着又改成 2。等工作线程读到最新状态时，目标已经是 2。正常的调谐不需要为了“补做一次事件”先建到 3 再缩容。相反，如果外部系统已经接受创建第三个成员的请求，就要先识别进行中的操作，再按数据库允许的方式处理它。
 
-```mermaid
-flowchart LR
-    A[API Server] --> B[Shared Informer]
-    B --> C[Local Cache]
-    B --> D[Work Queue]
-    D --> E["Controller (Reconciler)"]
-    E -->|Update Status| A
-```
-
-![Informer 与工作队列](/images/k8s/extend/controller-extension/33fbb01412953624d57885ba6a0f016b.svg)
-
-这种设计使控制器具有高性能与可伸缩性，同时避免了频繁访问 API Server。
+缓存读与刚完成的写入也不保证同步。需要用子对象事件、显式延迟重查或外部通知再次触发调谐。只有父对象监听而外部创建没有回调时，无限等待下一次用户修改就会卡住。
 
 ## 4. Reconcile 函数核心逻辑 {/* #reconcile-函数核心逻辑 */}
 
-Reconcile（调谐）是控制器的核心函数，用于对比“期望状态”和“实际状态”。
+设控制器管理一个外部数据库服务，提供按实例身份查询、按操作标识防重、读取成员健康的接口。下面是设计伪代码，不是可直接编译的 SDK 示例。
 
-```go
-// 伪代码示例：自定义 Database 控制器的 Reconcile 逻辑
-func (r *DatabaseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-    db := &examplev1.Database{}
-    if err := r.Get(ctx, req.NamespacedName, db); err != nil {
-        return ctrl.Result{}, client.IgnoreNotFound(err)
-    }
-
-    // 检查对应的 Deployment 是否存在
-    deployment := &appsv1.Deployment{}
-    err := r.Get(ctx, types.NamespacedName{Name: db.Name, Namespace: db.Namespace}, deployment)
-
-    if errors.IsNotFound(err) {
-        // 创建新的 Deployment
-        newDep := constructDeployment(db)
-        r.Create(ctx, newDep)
-        return ctrl.Result{Requeue: true}, nil
-    }
-
-    // 检查状态是否一致
-    if *deployment.Spec.Replicas != db.Spec.Replicas {
-        deployment.Spec.Replicas = &db.Spec.Replicas
-        r.Update(ctx, deployment)
-    }
-
-    // 更新 CR 的 Status
-    db.Status.Ready = true
-    r.Status().Update(ctx, db)
-
-    return ctrl.Result{}, nil
-}
+```text
+reconcile(namespace, name):
+  读取对象；确认 NotFound 则结束，其他读取错误按原因处理
+  若有 deletionTimestamp：
+    仅在持有自己的 finalizer 时执行第 5.1 节的清理分支
+    返回
+  若需要外部清理但尚无自己的 finalizer：
+    先持久化 finalizer，失败则不创建外部资产；重新读取后再处理
+  记录本轮读取到的 UID、generation 和期望值
+  按 UID 查询实际成员和进行中的操作；查询失败不能当成成员数为零
+  若没有冲突操作，且存在可安全执行的差异：
+    选择一个步骤，按稳定的操作标识提交；结果未知则先查原操作
+  根据已确认的观察结果计算 status；有变化才尝试写入
+  写入冲突时重新读取并计算；未完成则安排事件或定时重查
 ```
 
-这一逻辑本质上体现了 Kubernetes 的“自愈（self-healing）”思想：**如果状态不一致，则自动修复。**
+### 4.1 创建超时，应该再建一个吗
+
+假设外部服务已创建第二个成员，但响应丢失，控制器重启后连 `status` 都没来得及写。若直接以“没有成功记录”为理由重发创建，可能多出一份资产。
+
+本例用 `CR UID + 成员编号 + 操作轮次` 标记一次创建意图。轮次需能持久恢复，同一次重试不能重新生成随机值；同名 CR 删除后重建，UID 又必须不同。先查原操作和现存成员，再决定是否用原标识重试。若下游没有防重能力、状态还不可见，就要保留“不确定”的结果，限速复查或人工确认。队列去重无法保证外部系统只执行一次。
+
+### 4.2 期望为三个，为什么界面还显示 Ready
+
+```bash
+kubectl -n data get databases.example.com user-db -o json |
+  jq '{generation:.metadata.generation,want:.spec.replicas,status}'
+```
+
+```text
+时刻    generation   want   observedGeneration   replicas   readyReplicas   phase
+10:01   8            3      7                    1          1               Ready
+10:02   8            3      8                    2          1               Progressing
+10:05   8            3      8                    3          3               Ready
+```
+
+本例约定 `observedGeneration` 表示这份结果对应的期望代次。第一行的 Ready 属于旧目标；第二行说明新目标已被观察，不代表完成；第三行才满足本例的就绪条件。不同 CR 的状态字段由作者设计，API Server 不会替任意控制器自动填充。即使第三行成立，仍需按使用场景验证数据库连接和读写。
+
+如果一直停在第一行，查负责该范围的控制器、队列、权限与状态写入冲突。若第二行持续不变，查正在执行的成员操作、复制进度和健康检查。状态值没有变化却反复更新 `lastCheckedAt` 之类的时间戳，还可能让控制器不断响应自己的写入。
 
 ## 5. Operator 模式 {/* #operator-模式 */}
 
-**Operator 模式** 是对控制器思想的领域化封装。它将特定软件或系统的运维知识自动化，使 Kubernetes 能够管理更复杂的业务对象。
+[Operator](https://kubernetes.io/docs/concepts/extend-kubernetes/operator/)需要理解领域约束。比如目标从三个成员降到两个，普通计数器只能给出“少一个”；数据库 Operator 还要确认哪个成员承担写入、复制是否追平、当前拓扑能否安全缩容。不满足条件时，正确的动作可能是暂停并报告原因。
 
-Operator 主要特征如下：
+### 5.1 卸载了控制器，为什么实例还在删除中
 
-- 基于自定义资源（CRD）
-- 拥有领域特定逻辑
-- 控制整个生命周期（创建、扩缩容、备份、升级）
-- 通常由 Go 语言实现
+[Finalizer](https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/) 是对象上的清理约定，不是实际执行清理的程序。带有终结器的对象收到删除请求后，API 记录删除时间。负责的控制器观察到删除意图，按约定处理外部资产，确认完成后只移除自己的键。
 
-```mermaid
-flowchart TD
-  subgraph Kubernetes
-    A[CRD: Database]
-    B[Controller: Database Operator]
-  end
-  A -->|事件| B
-  B -->|创建/修改资源| A
-  B --> MySQL[实际数据库实例]
+```bash
+kubectl -n data get databases.example.com user-db -o json |
+  jq '{uid:.metadata.uid,deleting:.metadata.deletionTimestamp,finalizers:.metadata.finalizers}'
 ```
 
-![Operator 模式架构](/images/k8s/extend/controller-extension/454cb90e9cdd0da246abfd5886ec93b7.svg)
+假设看到删除时间和 `database.example.com/release-members`。先定位负责这个键的控制器，核对其监听范围、更新权限、外部资源归属、保留策略和最后一条失败记录。若先卸掉了唯一的执行者，可能需要先恢复兼容的控制器。删除开始后不能再随意补加新的终结器，这就是外部资源创建前要先保存清理约定的原因。
 
-示例：`Database Operator` 通过 CRD 管理 MySQL 集群的创建、备份、恢复和伸缩。
+`ownerReferences` 主要表达 Kubernetes 对象间的归属，不负责替你调用外部数据库 API。清空所有 finalizer 也不会证明外部数据已经保留或清理，反而可能丢失追踪资产的最后线索。
 
 ## 6. Operator 与传统控制器的区别 {/* #operator-与传统控制器的区别 */}
 
-下表对比了原生控制器与 Operator 的主要区别。
-
-| 对比项   | 原生控制器              | Operator                   |
-| -------- | ---------------------- | -------------------------- |
-| 目标对象 | 内置资源（如 Deployment） | 自定义资源（如 MySQLCluster）      |
-| 开发复杂度 | 低（内置）              | 高（需自定义 CRD + 控制逻辑）         |
-| 功能范围 | 调度与复制控制            | 应用全生命周期管理                  |
-| 使用语言 | Kubernetes 原生      | 任意（常见为 Go）                 |
-| 典型工具 | client-go          | Kubebuilder / Operator SDK |
+两者都可以使用相同的队列和控制循环。Operator 强调封装特定应用的运行知识，不靠语言、是否安装某个 SDK 或是否有一份 CRD 来划分。内置控制器同样可能十分复杂。原生 StatefulSet 能维护有序身份与副本，数据库选主、成员回收和备份一致性仍需应用或专门控制器负责。
 
 ## 7. 工具链：Kubebuilder 与 Operator SDK {/* #工具链kubebuilder-与-operator-sdk */}
 
@@ -180,7 +149,7 @@ flowchart TD
 
 ## 10. 总结 {/* #总结 */}
 
-控制器是 Kubernetes 自动化的心脏，而 Operator 模式则让这颗心跳拥有“领域智慧”。通过将业务知识封装为控制逻辑，Kubernetes 能够像管理 Pod 一样管理任意系统。在云原生与 AI 原生时代，Operator 已成为连接“基础设施”与“智能应用”的关键中间层。
+读一份控制器代码，先找四处：什么变化会入队、如何读取实况、超时怎样防止重复操作、哪条证据允许报告完成。再检查删除期间控制器是否仍能运行。
 
 ## 11. 参考资料 {/* #参考文献 */}
 

@@ -8,44 +8,34 @@ tags: [Kubernetes, 扩展, PartII, 学习路线]
 
 # 自定义资源定义（CustomResourceDefinition, CRD）
 
-> CRD（CustomResourceDefinition，自定义资源定义）是 Kubernetes 最主流的 API 扩展机制。它让开发者无需修改核心代码，即可声明新资源类型，结合控制器实现领域自动化，是云原生生态的基石。
+假设平台允许提交一份 `Database` 清单来申请数据库。你在 API 里能查到 `user-db`，但集群里一台数据库也没有。这件事可能完全符合 Kubernetes 的工作方式：**注册类型、保存一条记录、让数据库真正可用，是三件事。**
 
 ## 1. 概述 {/* #概述 */}
 
-**CustomResourceDefinition（CRD）** 是 Kubernetes 提供的一种“内部扩展”机制。通过它，用户可以在集群中注册新的资源类型，使 Kubernetes 原生支持这些对象的 CRUD 操作。
+| 你看到的东西 | 实际作用 | 生命周期 |
+|---|---|---|
+| `CustomResourceDefinition`，简称 CRD | 注册 `Database` 的名称、访问路径、字段和版本 | 定义本身是集群级对象 |
+| `Database`，一种自定义资源，实例常简称 CR | 记录用户期望的引擎、版本和副本数 | 本例每个命名空间可以各有一个 `user-db` |
+| 控制器 | 观察实例，创建或调整实际资源，报告结果 | 独立部署、独立升级，可以暂时不可用 |
 
-CRD 的出现，使得 Kubernetes 从一个固定功能的调度系统，演化为一个“可编程的控制平面（Programmable Control Plane）”。
+如果只是要查询外部系统实时生成的数据，先比较[聚合 API 与 CRD](./02-API扩展机制.md)，不一定要创建一份持久化副本。
 
 ## 2. CRD 的工作原理 {/* #crd-的工作原理 */}
 
-Kubernetes 的核心思想是“声明式 API”。当你创建一个 CRD 时，本质上是告诉 API Server：
+先注册定义，等 API Server 建立资源端点。客户端通过 API 发现获知组、版本、复数资源名及作用域；发现一条路径不等于有权操作它。下面的路径都属于同一个集群：
 
-> “请为我注册一个新的资源类型。”
-
-API Server 会自动生成该类型的 REST 接口，并提供以下支持：
-
-- CRUD（创建、查询、更新、删除）接口
-- OpenAPI Schema 校验
-- RBAC 权限管理
-- kubectl 命令支持
-
-整个过程不需要编写或部署额外的 API Server。
-
-```mermaid
-flowchart LR
-  subgraph APIServer["kube-apiserver"]
-    A[Built-in API: /api/v1, /apis/apps/v1]
-    B[Custom API: /apis/example.com/v1]
-  end
-  Client["kubectl / client-go"] --> APIServer
-  APIServer --> etcd[(etcd Storage)]
+```text
+定义本身    /apis/apiextensions.k8s.io/v1/customresourcedefinitions/databases.example.com
+版本发现    /apis/example.com/v1
+实例集合    /apis/example.com/v1/namespaces/data/databases
+单个实例    /apis/example.com/v1/namespaces/data/databases/user-db
 ```
 
-![CRD 工作原理](/images/k8s/extend/crd/09b8d8acc744b3243b08beb32f77a4e3.svg)
+以已经建立端点、单版本、没有额外 Webhook 为例。客户端提交实例后，API Server 完成身份与权限检查，对字段应用相应的解码、默认值、校验及准入规则，通过后写入存储。控制器通过 List/Watch 观察已保存的状态。**写请求不用等待数据库启动。** 多版本时还可能调用转换服务，第 7 节再拆开看。
 
 ## 3. CRD 的定义结构 {/* #crd-的定义结构 */}
 
-下方是一个典型的 CRD 对象示例：
+下面是一份贯穿全文的教学定义。`replicas` 指受管理的数据库成员总数；`readyReplicas` 是其中通过业务就绪检查的数量。这里定义接口，不提供真正的数据库运维程序。
 
 ```yaml
 apiVersion: apiextensions.k8s.io/v1
@@ -54,200 +44,202 @@ metadata:
   name: databases.example.com
 spec:
   group: example.com
+  scope: Namespaced
   names:
     kind: Database
     plural: databases
     singular: database
-    shortNames:
-      - db
-  scope: Namespaced
   versions:
     - name: v1
       served: true
       storage: true
+      subresources:
+        status: {}
+        scale:
+          specReplicasPath: .spec.replicas
+          statusReplicasPath: .status.replicas
+          labelSelectorPath: .status.selector
       schema:
         openAPIV3Schema:
           type: object
+          required: [spec]
           properties:
             spec:
               type: object
-              required: ["engine", "version"]
+              required: [engine, version]
               properties:
                 engine:
                   type: string
-                  enum: ["mysql", "postgres"]
+                  enum: [mysql, postgres]
                 version:
+                  type: string
+                  minLength: 1
+                replicas:
+                  type: integer
+                  format: int32
+                  minimum: 1
+                  maximum: 5
+                  default: 1
+              x-kubernetes-validations:
+                - rule: "self.engine == oldSelf.engine"
+                  message: "engine cannot be changed in place"
+            status:
+              type: object
+              properties:
+                observedGeneration:
+                  type: integer
+                  format: int64
+                replicas:
+                  type: integer
+                  format: int32
+                readyReplicas:
+                  type: integer
+                  format: int32
+                selector:
+                  type: string
+                phase:
                   type: string
 ```
 
-下表解释了 CRD 主要字段的含义。
+注意两层 `required`：根要求存在 `spec`，内部要求存在 `engine` 和 `version`。只写内层不会让缺失的父对象自动出现。`metadata.name` 使用“复数名.组名”，并不是任意选的展示名。具体字段见[定义参考](https://kubernetes.io/docs/reference/kubernetes-api/apiextensions/custom-resource-definition-v1/)。
 
-| 字段             | 含义                                               |
-| -------------- | ------------------------------------------------ |
-| `group`        | API 组名，例如 `example.com`                          |
-| `names.kind`   | 资源类型名（首字母大写）                                     |
-| `names.plural` | REST 路径中的复数形式，如 `/apis/example.com/v1/databases` |
-| `scope`        | 作用域，`Namespaced` 或 `Cluster`                     |
-| `versions`     | 支持的版本列表                                          |
-| `schema`       | 用于验证的 OpenAPI v3 Schema                          |
-
-注册完成后，可以直接使用：
+假定定义已经由管理员安装，下面是读取现场的命令：
 
 ```bash
-kubectl get crd
-kubectl get databases
-kubectl apply -f mydb.yaml
+kubectl get crd databases.example.com -o json |
+  jq '.status | {acceptedNames,conditions:[.conditions[] | {type,status,reason}]}'
+kubectl get --raw /apis/example.com/v1 | jq '.resources[] | {name,namespaced,verbs}'
+kubectl explain databases.spec --api-version=example.com/v1
 ```
+
+若 `NamesAccepted=False`，先看命名冲突；若 `Established=True` 而特定版本没有端点，核实该版本是否对外服务、发现是否已更新。返回 403 则优先核对请求身份和权限，不要当成类型没安装。
 
 ## 4. 自定义资源对象（Custom Resource） {/* #自定义资源对象custom-resource */}
 
-CRD 定义的是“类型”，而自定义资源（CR）是“实例”。
-
-例如：
+下面是 `user-db.yaml`，假设命名空间 `data` 已存在。`example.com/v1` 是平台 API 的版本，`"8.0"` 是数据库引擎版本，两者独立。
 
 ```yaml
 apiVersion: example.com/v1
 kind: Database
 metadata:
   name: user-db
+  namespace: data
 spec:
   engine: mysql
   version: "8.0"
 ```
 
-应用后，你就可以像操作 Pod 一样管理它：
+用[服务端试算](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_apply/)理解字段变化。它要求相应写权限，可能经过准入服务；只在获准的测试环境使用。假设该实例还不存在：
 
 ```bash
-kubectl get databases
-kubectl describe database user-db
+kubectl apply --server-side --dry-run=server --validate=strict -f user-db.yaml -o json |
+  jq '.spec'
 ```
 
-这就是 Kubernetes 的“声明式扩展”：**新增一种资源类型，而无需修改控制面。**
+```json
+{"engine":"mysql","version":"8.0","replicas":1}
+```
+
+这是预期输出，不会保存实例，也不会触发控制器去建库。若试算的是已存在的对象，得到的可能是与现有字段合并后的结果，不能直接把每个未填写字段都解释成默认值。
 
 ## 5. CRD 与控制器（Controller） {/* #crd-与控制器controller */}
 
-CRD 通常与 **控制器（Controller）** 搭配使用。
-
-CRD 负责定义“期望状态”，控制器负责**实现状态收敛**。
+下面换成已经实际提交的情形。箭头表示依赖关系，响应和控制器观察到事件的先后不作保证。
 
 ```mermaid
-sequenceDiagram
-  participant User as 用户
-  participant KubeAPIServer as API Server
-  participant Controller as 自定义控制器
-  participant Resource as 外部系统
-
-  User->>KubeAPIServer: 创建 Database CR (spec)
-  KubeAPIServer->>Controller: 通知变更事件
-  Controller->>Resource: 创建实际数据库实例
-  Controller-->>KubeAPIServer: 更新 status 状态
+flowchart TD
+    U["用户提交 Database"] --> A["API Server：验证并保存"]
+    A -->|返回对象| U
+    A -->|List 与 Watch| Q["控制器缓存与队列"]
+    Q --> R["比较 user-db 的期望和实况"]
+    R -->|创建或调整| DB["数据库成员"]
+    DB -->|检查实际就绪数| R
+    R -->|写入 status 子资源| A
 ```
 
-![CRD 与控制器协作流程](/images/k8s/extend/crd/ec92ff96f7af235d32d33a39616f68d7.svg)
-
-这种模式被称为 **Operator 模式**，是构建云原生自动化系统的标准做法。
+如果 CR 可读而 `status` 一直不存在，可能没有安装控制器，也可能控制器只监听另一个命名空间、不能更新子资源，或业务检查还没有完成。下钻见[控制器的工作队列与重试](./05-控制器与Operator模式.md)。
 
 ## 6. Schema 与验证 {/* #schema-与验证 */}
 
-CRD 使用 OpenAPI v3 Schema 来约束资源字段，保证集群中自定义资源的结构化一致性。
+### 6.1 拼错 replicas，为什么有时被拒绝，有时只有一个副本
 
-示例：
+结构化 Schema 给 API Server 一份不依赖控制器代码的字段说明。把第 4 节清单作为首次创建，假设没有其他准入修改，分别推演：
 
-```yaml
-schema:
-  openAPIV3Schema:
-    type: object
-    properties:
-      spec:
-        type: object
-        properties:
-          replicas:
-            type: integer
-            minimum: 1
-            maximum: 5
-```
+| 用户输入 | 处理结果 | 原因 |
+|---|---|---|
+| 省略 `replicas` | 取 1 | 有显式默认值 |
+| `replicas: null` | 取 1 | 此字段不可空，空值在默认处理前移除；若允许空值，显式 null 可保留 |
+| `replicas: 0` | 拒绝 | 0 是明确给出的数值，不是缺省；低于最小值 |
+| `replicas: "3"` | 拒绝 | 字符串不是整数 |
+| 只写 `repilcas: 3`，严格校验 | 拒绝 | 未知字段 |
+| 同样拼错，服务端以 Warn 处理且客户端未先拒绝 | 警告，错误字段被裁剪，正确字段取 1 | 识别不了用户意图，不能自动改正拼写 |
 
-常用功能包括：
+[字段校验模式](https://kubernetes.io/docs/reference/using-api/api-concepts/#field-validation)决定如何报告未知或重复字段；它不等于关闭 Schema 类型、取值范围或准入检查。即便忽略未知字段，用户也不能靠它把 0 变成合法副本数。
 
-- `enum`：限定值范围
-- `required`：指定必填字段
-- `default`：设定默认值
-- `nullable`：允许空值
+某些插件需要透传任意配置，可在专门的子树使用 `x-kubernetes-preserve-unknown-fields: true`。这会减少早期发现拼写错误的机会；进入显式定义的子字段后，裁剪规则还可能重新生效。不要把整个 `spec` 都变成无约束的配置袋。
+
+还有一种更隐蔽的情况：老对象写入时没有这个默认值，后来 Schema 加了默认值。API Server 从存储读取时也可能补值，**返回值里有 1，不代表已经把 1 写回历史对象**。变更默认值之前，要检查旧对象再次读出后的行为。
+
+### 6.2 两个引擎都在白名单里，为什么切换仍被拒绝
+
+`enum` 只能判断新值是否在集合内。上面的 [CEL](https://kubernetes.io/docs/reference/using-api/cel/) 规则挂在 `spec`，所以 `self.engine` 指新引擎，`oldSelf.engine` 指原引擎。首次创建没有旧值，不执行这条变更规则。已是 mysql 的实例再提交 postgres，两者单看都合法，但前后不相等，更新被拒绝。
+
+这样设计能阻止把更换引擎误当作普通配置更新，却无法判断远端数据库是否存在、备份是否完成。对象内可判定的约束适合写入 Schema；需要持续观察外部结果的工作交给控制器。若约束依赖外部准入服务，还要承担它不可达时的请求风险。
 
 ## 7. 版本管理与转换（Versioning & Conversion） {/* #版本管理与转换versioning--conversion */}
 
-CRD 支持同时声明多个版本：
+第 3 节只定义 v1。假设将来要把 `spec.version` 改名为 `spec.engineVersion`，客户端请求 v2、存储仍是 v1。`served` 决定能否访问相应版本，`storage` 选择新写入的编码；二者都不会自动翻译字段名。默认 `None` 转换也不会推断两者等价。
 
-```yaml
-versions:
-  - name: v1alpha1
-    served: true
-    storage: false
-  - name: v1
-    served: true
-    storage: true
-```
-
-通过 **Conversion Webhook**，可以在不同版本之间自动转换数据结构：
-
-```yaml
-conversion:
-  strategy: Webhook
-  webhook:
-    clientConfig:
-      service:
-        name: crd-converter
-        namespace: system
-        path: /convert
-```
-
-这种机制允许开发者在升级 API 时保持向后兼容。
+这时需要设计双向转换、验证旧客户端回写，并单独迁移存量。参见[CRD 版本转换与存储迁移](../../architecture/08-CRD版本转换与存储迁移.md)。下节继续用原 v1，不依赖转换服务。
 
 ## 8. 子资源（Subresources） {/* #子资源subresources */}
 
-CRD 还可以声明子资源，用于支持 `/status` 和 `/scale` 路径：
+### 8.1 能修改数据库，为什么不能报告状态
 
-```yaml
-subresources:
-  status: {}
-  scale:
-    specReplicasPath: .spec.replicas
-    statusReplicasPath: .status.replicas
-```
-
-这样用户可以通过标准方式更新状态或伸缩资源：
+启用 `status: {}` 后，主资源的普通创建和更新忽略 `status` 变化；向 `/status` 更新时忽略 `spec` 变化。这使用户负责期望、控制器负责观察结果，权限也可以分开授予。
 
 ```bash
-kubectl scale database user-db --replicas=3
+kubectl auth can-i update databases.example.com -n data
+kubectl auth can-i update databases.example.com --subresource=status -n data
+kubectl auth can-i patch databases.example.com --subresource=status -n data
 ```
+
+这三条查当前身份。排查控制器要核对其实际 ServiceAccount 和使用的动词，不能拿自己的管理员结果代替。状态更新本身不推进这个 CR 的 `generation`，却可能产生新的 `resourceVersion` 和 Watch 事件。
+
+### 8.2 扩到三个，为什么只有一个可用
+
+`/scale` 把自定义字段映射成标准的 `autoscaling/v1` Scale 视图。假定实例已存在，管理员在测试环境发出以下[扩缩请求](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_scale/)。第一条会改变期望，第二条只读。
+
+```bash
+kubectl scale databases.example.com/user-db -n data --current-replicas=1 --replicas=3
+kubectl get --raw /apis/example.com/v1/namespaces/data/databases/user-db/scale |
+  jq '{want:.spec.replicas,actual:.status.replicas,selector:.status.selector}'
+```
+
+```json
+{"want":3,"actual":2,"selector":"db.example.com/instance=user-db"}
+```
+
+前置条件比较原**期望值**，不是原就绪数。示意输出中控制器已报告两个成员；若主对象 `status.readyReplicas=1`，则仅一个就绪。查询扩缩视图看不出数据库是否选主成功，还要结合主对象及业务探测。
+
+- `specReplicasPath` 指向期望数量。若对象上没有该值，读取 Scale 会出错；缺少 `statusReplicasPath` 对应的值时，实际数量按 0 返回。
+- `labelSelectorPath` 指向**字符串形式**的 Pod 选择器，需控制器写入并与实际成员标签一致。开放接口并不自动部署 HPA，更不意味着数据库可以安全地任意缩容。
 
 ## 9. 最佳实践 {/* #最佳实践 */}
 
-- **始终定义 Schema**：防止结构漂移。
-- **启用版本管理**：方便后续 API 升级。
-- **避免频繁写入 status**：降低 etcd 压力。
-- **结合 Controller/Operator 使用**：让资源具备行为。
-- **明确命名空间范围**：避免全局资源污染。
+设计 CRD 时先分别写出一份合法输入、几份应当拒绝的输入、一个处理中状态和一个失败状态。再问：旧控制器遇到新字段怎么办？删除时谁清理外部资源？只在测试中验证创建成功，无法回答这些问题。
 
 ## 10. 适用场景 {/* #适用场景 */}
 
-CRD 适用于以下典型场景：
-
-- 应用控制器（如 MySQL Operator、Kafka Operator）
-- 平台级自动化资源（如 JobTemplate、Pipeline）
-- AI 任务编排（如 InferenceJob、ModelDeployment）
-- 观测与策略扩展（如 LogPolicy、AlertRule）
-
-CRD 已成为几乎所有 Kubernetes 扩展项目的基础。
+数据库实例、证书申请、推理任务等对象，通常有清晰的身份、可声明的期望和需要持续维护的结果。高频采样、原始日志或大型模型文件则更适合独立的数据系统，CR 里保存引用及必要状态，避免每次变化都扩大 API 存储和监听压力。
 
 ## 11. 总结 {/* #总结 */}
 
-CRD 是 Kubernetes 可扩展性的核心机制。通过简单的 YAML 定义，就能让集群支持新的资源类型。与控制器结合后，CRD 让开发者可以将领域知识转化为 Kubernetes 原生 API，从而实现“让一切皆可声明”的云原生编程模型。
+**自检：** `kubectl get` 能看到三个期望副本，业务却只有一个可用。是否需要重新注册 CRD？
+
+**答案：** 先确认实际保存的字段、控制器观察到的代次、实际成员和就绪数。若数据已正确保存，重点在调谐与成员健康。删除 CRD 会删除该类型的实例，不能把删后重建当作刷新配置的方法。
 
 ## 12. 参考资料 {/* #参考文献 */}
 
-1. [CustomResourceDefinition 官方文档 - kubernetes.io](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/)
-2. [Kubernetes API 设计指南 - github.com](https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md)
-3. [Kubebuilder Book: CRD 设计 - book.kubebuilder.io](https://book.kubebuilder.io/reference/generating-crd.html)
-4. [Operator SDK - sdk.operatorframework.io](https://sdk.operatorframework.io/)
-5. [Crossplane: Infrastructure as CRDs - crossplane.io](https://crossplane.io/)
+- [自定义资源定义、裁剪、默认值与子资源](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/)
+- [自定义资源与控制器的分工](https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/)

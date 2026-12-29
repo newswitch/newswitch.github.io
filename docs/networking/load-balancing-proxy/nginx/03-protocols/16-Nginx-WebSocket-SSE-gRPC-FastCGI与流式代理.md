@@ -24,7 +24,7 @@ Nginx 可以读取完整响应头、Buffer 响应、重试尚未向客户端发�
 
 ## 2. WebSocket Upgrade
 
-WebSocket 先进行 HTTP/1.1 Upgrade，之后同一 TCP 连接承载双向 Frame：
+以下示例限定为 [HTTP/1.1 Upgrade 路径](https://nginx.org/en/docs/http/websocket.html)，升级后同一 TCP 连接承载双向帧。`map` 放在 `http` 层，`location` 放在对应的 `server` 内：
 
 ```nginx
 map $http_upgrade $connection_upgrade {
@@ -46,6 +46,12 @@ Upgrade 与 Connection 是 Hop-by-Hop Header，Nginx 不会自动原样转发。
 
 需要应用 Ping/Pong 或业务心跳发现半开连接；把 Read Timeout 设置无限大只会长期保留僵尸状态。
 
+### 2.1 客户端每隔十秒都在发消息，为何仍触发读超时
+
+先把方向画出来：客户端写给代理，代理写给上游；上游应答，代理才能从上游读到数据。假设单独一个监听把 `proxy_read_timeout` 设为 60 秒，后端只消费、不应答，客户端每十秒发一次业务消息并不能刷新这段上游读取间隔。若后端按协议答复 Pong，还需确认它确实经过当前代理。
+
+按 [WebSocket 关闭语义](https://www.rfc-editor.org/rfc/rfc6455.html#section-7.4.1)，客户端报告 1006 表示异常关闭，不能说“收到了服务器发送的 1006 关闭帧”。查双方最后读写、Close 帧及代理错误日志，才能区分读超时、发布排空和连接重置。
+
 ## 3. SSE
 
 SSE 是服务端到客户端的 HTTP 文本事件流：
@@ -64,6 +70,21 @@ location /events/ {
 应用需及时 Flush，并发送注释心跳维持中间设备状态。客户端通过 `Last-Event-ID` 等机制恢复时，业务要决定事件重放和去重。
 
 `curl -N` 可禁用客户端输出缓冲，用于验证事件是否逐条到达。
+
+### 3.1 读到数据不等于交付了一条事件
+
+```text
+: keepalive
+
+id: 41
+data: part-A
+data: part-B
+
+```
+
+第一行是注释，不产生正文事件。后两行 `data:` 属于同一条事件，用换行连接内容，空行才触发分派。即使连接已经收到部分字节，如果事件还没结束，前端也可能没有内容可展示。
+
+浏览器 [EventSource](https://html.spec.whatwg.org/multipage/server-sent-events.html) 重连时可以报告已记录的事件 ID，但这不是业务处理完成的确认。要从 41 续读还需服务端有对应的事件存档、游标和去重约定。用 POST 和自定义客户端请求的模型流不能自动继承这套重连行为。
 
 ## 4. 大模型 Token Streaming
 
@@ -153,13 +174,15 @@ Nginx 还有 uWSGI/SCGI 模块。它们与 HTTP Proxy 指令不是通用替换�
 
 Nginx Timeout、上层 LB、Service Mesh、客户端 Deadline 和应用 Timeout 应形成可解释的从内到外预算。
 
+[`proxy_read_timeout`](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_read_timeout) 和 [`grpc_read_timeout`](https://nginx.org/en/docs/http/ngx_http_grpc_module.html#grpc_read_timeout) 都限制相邻上游读取之间的等待，不是整次响应的寿命。若响应已经发给下游，[`proxy_next_upstream`](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_next_upstream) 不能替换前半段内容。把此时的错误同[网关发送 200 后的断流](../../../kubernetes/service-routing/14-长连接与流式请求的超时摘流和重试.md)对照。
+
 ## 10. 客户端断开与取消
 
 客户端断开后，Nginx 是否立即终止上游取决于协议、配置和处理阶段。对昂贵模型推理/导出任务，要验证断开能否传播取消；否则用户已离开，后端仍持续消耗 GPU/CPU。
 
 ## 11. 可观测性
 
-普通 `$upstream_response_time` 只给完整上游时长，不能直接给 TTFT/Token 间隔。可记录：
+`$upstream_response_time` 记录上游尝试耗时，不等于响应完整交付，不能直接给 TTFT/Token 间隔。可记录：
 
 - Upstream Header Time 作为近似首响应头；
 - 应用返回的模型/Token/首 Token Header；

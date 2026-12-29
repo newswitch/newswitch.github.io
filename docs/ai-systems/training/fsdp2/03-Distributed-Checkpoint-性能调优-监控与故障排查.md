@@ -44,7 +44,20 @@ tags: [FSDP2, Distributed Checkpoint, Performance, Troubleshooting]
 
 逻辑状态机可写成 `PREPARE → FROZEN → STAGED → WRITING → COMMITTED → READABLE`。Frozen/ staged 解决训练状态与下一步写入隔离，committed 解决存储上的完整性；不能因为后台写线程启动就同时宣布二者完成。
 
-PyTorch 2.8 `async_save` 的文档描述先 stage 到通常为 CPU 的存储，再在独立线程执行 save，并返回完成 future。其他版本或自定义 AsyncStager 可能有独立 staging 完成接口，必须按实际契约决定何时可修改 live tensor。若 staging 只是持有同一 storage 的引用，下一步 optimizer 会改变正在上传的内容；CPU 复制本身也需等待相关 GPU producer。[DCP 2.8 async_save 与 staging](https://docs.pytorch.org/docs/2.8/distributed.checkpoint.html)
+不要只看 `async_save` 的调用返回。以 [PyTorch 2.12 DCP 接口](https://docs.pytorch.org/docs/2.12/distributed.checkpoint.html)为例，先核对配置下的实际返回类型。返回单个 Future 时按其保存完成契约等待并传播异常；返回 `AsyncSaveResponse` 时，`staging_completion` 表示本地状态复制完成，`upload_completion` 才对应保存完成。不能把前者当成远端可读的确认。
+
+下面把训练进度与保存进度分成两列，假设第 120 步已经可读，124 步使用异步保存：
+
+| 观察到的事件 | 训练侧的判断 | 恢复侧的判断 |
+| --- | --- | --- |
+| 124 更新完成，发起快照 | 要保证产生快照的计算已结束，不能让后续更新污染正在复制的状态 | 仍选 120 |
+| 本地副本完成 | 若副本已独立且实现允许，可继续修改训练状态 | 节点失联时本地副本可能一起消失 |
+| 后台写入报错 | 训练循环可能仍能运行，必须主动读取完成结果并处理异常 | 124 不能发布 |
+| 保存成功，平台已核验模型、优化器、数据进度和提交权限 | 可以登记这次成功 | 按存储协议提交后，才允许读者选择 124 |
+
+最后一行的联合核验属于上层训练协议，不是说 DCP 默认会替业务保存采样器、检查旧尝试的写权限或创建一个名为 `latest` 的文件。若 DCP 自己保存成功但另行保存的数据游标失败，单独加载模型会使进度错位。
+
+恢复时先按目标布局构造模型和优化器，准备要加载的状态字典，让 DCP 按元数据和目标张量分片读取，再按所用接口把状态应用回训练对象。用空字典试图自动推断整个模型，或只读取旧 rank 的同名文件，都没有给规划器提供正确的目标布局。
 
 同时保留多个在途快照会增加 Host staging 容量、线程、网络和未完成版本数。异步隐藏的是关键路径上的写入等待，不消灭写入字节；存储长期慢于快照产生速度时，必须限制在途数量。
 

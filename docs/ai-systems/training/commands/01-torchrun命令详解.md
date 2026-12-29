@@ -78,6 +78,36 @@ torchrun \
 
 成员变化会形成新的worker group，rank可能重新分配。训练代码不能把rank当永久节点身份；数据采样、随机数、checkpoint和幂等写入必须适应重启。`--max-restarts` 是worker group重启预算，不会自动恢复模型状态。
 
+### 4.1 一个进程出错，为什么八个进程都换了
+
+把规模缩到两台机器，每台一个 Pod、一个启动代理（agent），每个代理管理四个本地训练进程（worker）。代理负责拉起和监视子进程，**不参与梯度计算**。两个代理通过 rendezvous（会合）确认本轮成员，子进程再初始化通信组。这里用 [torchrun 的失败语义](https://docs.pytorch.org/docs/2.10/elastic/run.html)解释三种不同的中断。
+
+| 最先消失的对象 | 谁还能做事 | 接下来会看到什么 |
+| --- | --- | --- |
+| 训练子进程 | 代理还活着 | 在重启预算内，工作组整体重启；正常的进程也要重新执行脚本 |
+| 代理或整个容器 | 该代理无法再管理本地进程 | 看容器重启策略或上层控制器能否补回这个成员 |
+| 整个节点 | 还可能丢失会合服务与本地文件 | 查剩余成员、会合服务位置和持久化恢复点，不能只增加重试次数 |
+
+下面是同一次故障前后训练脚本主动打印的字段节选。固定规模 `--nnodes=2`，不是上一段 2 到 4 节点的配置。假设两端代理仍然存活，只有 B 上的一个子进程失败：
+
+```text
+podUID=a1 agentPID=1 childPID=81  RANK=0 LOCAL_RANK=0 WORLD_SIZE=8 TORCHELASTIC_RESTART_COUNT=0
+podUID=b1 agentPID=1 childPID=93  RANK=6 LOCAL_RANK=2 WORLD_SIZE=8 TORCHELASTIC_RESTART_COUNT=0
+B: local_rank=2 exited with code 1
+podUID=a1 agentPID=1 childPID=142 RANK=0 LOCAL_RANK=0 WORLD_SIZE=8 TORCHELASTIC_RESTART_COUNT=1
+podUID=b1 agentPID=1 childPID=156 RANK=6 LOCAL_RANK=2 WORLD_SIZE=8 TORCHELASTIC_RESTART_COUNT=1
+```
+
+同一个 Pod UID、同一容器 ID、不同子进程 PID，配合重启计数上升，解释了为什么 `kubectl get pods` 中 `RESTARTS=0`，训练日志却第二次打印模型初始化。这里编号碰巧不变；成员重组后不要假设原 rank 6 仍由 B 上这张卡承担。代理自身重建时计数还可能重新开始，不能把它当成整个训练任务的尝试编号。
+
+### 4.2 只剩一个节点，为什么不能原地缩成四卡
+
+- 固定 `--nnodes=2`：剩一个代理不满足条件。即使四张 GPU 都健康，仍需等待另一成员，或者因超时而失败。
+- 弹性 `--nnodes=1:2`：若后端可用、启动器和任务策略允许、重启预算充足，成员变化后可能重组为四个进程。旧通信组不会原地缩小；训练脚本必须重新初始化并按新规模加载状态。
+- 若会合端点就放在失联的节点上，放宽节点数也不会重建端点。先确认它由谁提供，地址能否解析，端口能否提供原约定的会合服务。一个可解析的 Service 名称不代表其后存在健康的 Store。
+
+两端参与**同一次**会合时，必须使用兼容的后端、可达的端点和相同的 `--rdzv-id`。不同并发作业不能误用同一个会合空间。一个外层作业重新发起时，应先隔离旧组，再按平台协议为新尝试分配会合身份；不要让每个 Pod 自行随机生成 ID。会合 ID 也不是[检查点的数据游标](../distributed/04-训练任务%20Checkpoint%20与断点恢复.md)。
+
 ## 5. 核心参数
 
 | 参数 | 含义 |

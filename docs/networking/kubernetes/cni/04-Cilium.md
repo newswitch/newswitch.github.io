@@ -94,6 +94,23 @@ Tunnel 模式叠加 WireGuard 时，可能先进行 VXLAN/Geneve 封装，再走
 
 适用于高性能、可控网络环境。
 
+### 4.3 已指定网关，为什么新 Pod 第一笔请求地址仍不对
+
+[Cilium Egress Gateway](https://docs.cilium.io/en/stable/network/egress-gateway/egress-gateway/) 把选择工作负载、匹配外部目的网段和选择出口节点分开。以文档对应的实现为例，先核对 Egress Gateway 功能、BPF masquerading 和 kube-proxy replacement 是否启用。普通 NetworkPolicy 允许连接，不负责选择出口。
+
+1. 用 `kubectl get ciliumegressgatewaypolicies.cilium.io -o yaml` 检查实际 Pod 标签、目标 CIDR、排除范围及网关节点标签。用 `kubectl -n kube-system get pods -l k8s-app=cilium -o wide` 分别找到工作负载节点与出口节点的 Agent。
+2. 在两个对应 Agent 中分别读取 `cilium-dbg bpf egress list`。不要随机看一个 DaemonSet 副本就下结论。下面是同一条匹配在两处的示意：
+
+```text
+观察点       Source IP      Destination CIDR    Egress IP     Gateway IP
+工作负载节点  10.244.2.17    198.51.100.20/32    0.0.0.0       10.0.3.9
+网关节点      10.244.2.17    198.51.100.20/32    10.0.3.10     10.0.3.9
+```
+
+源节点要知道把包送给谁，具体 SNAT 由网关执行。非网关节点显示 `0.0.0.0` 不能单独判故障。网关上还要核对 `egressIP` 确实属于本机设备，或者核对指定接口实际选用的地址。上游还有 NAT 时，外部看到的仍可能是另一个地址。
+
+新 Pod 创建到策略实际生效有时间差。对比首次建连时间、源节点出现条目的时间及对端记录；若仅最初几秒出现其他来源，不能用稍后的正确映射否认现场。对“任何时刻都不允许其他出口”的场景，应由上游独立约束放行路径。就绪探针只影响接流，不能约束应用在启动时主动外连。再按[新旧连接对照](./06-Pod出站网络与固定出口排障.md)验证。
+
 ## 5. 组件架构 {/* #组件架构 */}
 
 Cilium 采用分布式组件架构，便于扩展和集成。
@@ -196,6 +213,27 @@ spec:
 ```
 
 该策略允许带有 `app: api-gateway` 标签的 Pod 通过 HTTP GET 和 POST 方法访问 `app: web-server` 的特定路径。
+
+### 6.2 Hubble 显示 DROPPED，就是那条 NetworkPolicy 拒绝了吗
+
+[Kubernetes 的 Cilium 策略入口](https://kubernetes.io/docs/tasks/administer-cluster/network-policy-provider/cilium-network-policy/)讨论的是由 Cilium 执行标准策略的能力。上节的 `CiliumNetworkPolicy` 却是扩展资源，里面的 HTTP 路径规则不能直接放进标准的 `networking.k8s.io/v1` 对象。
+
+排查普通 TCP 连接时，先从源、目标节点的 `endpoint list` 找到本机端点，再看[安全身份](https://docs.cilium.io/en/stable/security/network/identity/)和方向。端点编号标识这个节点上的端点，安全身份反映一组与安全有关的标签，多个副本可能相同；两者不能互换。来源 IP 变化也不等于身份必变。
+
+已经授权并接好 [Hubble CLI](https://docs.cilium.io/en/stable/observability/hubble/hubble-cli/) 时，可对照同一时间窗口的两端记录：
+
+```bash
+hubble observe --pod apps/api-7 --since 5m
+hubble observe --pod data/db-0 --since 5m --verdict DROPPED
+```
+
+| 读到的字段组合（示意） | 可以继续判断什么 |
+|---|---|
+| 源端出站转发，目标端入站 `Policy denied`，目标 TCP 5432 | 这次目标侧的策略判定值得优先查。比对来源身份、实际端口、标准与扩展规则 |
+| 只有 `DROPPED`，原因不是策略拒绝 | 沿具体原因查，例如端点不可达；不要先扩大权限 |
+| 只有源端转发 | 确认当前查询是否覆盖目标节点、事件是否保留，再查中间链路 |
+
+还要核对 Agent 的[策略执行模式](https://docs.cilium.io/en/stable/security/policy/intro/)。默认模式下按端点和方向进入隔离；`always` 和 `never` 会改变这个前提。知道某处报了策略拒绝，也不能直接点名某一份 YAML。把方向、身份、时间和目的端口放回[同一条连接的前后记录](../security/05-网络策略执行点与跨层丢包定位.md)里判断。
 
 ## 7. 性能优化与最佳实践 {/* #性能优化与最佳实践 */}
 

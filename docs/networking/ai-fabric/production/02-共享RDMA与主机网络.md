@@ -53,6 +53,16 @@ lsns -t net
 
 不要假设把 Netdev 移入 Pod 后 RDMA Device 一定以预期方式出现。
 
+### 3.1 三种共享为什么可以同时有不同的答案
+
+假设两个 Pod 分别有自己的 IP，却能枚举到同一个 `mlx5_0`。先回答三个问题：
+
+1. `spec.hostNetwork` 是否为真？它决定 Pod 是否使用主机网络命名空间。两个 Pod 即使没有开启主机网络，也可能各自有 Macvlan 子接口并共享底层网卡。
+2. `rdma system show` 报告的是 Linux RDMA 子系统的命名空间模式。`netns shared` 允许设备跨网络命名空间可见；`exclusive` 下一个 RDMA 设备同一时刻属于一个网络命名空间。[RDMA CNI](https://github.com/k8snetworkplumbingwg/rdma-cni) 可在配套模式下把与接口关联的 RDMA 设备移到目标命名空间。不要在有运行中 Pod 的节点上试切该全局模式。
+3. 容器拿到了哪些设备访问权限？能列出设备名、存在 `/dev/infiniband/uverbs0`、可以通过 verbs 打开设备并查询端口是三步。若设备可见但打开失败，要根据原始错误区分权限不足、设备文件没有交付和镜像缺用户态 provider，不能靠开启主机网络补齐。
+
+因此，看到相同 HCA 名称不能证明两个 Pod 共用 IP，更不能据此证明两者拥有相同设备权限。比较时还要带上节点名：不同节点都可能有 `mlx5_0`。
+
 ## 4. Macvlan
 
 Macvlan 在同一 Lower Device 上创建多个 MAC 接口，常见模式包括 Bridge、Private 等。
@@ -91,6 +101,7 @@ Host Device CNI 把现有网络设备移动到 Pod Namespace，通常是独占�
 
 ```json
 {
+  "resourcePrefix": "example.com",
   "resourceName": "rdma_rail_a",
   "rdmaHcaMax": 63,
   "selectors": {
@@ -112,6 +123,25 @@ resources:
 ```
 
 真实 Resource Prefix 由部署配置决定。
+
+### 6.1 只装了一张卡，节点为什么还能分出 63 份
+
+这里采用[共享设备插件](https://github.com/Mellanox/k8s-rdma-shared-dev-plugin)的资源池模型。假设选择器只命中一张物理口，节点上报 63 份。查看[节点状态](https://kubernetes.io/docs/reference/kubernetes-api/core/node-v1/)和已绑定工作负载的请求：
+
+```bash
+kubectl get node gpu-a -o jsonpath='{.status.capacity}{"\n"}{.status.allocatable}{"\n"}'
+kubectl describe node gpu-a
+```
+
+```text
+Capacity:          example.com/rdma_rail_a: 63
+Allocatable:       example.com/rdma_rail_a: 63
+Allocated resources:
+  Resource                   Requests  Limits
+  example.com/rdma_rail_a    60        60
+```
+
+只考虑这一项、没有并发调度变化时，可再安排 `63 − 60 = 3` 份。一个请求 4 份的 Pod 仍然放不下；另一个只请求 1 份的 Pod 即使被接纳，也可能在繁忙端口上排队。`Allocatable` 是可供分配的总额度，不是实时余额。提高 `rdmaHcaMax` 只放宽名额限制，不能增加物理带宽或网卡能维护的队列数。
 
 ## 7. 资源隔离
 

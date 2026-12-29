@@ -59,6 +59,61 @@ tags: [GPU, 利用率, DCGM, Goodput, FinOps]
 
 集群平均会掩盖慢卡和热点。按租户、模型、Job、GPU 型号、节点、物理 GPU/MIG 实例和时间分解；同时报告分布和分母。没有任务的 GPU 是否计入平均值必须说明。
 
+### 6.1 两个 Pod 都显示 80%，是一张卡还是两张卡
+
+假设设备级采样只有一条，采集器再把同卡租户关联到这条数据。下列为简化展示，不是所有 Exporter 都会这样输出：
+
+```text
+node   UUID      pod       GPU_UTIL     计量对象
+gpu-a  GPU-71    infer-a   80           整卡
+gpu-a  GPU-71    infer-b   80           整卡
+```
+
+这不是两张卡合计 160%，也不能证明两个进程各占 40%。先在原始指标中检查标签，确认是否重复关联。假设已固定单集群、整卡口径并保留 `UUID` 标签，可用下面的 PromQL 找到同一物理 UUID 有几条时间序列：
+
+```promql
+count by (UUID) (DCGM_FI_DEV_GPU_UTIL{UUID!=""})
+```
+
+输出 `{UUID="GPU-71"} 2` 只说明两条序列同属这个标签值。先排除多副本采集、不同任务、不同实例和重复标签，再决定去重规则。没有 UUID 标签时应改用实际稳定标识；MIG 还要保留实例维度，不能把不同实例去重掉。配置有问题时，指标缺失和指标为零是两类事件。
+
+| 问题 | 使用证据 | 不能替代它的信号 |
+| --- | --- | --- |
+| 整卡最近忙不忙 | 设备级 `DCGM_FI_DEV_GPU_UTIL` 和采样窗口 | 某个容器拿到了几个逻辑份额 |
+| 哪个容器在用 | 容器归属、PID、设备标识和支持的进程指标 | 按 Pod 数平分整卡读数 |
+| 显存还可不可以放一个副本 | [逐卡剩余预留和算力约束](../sharing/12-ACK共享GPU与cGPU显存计量和选卡.md) | 单次 `DCGM_FI_DEV_FB_USED` |
+| 请求是否受益 | 入队、等待、首 Token、输出速率与错误率 | 更高的设备活动比例 |
+
+[ACK GPU 监控](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/enable-gpu-monitoring-for-a-cluster)和[监控实践](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/best-practices-for-monitoring-gpu-resources)可对照节点与应用两个视角。自建环境从 [DCGM Exporter](https://docs.nvidia.com/datacenter/dcgm/latest/gpu-telemetry/dcgm-exporter.html) 的实际输出、抓取目标、容器关联一路核对，不假设云上自定义指标一定存在。
+
+### 6.2 设备有曲线，为什么副本数没有变化
+
+[ACK 使用 GPU 指标伸缩](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/enable-auto-scaling-based-on-gpu-metrics)的例子中，`DCGM_CUSTOM_PROCESS_SM_UTIL` 是特定采集链路提供的容器指标，不是所有 DCGM Exporter 都有。普通 HPA 看不到 Grafana 曲线。指标要从采集器进入 Prometheus，经适配器映射为目标 Pod 的自定义指标，HPA 才有可计算的输入。
+
+假设适配器已经把某个 Deployment 每个 Pod 的负载整理成**每 Pod 一个数**，对外指标名仍为 `DCGM_CUSTOM_PROCESS_SM_UTIL`，数值 60 代表 60%。下面仅展示 `autoscaling/v2` 的 `spec.metrics` 列表项：
+
+```yaml
+- type: Pods
+  pods:
+    metric:
+      name: DCGM_CUSTOM_PROCESS_SM_UTIL
+    target:
+      type: AverageValue
+      averageValue: "60"
+```
+
+这里的 `60` 是指标原单位下的平均目标，不是再去除以 GPU 的资源请求。若适配器返回 0 到 1 的归一值，目标也要等比例调整。不要在 Pods 指标中把 `averageValue` 和 CPU 请求利用率的 `Utilization` 写法混用。
+
+```bash
+kubectl get --raw /apis/custom.metrics.k8s.io | jq '.preferredVersion'
+kubectl -n demo describe hpa infer
+kubectl -n demo get pods -o wide
+```
+
+按发现结果继续查对应 API 版本及指标名，逐一核对 Pod、时间和值。假设三个就绪副本分别为 60、75、90，平均 75，忽略容差、缺失数据、上下限和稳定窗口，期望副本数为 `ceil(3 × 75 / 60) = 4`。如果把同一张卡的 90% 复制给三个 Pod，公式会算出 5，却没有证据表明多两个进程能增加物理容量。
+
+**判断顺序：** 显示 Unknown，先查适配器、选择器和数据时间；期望已是 4，第四个 Pod 还 Pending，查调度和单卡余量；四个都 Ready 而排队仍增加，检查是否都挤在同一张卡、模型预热是否完成，以及瓶颈是否在上游。参考 [Kubernetes 自定义指标示例](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale-walkthrough/)与[伸缩算法](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/)。
+
 ## 7. 治理原则
 
 告警和优化使用多指标条件，不因低 GPU Util 自动重启。先判断工作负载是否 Latency Sensitive、是否故意保留突发容量、是否在等待同步，再决定调度或参数调整。

@@ -2,570 +2,211 @@
 title: "Knative"
 sidebar_label: "02. Knative"
 sidebar_position: 2
-description: "Knative 是一个基于 Kubernetes 的开源 Serverless 平台，提供 Serving 和 Eventing 两大核心组件。"
-tags: [Kubernetes, Serverless, PartIII, 学习路线]
+description: "从同名的两种 Service 出发，看请求、版本和事件分别由谁管理，区分原生能力、平台扩展与安装前提。"
+tags: [Kubernetes, Serverless, Knative, Serving, Eventing]
 ---
 
 # Knative
 
-> Knative 为 Kubernetes 提供了完整的 Serverless 能力，涵盖自动扩缩容、流量管理和事件驱动等核心特性，是企业构建云原生 Serverless 应用的首选平台。
+普通 Kubernetes 服务把副本数改为零，域名仍能解析，下一次请求却未必有人接。Knative 如何让一个没有业务进程的服务重新开始工作？先看集群在业务停下后还保留了什么。
 
 ## 1. Knative 简介 {/* #knative-简介 */}
 
-Knative 是 Google 发起的开源项目，是 Kubernetes 上的 Serverless 平台。它提供了两个核心组件：**Serving** 和 **Eventing**，为容器化应用提供了完整的 Serverless 体验。
+Serving 管同步调用：版本、地址、按请求伸缩。Eventing 管事件从哪里来、由谁订阅、如何交付。可以只用 Serving 发布 HTTP 接口；也可以把事件投给普通 Kubernetes Service，不要求每个接收端都能缩到零。
 
 ### 1.1 核心特性 {/* #核心特性 */}
 
-Knative 具备以下主要特性：
-
-- **自动扩缩容**：从 0 到 N 的智能扩缩容
-- **基于请求的路由**：流量分割和金丝雀部署
-- **事件驱动**：统一的事件处理模型
-- **标准兼容**：支持 CloudEvents 标准
-- **Kubernetes 原生**：完全基于 Kubernetes API
+| 同一个需求 | 需要的对象或组件 | 不能替它做什么 |
+|---|---|---|
+| 给现有副本一个稳定入口 | 核心 Service、对应端点和服务网络 | 没有后端时自动创建副本 |
+| 保住第一条请求，唤醒指定版本 | Serving 入口、Activator、伸缩控制器 | 保证请求无限等待或持久化 |
+| 一条订单事件同时通知两个系统 | Broker 和两个匹配的 Trigger | 保证两个系统的写操作一起提交 |
+| 新 Pod 没有合适的机器 | 调度器与已接入的节点供给器 | 仅靠提高应用副本上限制造 GPU |
 
 ## 2. Knative 架构 {/* #knative-架构 */}
 
-下图展示了 Knative 的整体架构及各核心组件关系。
+图中实线是数据流，虚线是控制与反馈。为突出分工只画了一个业务版本；控制器不需要在每条请求到来时重新创建 Route。
 
 ```mermaid
-graph TD
-    subgraph "用户层"
-        DEVELOPER["开发者"]
-        OPERATOR["运维人员"]
-    end
-
-    subgraph "Knative 组件"
-        SERVING["Knative Serving"]
-        EVENTING["Knative Eventing"]
-    end
-
-    subgraph "数据面"
-        QUEUE_PROXY["Queue Proxy<br/>请求队列"]
-        USER_CONTAINER["用户容器<br/>业务逻辑"]
-        AUTOSCALER["Autoscaler<br/>自动扩缩容"]
-    end
-
-    subgraph "控制面"
-        CONTROLLER["Controller<br/>资源管理"]
-        WEBHOOK["Webhook<br/>准入控制"]
-        NETWORKING["Networking<br/>网络配置"]
-    end
-
-    subgraph "事件处理"
-        BROKER["Broker<br/>事件代理"]
-        TRIGGER["Trigger<br/>事件触发器"]
-        SOURCE["Source<br/>事件源"]
-    end
-
-    subgraph "基础设施"
-        KUBERNETES["Kubernetes API"]
-        ISTIO["Istio<br/>可选服务网格"]
-        CERT_MANAGER["cert-manager<br/>证书管理"]
-    end
-
-    DEVELOPER --> SERVING
-    OPERATOR --> EVENTING
-
-    SERVING --> QUEUE_PROXY
-    SERVING --> USER_CONTAINER
-    SERVING --> AUTOSCALER
-
-    SERVING --> CONTROLLER
-    SERVING --> WEBHOOK
-    SERVING --> NETWORKING
-
-    EVENTING --> BROKER
-    EVENTING --> TRIGGER
-    EVENTING --> SOURCE
-
-    SERVING --> KUBERNETES
-    EVENTING --> KUBERNETES
-    SERVING --> ISTIO
-    SERVING --> CERT_MANAGER
+flowchart TD
+  U["声明 Knative Service"] -.-> S["Serving 控制器"]
+  S -. "版本与副本" .-> P["Pod：queue-proxy → 用户容器"]
+  S -. "配置路由" .-> G["入口网关"]
+  H["客户端"] --> G
+  G -->|"可直接转发"| P
+  G -->|"需要缓冲"| A["Activator"]
+  A --> P
+  P -. "观测负载" .-> K["伸缩控制器"]
+  A -. "报告需求" .-> K
+  K -. "调整 Deployment" .-> P
 ```
 
-![Knative 架构图](/images/k8s/serverless/knative/f066f72889e920855d549d6509fd0ef4.svg)
+例如入口中已经有 `quote` 的路由，即使没有业务副本，入口仍能指向 Activator。若把控制面和入口组件也一起撤掉，留下 CRD 并不能继续提供服务。伸缩器异常时已有副本可能还能处理部分请求；入口异常时即使全部副本健康，外部用户仍可能访问不到。
 
 ## 3. Knative Serving {/* #knative-serving */}
 
-Knative Serving 负责 Serverless 应用的部署、流量管理和自动扩缩容。以下介绍其核心概念和常用配置。
-
 ### 3.1 核心概念 {/* #核心概念 */}
-
-Knative Serving 主要包含 Service、Configuration、Revision 和 Route 四类核心资源，分别负责应用生命周期、配置、版本和流量管理。
 
 #### 3.1.1 Service（服务） {/* #service服务 */}
 
-Service 是部署和管理 Serverless 应用的最高层抽象：
+同一命名空间可以存在两个名为 `quote` 的 Service，因为它们在不同的 API 组。示例用完整资源名避免命令行短名混淆。
 
-```yaml
-apiVersion: serving.knative.dev/v1
-kind: Service
-metadata:
-  name: hello-world
-spec:
-  template:
-    spec:
-      containers:
-      - image: gcr.io/knative-samples/helloworld-go
-        env:
-        - name: TARGET
-          value: "Go Sample v1"
+```bash
+kubectl -n demo get services.serving.knative.dev quote -o json | jq '
+  {apiVersion,kind,url:.status.url,revision:.status.latestReadyRevisionName}'
+kubectl -n demo get svc quote -o json | jq '
+  {apiVersion,kind,type:.spec.type,alias:.spec.externalName,selector:.spec.selector}'
 ```
+
+第一条读应用入口和版本。第二条读核心网络对象，可能看到别名和空选择器，也可能没有同名对象。不要因为查不到同名的核心 Service，就判定整个 Serving 安装失败。普通选择器 Service 的对照见[连接应用与服务](https://kubernetes.io/docs/tutorials/services/connect-applications-service/)。
 
 #### 3.1.2 Configuration（配置） {/* #configuration配置 */}
 
-Configuration 定义了应用的期望状态：
-
-```yaml
-apiVersion: serving.knative.dev/v1
-kind: Configuration
-metadata:
-  name: hello-world
-spec:
-  template:
-    spec:
-      containers:
-      - image: gcr.io/knative-samples/helloworld-go
-```
+Configuration 管模板。把业务镜像从 v1 改为 v2，会使控制器创建新的版本。若改的是主地址的流量比例而非模板，不需要为此创建一组不同的业务进程。
 
 #### 3.1.3 Revision（版本） {/* #revision版本 */}
 
-Revision 是应用的一个不可变快照：
-
-```yaml
-apiVersion: serving.knative.dev/v1
-kind: Revision
-metadata:
-  name: hello-world-abcde
-  labels:
-    serving.knative.dev/service: hello-world
-spec:
-  containers:
-  - image: gcr.io/knative-samples/helloworld-go
-```
+Revision 固定一次模板。它下面的 Pod 可以故障重建，也可以全部退出。把旧版本名记下来有助于回退，但还要确认对象没有被回收、旧制品仍可取到、外部数据格式仍兼容。
 
 #### 3.1.4 Route（路由） {/* #route路由 */}
 
-Route 管理流量的路由规则：
-
-```yaml
-apiVersion: serving.knative.dev/v1
-kind: Route
-metadata:
-  name: hello-world
-spec:
-  traffic:
-  - percent: 100
-    revisionName: hello-world-abcde
-```
+Route 描述地址到版本的映射。网络适配器负责把规则交给实际入口。浏览器不会依次访问 Service、Configuration、Revision、Route 四个 API 对象。控制器预先准备好路径，网关收到请求时才使用它。
 
 ### 3.2 流量管理 {/* #流量管理 */}
 
-Knative Serving 支持多种流量管理策略，包括金丝雀部署和基于标签的路由。
-
 #### 3.2.1 金丝雀部署 {/* #金丝雀部署 */}
 
-通过 traffic 字段实现多版本流量分配，支持灰度发布。
-
-```yaml
-apiVersion: serving.knative.dev/v1
-kind: Route
-metadata:
-  name: hello-world
-spec:
-  traffic:
-  - percent: 90
-    revisionName: hello-world-v1
-  - percent: 10
-    revisionName: hello-world-v2
-  - tag: latest
-    revisionName: hello-world-v2
-```
+假设 `quote-00001` 占 95%，`quote-00002` 占 5%。这是请求分配规则，不是要求集群运行 19 个旧 Pod 和 1 个新 Pod。若新版每次执行更慢，它甚至可能需要更多并发容量。
 
 #### 3.2.2 基于标签的路由 {/* #基于标签的路由 */}
 
-可为不同版本分配标签，实现 A/B 测试或多环境路由。
-
-```yaml
-apiVersion: serving.knative.dev/v1
-kind: Route
-metadata:
-  name: hello-world
-spec:
-  traffic:
-  - tag: stable
-    percent: 100
-    revisionName: hello-world-v1
-  - tag: canary
-    percent: 0
-    revisionName: hello-world-v2
-```
+给新版单独的 `preview` 标签，可以在主地址仍然全部指向旧版时验证新版。标签地址本身仍需访问控制。用[流量规则和实际状态](./03-Knative-Serving.md)核对访问的是最新创建、最新就绪，还是固定的旧版。
 
 ### 3.3 自动扩缩容 {/* #自动扩缩容 */}
 
-Knative Serving 提供原生自动扩缩容能力，支持多维度配置和多种扩缩容策略。
-
 #### 3.3.1 KPA (Knative Pod Autoscaler) {/* #kpa-knative-pod-autoscaler */}
 
-KPA 是 Knative 的原生自动扩缩容器，支持多维度配置。
-
-```yaml
-apiVersion: serving.knative.dev/v1
-kind: Service
-metadata:
-  name: hello-world
-spec:
-  template:
-    metadata:
-      annotations:
-        autoscaling.knative.dev/minScale: "0"
-        autoscaling.knative.dev/maxScale: "10"
-        autoscaling.knative.dev/target: "100"
-    spec:
-      containers:
-      - image: gcr.io/knative-samples/helloworld-go
-```
+KPA 根据目标版本的在途请求或请求速率估算容量。零副本时由 Activator 观察到需求，已有副本时 queue-proxy 提供负载信息。伸缩控制器改变目标数，最终仍需 Kubernetes 创建、调度和启动 Pod。
 
 #### 3.3.2 配置参数 {/* #配置参数 */}
 
-下表汇总了常用扩缩容参数及其含义。
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `autoscaling.knative.dev/minScale` | 最小实例数 | 0 |
-| `autoscaling.knative.dev/maxScale` | 最大实例数 | 无限制 |
-| `autoscaling.knative.dev/target` | 目标并发数 | 100 |
-| `autoscaling.knative.dev/metric` | 扩缩容指标 | concurrency |
+先看 `spec.template.metadata.annotations` 的伸缩类和指标，再看 `spec.template.spec.containerConcurrency`。前者决定按什么负载调副本，后者约束单份进入应用的并发。把一个改小可能更早扩容，把另一个改小则可能更早排队。两者如何一起计算见 [Serving 第 5 节](./03-Knative-Serving.md)。
 
 ## 4. Knative Eventing {/* #knative-eventing */}
 
-Knative Eventing 提供事件驱动架构，支持多种事件源和灵活的事件路由。
-
 ### 4.1 事件驱动架构 {/* #事件驱动架构 */}
 
-下图展示了 Knative Eventing 的事件流转与核心组件。
-
 ```mermaid
-graph TD
-    subgraph "事件源"
-        HTTP["HTTP 请求"]
-        KAFKA["Kafka 消息"]
-        GIT["Git 推送"]
-        CRON["定时器"]
-        CLOUDEVENTS["CloudEvents"]
-    end
-
-    subgraph "事件处理"
-        BROKER["Broker<br/>事件代理"]
-        TRIGGER["Trigger<br/>事件过滤"]
-        SUBSCRIBER["订阅者<br/>处理函数"]
-    end
-
-    subgraph "事件流"
-        INGRESS["事件入口"]
-        FILTER["事件过滤"]
-        DELIVERY["事件投递"]
-        RETRY["重试机制"]
-    end
-
-    HTTP --> INGRESS
-    KAFKA --> INGRESS
-    GIT --> INGRESS
-    CRON --> INGRESS
-    CLOUDEVENTS --> INGRESS
-
-    INGRESS --> BROKER
-    BROKER --> FILTER
-    FILTER --> TRIGGER
-    TRIGGER --> SUBSCRIBER
-
-    TRIGGER --> DELIVERY
-    DELIVERY --> RETRY
+flowchart LR
+  S["订单系统或 Source"] --> B["Broker"]
+  B -->|"匹配 Trigger A"| Q["库存服务"]
+  B -->|"匹配 Trigger B"| E["通知服务"]
 ```
 
-![Knative Eventing 事件流](/images/k8s/serverless/knative/088d9a5b069ba7a0dccbf6ae09550835.svg)
+箭头表示交付关系，不表示每个 Trigger 都要单独启动一个进程。库存服务已完成而通知服务失败时，要分别检查各订阅，不要简单重发整笔订单。
 
 ### 4.2 核心组件 {/* #核心组件 */}
 
-Knative Eventing 主要包含 Broker、Trigger 和 Source 三类核心资源。
-
 #### 4.2.1 Broker（事件代理） {/* #broker事件代理 */}
 
-Broker 是事件的中央集线器：
-
-```yaml
-apiVersion: eventing.knative.dev/v1
-kind: Broker
-metadata:
-  name: default
-  namespace: default
-```
+Broker 暴露接收地址。先核实类型、实际后端和 Ready；API 对象存在不代表有可持久化的队列。
 
 #### 4.2.2 Trigger（触发器） {/* #trigger触发器 */}
 
-Trigger 定义了如何过滤和路由事件：
-
-```yaml
-apiVersion: eventing.knative.dev/v1
-kind: Trigger
-metadata:
-  name: hello-world-trigger
-spec:
-  broker: default
-  filter:
-    attributes:
-      type: dev.knative.samples.helloworld
-  subscriber:
-    ref:
-      apiVersion: serving.knative.dev/v1
-      kind: Service
-      name: hello-world
-```
+Trigger 把过滤条件和订阅地址关联起来。同一 Broker 上可以有多条重叠的规则，不是匹配第一条就停止。
 
 #### 4.2.3 Source（事件源） {/* #source事件源 */}
 
-Source 定义了如何从外部系统获取事件：
-
-```yaml
-apiVersion: sources.knative.dev/v1
-kind: PingSource
-metadata:
-  name: test-ping-source
-spec:
-  schedule: "*/2 * * * *"
-  data: '{"message": "Hello world!"}'
-  sink:
-    ref:
-      apiVersion: serving.knative.dev/v1
-      kind: Service
-      name: event-display
-```
+Source 把上游变化转成事件。它可以直接投给指定服务，也可以先进入 Broker。前者没有经过后者的筛选规则。接收者若是 Knative Service，投递的 HTTP 请求还会走上面的版本与伸缩路径。
 
 ### 4.3 CloudEvents 标准 {/* #cloudevents-标准 */}
-
-Knative Eventing 完全兼容 CloudEvents 规范，便于事件互操作。
 
 ```json
 {
   "specversion": "1.0",
-  "type": "com.example.someevent",
-  "source": "/mycontext",
-  "subject": "myresource",
-  "id": "1234-1234-1234",
-  "time": "2020-09-23T12:28:22.457Z",
+  "source": "/orders",
+  "id": "evt-104",
+  "type": "com.example.order.created",
   "datacontenttype": "application/json",
-  "data": {
-    "message": "Hello CloudEvents!"
-  }
+  "data": {"orderId": "o-72"}
 }
 ```
 
-## 5. 安装和配置 {/* #安装和配置 */}
+`source + id` 标识事件，`orderId` 标识业务订单。同一订单可以有创建、支付、取消三条不同事件。为什么只按订单号去重会误删正常操作，见[事件投递与重试](./04-Knative-Eventing.md)。
 
-Knative 支持多种安装方式，推荐使用 YAML 或 Operator。
+## 5. 安装和配置 {/* #安装和配置 */}
 
 ### 5.1 使用 YAML 安装 {/* #使用-yaml-安装 */}
 
-```bash
-# 安装 Knative Serving
-kubectl apply -f https://github.com/knative/serving/releases/latest/download/serving-crds.yaml
-kubectl apply -f https://github.com/knative/serving/releases/latest/download/serving-core.yaml
+以自建社区集群为例，先根据目标 Kubernetes 版本选定彼此兼容的 Serving、网络适配器和可选 Eventing 版本，固定发布清单。依次核对：
 
-# 安装 Knative Eventing
-kubectl apply -f https://github.com/knative/eventing/releases/latest/download/eventing-crds.yaml
-kubectl apply -f https://github.com/knative/eventing/releases/latest/download/eventing-core.yaml
-
-# 安装网络层 (Istio)
-kubectl apply -f https://github.com/knative/net-istio/releases/latest/download/net-istio.yaml
-```
+1. CRD 已建立，API 能发现资源，准入 Webhook 有可用后端。只安装 CRD，集群虽然认识字段，却没有控制器负责交付。
+2. Serving 核心组件正常。选择与现场网关相符的网络适配器，并确认网关本身、DNS 和证书；装一个适配器不等于底层网关已经就绪。
+3. 只有需要事件时才接入 Eventing 以及匹配的 Broker、Channel 或 Source 实现。安装核心组件不会自动提供所有外部系统的连接器。
+4. 从业务入口验证一次冷请求、热请求和明确版本的响应。仅验证系统 Pod 全部 Running 不够。
 
 ### 5.2 使用 Operator 安装 {/* #使用-operator-安装 */}
 
-```yaml
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: knative-serving
+Operator 用自定义资源描述平台本身的期望状态。它维护 Serving 安装，Serving 控制器再维护业务版本，这是两级协调。下面先识别环境，不在已有托管组件上重复安装。
 
----
-apiVersion: operator.knative.dev/v1beta1
-kind: KnativeServing
-metadata:
-  name: knative-serving
-  namespace: knative-serving
-spec:
-  version: "1.10.0"
-  ingress:
-    istio:
-      enabled: true
-  configs:
-  - name: network
-    data:
-      ingress.class: "istio.ingress.networking.knative.dev"
+```bash
+kubectl api-resources --api-group=operator.knative.dev
+kubectl api-resources --api-group=serving.knative.dev
+kubectl api-resources --api-group=eventing.knative.dev
+kubectl -n knative-serving get deploy,svc
 ```
 
-## 6. 监控和调试 {/* #监控和调试 */}
+若由 Operator 管理，先查 `kubectl get knativeservings.operator.knative.dev -A` 和它的状态；若由云平台管理，从组件记录核实版本和配置来源。没有 Operator API 只能说明不能通过该 API 管理，不能证明 Serving 不存在。不要同时让手写清单、Operator 和云控制台覆盖同一配置。
 
-Knative 提供丰富的监控和调试能力，便于运维和故障排查。
+## 6. 监控和调试 {/* #监控和调试 */}
 
 ### 6.1 查看服务状态 {/* #查看服务状态 */}
 
 ```bash
-# 查看 Knative 服务
-kubectl get ksvc
-
-# 查看 Pod 状态
-kubectl get pods -n knative-serving
-
-# 查看事件
-kubectl get events -n knative-serving
+kubectl -n demo get services.serving.knative.dev quote
+kubectl -n demo get configurations.serving.knative.dev quote
+kubectl -n demo get routes.serving.knative.dev quote
+kubectl -n demo get revisions.serving.knative.dev -l serving.knative.dev/service=quote
 ```
+
+按顺序回答：服务对外公布了什么、哪个版本已创建、目标实际指向哪里、对应版本能否运行。没有查看共享组件的权限时，先收集业务对象、版本、时间和入口响应。
 
 ### 6.2 日志调试 {/* #日志调试 */}
 
-```bash
-# 查看 activator 日志
-kubectl logs -n knative-serving deployment/activator
-
-# 查看 controller 日志
-kubectl logs -n knative-serving deployment/controller
-
-# 查看 autoscaler 日志
-kubectl logs -n knative-serving deployment/autoscaler
-```
+发布变更未生效先查控制器事件，零副本未唤醒查 Activator 与伸缩决策，已绑定但不接流查应用和 queue-proxy。系统组件日志与业务 Pod 日志不在同一个地方，详见[按请求定位](./08-从零副本到首个响应.md)。
 
 ### 6.3 性能监控 {/* #性能监控 */}
 
-可通过 Prometheus ServiceMonitor 收集关键指标。
-
-```yaml
-# Prometheus 监控配置
-apiVersion: monitoring.coreos.com/v1
-kind: ServiceMonitor
-metadata:
-  name: knative-serving
-  namespace: monitoring
-spec:
-  selector:
-    matchLabels:
-      app.kubernetes.io/name: knative-serving
-  endpoints:
-  - port: http-metrics
-    path: /metrics
-    interval: 30s
-```
+至少分开观察需求量、期望副本、就绪容量和真实响应时间。以版本为维度，再按首次请求和常态请求比较。整个服务的平均值可能掩盖 5% 灰度流量全部失败。
 
 ## 7. 最佳实践 {/* #最佳实践 */}
 
-合理配置资源、优化启动时间和网络，有助于提升系统稳定性和效率。
-
 ### 7.1 应用配置优化 {/* #应用配置优化 */}
 
-1. **资源限制**
-
-   ```yaml
-   spec:
-     template:
-       spec:
-         containers:
-         - resources:
-             requests:
-               cpu: 100m
-               memory: 128Mi
-             limits:
-               cpu: 500m
-               memory: 512Mi
-   ```
-
-2. **启动时间优化**
-
-   ```yaml
-   metadata:
-     annotations:
-       autoscaling.knative.dev/minScale: "0"
-       autoscaling.knative.dev/maxScale: "10"
-       autoscaling.knative.dev/targetBurstCapacity: "200"
-   ```
+让应用监听正确端口和容器网络地址，用就绪检查表达业务是否可用；把必须保留的数据放到 Pod 生命周期以外。缩零前应明确如何处理在途请求、临时文件和尚未确认的消息。
 
 ### 7.2 网络配置 {/* #网络配置 */}
 
-1. **域名配置**
-
-   ```yaml
-   apiVersion: v1
-   kind: ConfigMap
-   metadata:
-     name: config-domain
-     namespace: knative-serving
-   data:
-     example.com: ""
-   ```
-
-2. **TLS 配置**
-
-   ```yaml
-   apiVersion: networking.internal.knative.dev/v1alpha1
-   kind: Certificate
-   metadata:
-     name: example-tls
-     namespace: default
-   spec:
-     dnsNames:
-     - example.com
-     secretName: example-tls
-   ```
+先识别集群内地址、外部主地址和标签地址分别经由哪个入口。若集群内可达而外部失败，从外部 DNS、TLS、Host、路径和网关规则逐层对照，不能用直连 Pod 成功代替完整验收。
 
 ## 8. 故障排除 {/* #故障排除 */}
 
-常见问题及调试技巧，帮助快速定位和解决问题。
-
 ### 8.1 常见问题 {/* #常见问题 */}
 
-1. **服务无法启动**
-
-   ```bash
-   # 检查 Revision 状态
-   kubectl get revision
-
-   # 查看 Pod 事件
-   kubectl describe pod <pod-name>
-   ```
-
-2. **流量无法路由**
-
-   ```bash
-   # 检查 Route 状态
-   kubectl get route
-
-   # 查看网络配置
-   kubectl get gateway -n istio-system
-   ```
-
-3. **扩缩容不工作**
-
-   ```bash
-   # 检查 autoscaler 日志
-   kubectl logs -n knative-serving deployment/autoscaler
-
-   # 验证指标
-   kubectl get metric
-   ```
+| 现象 | 先找的证据 |
+|---|---|
+| API 不认识 Service | 命令使用的 API 组、CRD 与已提供版本 |
+| API 认识但对象创建被拒绝 | 准入响应、字段约束与 Webhook 后端 |
+| 对象创建后长期没有状态 | 控制器是否工作、是否能读取对象和写回状态 |
+| Revision 已就绪，主地址仍不通 | Route 条件、入口实际规则与请求主机名 |
+| 收到了事件但没有业务结果 | Trigger 匹配、投递响应与业务提交记录 |
 
 ## 9. 总结 {/* #总结 */}
 
-Knative 为 Kubernetes 提供了完整的 Serverless 体验：
+**自检：** 应用处理订单事件一定要安装 Serving 吗？
 
-- **Serving** 组件提供自动扩缩容、流量管理等核心 Serverless 功能
-- **Eventing** 组件实现事件驱动架构，支持多种事件源和处理模式
-- **标准兼容** 确保与 CloudEvents 及其他 Serverless 平台的互操作性
-
-通过 Knative，企业可以在 Kubernetes 上构建和管理 Serverless 应用，享受弹性伸缩、按需付费等优势，同时保持对底层基础设施的控制。
+**答案：** 不一定。Broker 和 Trigger 可以将事件投给支持相应协议的普通接收端。只有希望它具备 Serving 的版本路由、请求唤醒等语义时，才需要这条 Serving 路径。反过来，纯 HTTP 服务也不用先建 Broker。
 
 ## 10. 参考资料 {/* #参考文献 */}
 
-1. [Knative 官方文档 - knative.dev](https://knative.dev/)
-2. [Kubernetes 官方文档 - kubernetes.io](https://kubernetes.io/)
-3. [CloudEvents 官方文档 - cloudevents.io](https://cloudevents.io/)
-4. [Knative Eventing 源码 - github.com/knative/eventing](https://github.com/knative/eventing)
+[Serving 架构](https://knative.dev/docs/serving/architecture/) · [固定版本清单安装](https://knative.dev/docs/install/yaml-install/serving/install-serving-with-yaml/) · [Operator](https://knative.dev/docs/install/operator/knative-with-operators/) · [事件源](https://knative.dev/docs/eventing/sources/) · [ACK 应用模型](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/introduction-to-the-knative-service-model) · [ACK 组件管理](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/deploy-knative)

@@ -186,25 +186,34 @@ Pod 支持多种安全和资源管理特性，保障集群稳定与安全。
 
 ### 10.1 安全上下文 {/* #安全上下文 */}
 
-以下是相关的代码示例：
+下面是普通 Linux Pod 的字段示例，假设示意镜像能用给定的数字用户运行，且不需要写镜像目录。
 
 ```yaml
 apiVersion: v1
 kind: Pod
+metadata:
+  name: sample-reader
 spec:
+  automountServiceAccountToken: false
   securityContext:
-    runAsUser: 1000
-    runAsGroup: 1000
-    fsGroup: 1000
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
   containers:
-  - name: app
-    securityContext:
-      allowPrivilegeEscalation: false
-      readOnlyRootFilesystem: true
-      capabilities:
-        drop:
-        - ALL
+    - name: app
+      image: registry.example/app/reader:1.0
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
 ```
+
+先读 Pod 级别的运行身份和系统调用配置，再读每个容器自己的能力集和文件系统设置。上面的字段不能替代 ServiceAccount 的 API 权限。如果再加一个初始化容器，它不会从 app 继承 `capabilities`，也不会因为属于同一个 Pod 就自动共享 app 的根文件系统。
+
+能否创建看[命名空间的准入规则](../security/cluster/13-Pod安全准入与CEL校验.md)，进程能否运行和写缓存看[有效身份与目录权限](../security/cluster/15-安全上下文与容器进程权限.md)。例如模板中未指定非零 UID，镜像又默认用 root，节点校验和模板校验就可能得到不同结果。
 
 ### 10.2 资源管理 {/* #资源管理 */}
 

@@ -82,6 +82,31 @@ kubectl explain gateway --api-version=gateway.networking.k8s.io/v1
 
 `explain` 基于服务器 OpenAPI Schema，能确认字段类型、是否必填和说明。它不显示准入 Webhook 后的最终默认值，也不证明当前用户有创建权限。CRD 若缺少良好 Schema，解释质量也会受限。
 
+### 5.1 能查到字段就能改吗
+
+用同一个 Deployment 逐层问四个问题。以下命令只读取信息，假定当前 Context 已核对。
+
+```bash
+kubectl api-resources --api-group=apps -o wide
+kubectl explain deployment.spec.selector --api-version=apps/v1
+kubectl explain deployment.spec.strategy.rollingUpdate --api-version=apps/v1 --recursive
+kubectl auth can-i patch deployments.apps -n demo
+kubectl -n demo get deploy web -o jsonpath='{.apiVersion}{" "}{.spec.selector.matchLabels}{"\n"}'
+```
+
+| 证据 | 可以下的结论 | 还不能下的结论 |
+|---|---|---|
+| Discovery 中有 deployments 和 patch | 服务端提供这种资源与操作 | 当前用户被授权 |
+| explain 显示 selector 为必填对象 | 此版本声明了字段及类型 | 创建后能换选择器 |
+| can-i 返回 yes | 授权层允许这个动词 | 准入、不可变校验也会放行 |
+| GET 返回 apps/v1 和标签 | 这次读取的表示与现值 | etcd 存储版本一定相同，或控制器已完成调谐 |
+
+`--api-version` 固定要解释的 API 版本，并不会把客户端变成那个版本。`--recursive` 用来找字段层级，再去掉它单独读叶子字段。新版 [explain](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_explain/) 还提供 `--max-depth`；先看本机帮助，旧客户端可直接缩小到目标路径。
+
+**问题：** 只想把 web 从 v1 发到 v2，需要把版本写进选择器吗？
+
+**答案：** 若版本本来就不是选择条件，只更新模板中的镜像和版本标签，保留稳定选择器。`apps/v1` 的 Deployment 选择器创建后不可修改。若旧选择器已锁定版本，需设计[两套不重叠的控制器和入口切换](../controllers/02-Deployment.md)，不能靠换 Patch 类型避开校验。
+
 ## 6. 常见错误
 
 | 现象 | 排查 |

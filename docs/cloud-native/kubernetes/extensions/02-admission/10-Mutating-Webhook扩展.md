@@ -37,22 +37,16 @@ sequenceDiagram
 
     User->>APIServer: 创建 Pod
     APIServer->>Webhook: AdmissionReview（CREATE 请求）
-    Webhook-->>APIServer: AdmissionResponse（含 Patch）
-    APIServer->>etcd: 保存修改后的对象
+    Webhook-->>APIServer: AdmissionReview 响应（补丁可选）
+    APIServer->>APIServer: 应用补丁并执行后续校验
+    alt 写请求全部通过且非预演
+        APIServer->>etcd: 持久化最终对象
+    else 拒绝或预演
+        APIServer-->>User: 返回结果，不持久化对象
+    end
 ```
 
-下图为流程示意图：
-
-![Mutating Webhook 执行流程](/images/k8s/extend/mutating-webhook/d053b174e7bc10218063d103e8f186ba.svg)
-
-流程说明：
-
-- Webhook 服务通过 HTTPS 提供 `/mutate` 接口；
-- API Server 将待创建对象封装成 AdmissionReview；
-- Webhook 返回 `AdmissionResponse`，其中包含 JSON Patch；
-- API Server 应用该 Patch 后再将资源保存。
-
-这种机制保证了资源在落盘前即可被自动修改，满足多样化的业务需求。
+注入完成不表示已经写入。后续校验可以拒绝修改后的对象，服务端预演也不会把它保存为真实 Pod。
 
 ## 3. 示例：为 Pod 自动添加 Label {/* #示例为-pod-自动添加-label */}
 
@@ -60,44 +54,34 @@ sequenceDiagram
 
 ### 3.1 编写 Webhook 服务（Python 版示例） {/* #编写-webhook-服务python-版示例 */}
 
-以下代码实现了一个简单的 Webhook 服务，自动为新建 Pod 添加标签 `mutated-by=webhook`。
+约定标签 `mutated-by` 只作默认值，不能覆盖用户已有值。以下 Python 函数只处理已匹配的 Pod CREATE 请求，省略 HTTPS 层。这个标签可以由请求者填写，不能作为可信身份或授权依据。
 
 ```python
-from flask import Flask, request, jsonify
+import base64
 import json
 
-app = Flask(__name__)
-
-@app.route("/mutate", methods=["POST"])
-def mutate():
-    review = request.get_json()
-    uid = review["request"]["uid"]
-
-    patch = [
-        {
-            "op": "add",
-            "path": "/metadata/labels/mutated-by",
-            "value": "webhook"
-        }
-    ]
-
-    response = {
-        "apiVersion": "admission.k8s.io/v1",
-        "kind": "AdmissionReview",
-        "response": {
-            "uid": uid,
-            "allowed": True,
-            "patchType": "JSONPatch",
-            "patch": json.dumps(patch).encode("utf-8").decode("latin1")
-        }
-    }
-    return jsonify(response)
-
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=443, ssl_context=("tls.crt", "tls.key"))
+def admission_response(review):
+    req = review["request"]
+    meta = req["object"]["metadata"]
+    labels = meta.get("labels")
+    result = {"uid": req["uid"], "allowed": True}
+    if labels is None:
+        change = {"op": "add", "path": "/metadata/labels",
+                  "value": {"mutated-by": "webhook"}}
+    elif "mutated-by" not in labels:
+        change = {"op": "add", "path": "/metadata/labels/mutated-by",
+                  "value": "webhook"}
+    else:
+        change = None
+    if change is not None:
+        patch = json.dumps([change]).encode("utf-8")
+        result["patchType"] = "JSONPatch"
+        result["patch"] = base64.b64encode(patch).decode("ascii")
+    return {"apiVersion": review["apiVersion"],
+            "kind": "AdmissionReview", "response": result}
 ```
 
-该服务返回一个 JSON Patch，指示 API Server 添加标签。
+先将操作数组序列化为 JSON 字节，再用 Base64 放入 `response.patch`。把字节直接转回普通文本并不会完成编码。没有标签映射时要先建立父对象；已经有其他标签时只改子路径，避免覆盖原映射。若键名为 `ops.example.com/team`，JSON Pointer 的路径段应写成 `ops.example.com~1team`。
 
 ### 3.2 创建 MutatingWebhookConfiguration {/* #创建-mutatingwebhookconfiguration */}
 
@@ -111,6 +95,12 @@ metadata:
 webhooks:
   - name: pod-labeler.example.com
     sideEffects: None
+    reinvocationPolicy: IfNeeded
+    timeoutSeconds: 3
+    failurePolicy: Ignore
+    namespaceSelector:
+      matchLabels:
+        example.com/label-defaulting: "enabled"
     admissionReviewVersions: ["v1"]
     clientConfig:
       service:
@@ -134,11 +124,10 @@ webhooks:
 
 ### 3.3 验证效果 {/* #验证效果 */}
 
-创建 Pod 后，可以通过如下命令验证标签是否自动添加：
+这里的标签不影响业务正确性，允许调用失败后跳过，且只作用于明确选择加入的业务命名空间。假设 `demo` 有上述标签，Webhook 自己所在的命名空间没有。对已有 Pod 可先读最终结果：
 
 ```bash
-kubectl run test --image=nginx
-kubectl get pod test -o json | jq '.metadata.labels'
+kubectl get pod test -n demo -o json | jq '.metadata.labels'
 ```
 
 输出示例：
@@ -149,6 +138,12 @@ kubectl get pod test -o json | jq '.metadata.labels'
   "run": "test"
 }
 ```
+
+### 3.4 同一请求再次经过注入器，如何判断是否会重复修改
+
+假设第一次收到的对象只有 `run=test`，应只添加一个叶子字段。后面另一个修改器加入 `owner=shop`；若再次调用上面的函数，它会看到 `mutated-by` 已存在，返回允许且不再带补丁。最终三个标签都应保留。
+
+[再次调用策略](https://kubernetes.io/docs/reference/kubernetes-api/extend-resources/mutating-webhook-configuration-v1/)中的 `IfNeeded` 不保证恰好执行两次或固定顺序。多组件都要做到重复调用后结果不变。若甲写入字段、乙持续删除它，两边单独幂等也可能互相干扰。需要保证最终对象满足强约束时，再由验证阶段检查。
 
 ## 4. 实际案例：Istio Sidecar 自动注入 {/* #实际案例istio-sidecar-自动注入 */}
 
@@ -162,23 +157,21 @@ kubectl label namespace default istio-injection=enabled
 Istio 的 Webhook 会在 Pod 创建时被触发，并将 `istio-proxy` 容器自动注入到 Pod Spec 中。
 其核心逻辑是根据命名空间标签和 Pod 注解来判断是否注入。
 
-下图展示了 Istio Sidecar 自动注入的决策流程：
+下图只表示通用的注入路径，版本标签、命名空间匹配与 Pod 级例外要以实际配置为准：
 
 ```mermaid
-flowchart LR
-    A[Pod 创建请求] --> B[MutatingWebhook 调用]
-    B --> C{是否启用 istio-injection}
-    C -->|是| D[注入 istio-proxy sidecar]
-    C -->|否| E[直接放行]
-    D --> F[保存修改后的 Pod]
-    E --> F
+flowchart TD
+    A["Pod 创建请求"] --> B{"匹配修改服务的规则和选择器？"}
+    B -->|"匹配"| C{"注入器判断是否需要代理"}
+    C -->|"需要"| D["返回补丁，由 API Server 应用"]
+    C -->|"不需要"| E["不修改"]
+    B -->|"不匹配"| F["跳过此次调用"]
+    D --> G["继续其余准入检查"]
+    E --> G
+    F --> G
 ```
 
-下图为流程示意图：
-
-![Istio Sidecar 自动注入流程](/images/k8s/extend/mutating-webhook/89f1cd0db0708338739eef896d9ee335.svg)
-
-这种自动注入机制极大简化了服务网格的部署和运维。
+如果创建成功却没有代理，先查有没有命中 Webhook，再区分注入器主动跳过和调用失败后按策略忽略。只查看 Pod 的最终容器列表无法分清这些原因。
 
 ## 5. 调试与故障排查 {/* #调试与故障排查 */}
 
@@ -189,7 +182,7 @@ flowchart LR
 | 现象                   | 可能原因                       | 排查建议                       |
 | ---------------------- | ------------------------------ | ------------------------------ |
 | Webhook 无响应         | 服务未暴露 HTTPS 或证书错误    | 检查 `caBundle` 与 `tls.crt`   |
-| Pod 创建卡在 `Pending` | Webhook 超时                   | 设置 `timeoutSeconds`          |
+| 创建调用超时，尚无 Pod 对象 | 准入服务无响应或链路异常 | 查创建响应、调用策略、服务后端和证书；已有 Pending Pod 另查调度与启动 |
 | Patch 无效             | Patch 路径错误或 JSON 编码问题 | 检查返回的 patch 是否为 Base64 |
 | 无法连接 Webhook       | ClusterIP 或 DNS 配置错误      | 检查 Service 名称与 Namespace  |
 

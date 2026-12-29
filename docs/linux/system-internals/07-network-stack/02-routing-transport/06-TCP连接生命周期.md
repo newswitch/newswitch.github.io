@@ -76,6 +76,26 @@ ss -s
 ss -tan | awk 'NR>1 {s[$1]++} END {for(k in s) print k,s[k]}'
 ```
 
+### 6.1 端口有六万多个，为什么两万多条连接就可能不够
+
+先在**发起连接的进程所在网络命名空间**读取，普通 Pod 与节点的结果不一定相同：
+
+```bash
+sysctl net.ipv4.ip_local_port_range net.ipv4.ip_local_reserved_ports
+ss -tan dst 198.51.100.20:443
+```
+
+```text
+net.ipv4.ip_local_port_range = 32768 60999
+net.ipv4.ip_local_reserved_ports = 40000-40999
+```
+
+自动分配的区间包含两端，共 `60999 - 32768 + 1 = 28232` 个。与保留段交叠 1000 个，剩 27232 个候选。这只是同一源 IP 到同一目的 IP、端口、协议时的纸面上界。已有绑定、关闭中的连接、复用条件还会影响分配。访问不同目的时四元组不同，源端口可能复用，不能把这个数当成整台服务器的连接上限。
+
+若一个**未预先绑定地址**的 Internet 套接字调用 `connect()` 立即返回 `EADDRNOTAVAIL`，临时端口用尽是一种解释；先核对错误产生的系统调用、源地址和目的分布。应用还在等池中空闲连接时，甚至可能没有执行 `connect()`。如果客户端已经发出 SYN，外部网关却分不到映射端口，就要看[另一层的端口预算](../../../../networking/kubernetes/cni/06-Pod出站网络与固定出口排障.md)。三种情况不能靠同一个参数解决。
+
+参考：[Linux 端口选择与保留范围](https://docs.kernel.org/networking/ip-sysctl.html)、[connect 的错误说明](https://man7.org/linux/man-pages/man2/connect.2.html)。
+
 ## 7. 练习与答案
 
 **问题：SYN 握手完成后，应用是否已经 accept？**

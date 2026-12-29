@@ -148,7 +148,40 @@ kubelet Topology Manager 合并 CPU、设备、内存等 Hint Provider 提供的
 
 `single-numa-node` 要求可接受的单 NUMA 对齐，严格策略可能导致节点侧 admission 失败；它不会神奇地把跨两个 NUMA 的八卡作业变成单 NUMA 作业。对于 NVSwitch 八卡或跨托盘任务，盲目要求全部资源同 NUMA 还可能排除本来合理的布局。
 
-### 6.3 Gang 只保证一组任务共同满足准入条件
+### 6.3 从四张卡里选两张，为什么一个 Pod 被拒绝
+
+假设 CPU Manager 采用 `static` 策略，容器满足独占 CPU 条件，设备插件也报告可信的 NUMA 位置。下表是扣除已有分配后的空闲集合，忽略内存、完整物理核约束和其他开销；CPU 数指可独占的逻辑 CPU 数。
+
+| NUMA | 空闲 CPU | 空闲 GPU | 卡间关系 |
+| --- | ---: | --- | --- |
+| 0 | 4 | A、B | A 与 B 有直连 |
+| 1 | 12 | C | D 已在使用，C 到 A 或 B 要跨域 |
+
+任务要 8 个独占 CPU 和 2 张 GPU。全节点剩 16 个 CPU、3 张卡，数量过滤能通过。但在 `single-numa-node` 约束下，域 0 缺 CPU，域 1 缺 GPU，节点可能在绑定后拒绝准入。若 D 归还，域 1 才出现一组候选。若仅把 CPU 改成 4，域 0 虽能放下，数据预处理和通信线程却可能开始争用 CPU。改变约束不是免费优化。
+
+**为什么要看作用范围？** 把一个单容器任务换成两个容器，各需要 4 个 CPU 和 1 张 GPU。`container` 范围允许各容器分别满足单域要求，例如一个在域 0、一个在域 1；`pod` 范围按整个 Pod 对齐，在 D 还没归还时依旧放不下。`restricted` 看合并提示是否为优选，不保证只用一个域；`best-effort` 可以接受非优选的组合。没有拓扑提示的资源不能据此断言已经本地化。
+
+读 [节点资源管理器](https://kubernetes.io/docs/concepts/resource-management/resource-managers/)、[CPU Manager](https://kubernetes.io/docs/tasks/administer-cluster/cpu-management-policies/)和 [Topology Manager](https://kubernetes.io/docs/tasks/administer-cluster/topology-manager/) 时要区分：CPU Manager 决定哪些 CPU 可以独占，设备管理器给出设备候选，Topology Manager 协调它们的 NUMA 偏好；它不进行 NVLink 带宽测试。另见[单域准入失败的反例](../../../projects/ai-cluster-internals/14-多卡模型与NUMA单域准入.md)。
+
+### 6.4 ACK 选卡与 NUMA 联合分配是不是同一个开关
+
+不是。拿上表来说，只优化卡间互联可能挑到 A、B，但如果还要求 8 个本地独占 CPU，它们就不是可行解。先分清目标，再找负责生成结果的组件。
+
+| 要求 | ACK 手册中的切入点 | 自建集群要找的证据 |
+| --- | --- | --- |
+| 尽量让两张卡通信快 | [GPU 拓扑感知调度](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/overview-of-topology-aware-gpu-scheduling/)与[配套组件](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/install-ack-ai-installer) | 有无设备拓扑上报、谁选择具体卡、实际分配 UUID 对应的链路 |
+| CPU 和 GPU 放在同一域 | [NUMA 联合分配](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/enable-numa-topology-aware-scheduling) | 调度时是否知道节点内余量，kubelet 会按什么范围与策略准入 |
+| 多个训练 Pod 同时获得资源 | 队列、成组准入 | 任务规模、配额与节点集合；不能从已准入推出卡间亲和 |
+
+在 ACK 对应的 NUMA 示例中，`gputopo-device-plugin` 和 `ack-koordlet` 上报拓扑，工作负载用 `cpuset-scheduler: required` 及 `scheduling.alibabacloud.com/numa-topology-spec` 注解表达联合放置。示例要求整卡 `aliyun.com/gpu`，各容器 CPU 请求为整数且与限制相等。`SingleNUMANode` 约束放置范围，`singleNUMANodeExclusive: Preferred` 讨论域内已有任务的类型，不是放宽为跨域调度。
+
+手册限制了节点类型和组件组合，并明确该 NUMA 方案不能与单独的 CPU、GPU 拓扑感知功能同时使用。即使两处都出现 `ack.node.gpu.schedule=topology`，也不能只看标签认定采用了相同策略，或把这些注解移到原生调度器上期待相同结果。
+
+**如何验收选卡？** 对照 [ACK 的 PyTorch 示例](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/use-topology-aware-gpu-scheduling-to-achieve-optimal-gpu-acceleration-for-pytorch-distributed-jobs)，固定模型、批量、消息大小、并行度和进程绑定。先把 Rank 对应到主机 UUID，再用本章的拓扑矩阵找实际 GPU 对；再比较同消息大小的集合通信时间、训练步耗时和长尾。若拓扑变好但训练不变，检查通信是否被计算覆盖，以及数据加载是否才是瓶颈。不能凭一次训练变快就认定换了互联路径。
+
+上述例子略去了内存。若 CPU 和 GPU 都选在域 0，但进程需要的 12 GiB 普通内存只有域 1 能满足，还要看 Memory Manager 是否参与、合并后的提示是否符合策略。按[完整核、内存和 GPU 联合推演](../../../cloud-native/kubernetes/scheduling/16-从节点绑定到NUMA拓扑准入.md)核对；若应用另外申请显式大页，再按[页型和每域页数](../../../cloud-native/kubernetes/scheduling/17-HugePages资源申请与节点内存分配.md)计算。
+
+### 6.5 Gang 只保证一组任务共同满足准入条件 {/* #63-gang-只保证一组任务共同满足准入条件 */}
 
 Gang 可以减少一部分 Rank 占着卡等待其他 Rank 的问题，但“凑齐所有 Pod”与“所有 Pod 属于合适的 Fabric 域”不是同一条件。还要有拓扑选择、网络配置、设备准备和通信就绪。
 

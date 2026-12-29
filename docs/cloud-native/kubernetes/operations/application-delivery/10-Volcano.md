@@ -8,286 +8,155 @@ tags: [Kubernetes, 部署应用, PartII, 学习路线]
 
 # Volcano：Kubernetes 上的批处理和高性能计算调度器
 
-> Volcano 是 Kubernetes 生态中专为批处理和高性能计算（HPC）场景设计的调度器扩展，支持 Gang 调度、资源公平分配和多种插件机制，极大提升了集群在 AI、科研和大数据领域的调度能力。
+八个 worker 各申请一张 GPU，必须等八个进程会合后才能训练。现在只有七张空卡。如果先让七个 Pod 占着设备，第八个可能一直等不到。另一个任务也只拿到部分资源时，两边都没有产出。
 
 ## 1. 项目背景与设计目标 {/* #项目背景与设计目标 */}
 
-Kubernetes 默认调度器主要面向服务型负载，存在以下局限：
-
-- 每个 Pod 独立调度，缺乏任务组（JobGroup）概念；
-- 不支持 Gang Scheduling（成组调度）和资源公平共享（Fair Share）。
-
-Volcano 通过自定义资源（CRD）和可插拔调度插件，补齐了这些短板，目标是为 AI/ML 分布式训练、HPC 批处理、大数据计算和科研仿真等场景提供原生支持。
+普通单 Pod 调度解决“这份 Pod 放哪”，成组调度还要回答“给这组成员分配资源，是否足够让业务开始”。Volcano 把作业、分组、队列和调度插件结合起来：可以使未达到门槛的组先等待，也可以给具有弹性的应用只设最低可用规模。门槛过高会浪费碎片资源；门槛过低可能启动一批只能等待同伴的进程。
 
 ## 2. 架构总览 {/* #架构总览 */}
 
-Volcano 控制平面由多个组件构成，负责批量任务调度、资源分配与生命周期管理。下图展示了主要架构组件及其交互关系。
-
 ```mermaid
-graph TB
-    subgraph "Kubernetes Cluster"
-        KAPI["kube-apiserver"]
-        NODES["Worker Nodes"]
-        PODS["Application Pods"]
-    end
-
-    subgraph "Volcano Control Plane"
-        subgraph "vc-scheduler"
-            SCHED["Scheduler Core"]
-            CACHE["SchedulerCache"]
-            ACTIONS["Actions: Allocate / Preempt / Reclaim"]
-            PLUGINS["Scheduling Plugins"]
-        end
-
-        subgraph "vc-controller-manager"
-            JOBCTRL["Job Controller"]
-            PGCTRL["PodGroup Controller"]
-            QUEUECTRL["Queue Controller"]
-            GCCTRL["GC Controller"]
-        end
-
-        subgraph "vc-webhook-manager"
-            JOBWEBHOOK["Job Admission Webhook"]
-            QUEUEWEBHOOK["Queue Admission Webhook"]
-        end
-    end
-
-    subgraph "Custom Resources"
-        JOBS["Jobs (batch.volcano.sh)"]
-        QUEUES["Queues (scheduling.volcano.sh)"]
-        PODGROUPS["PodGroups (scheduling.volcano.sh)"]
-    end
-
-    subgraph "Client Tools"
-        CLI["vcctl CLI"]
-        HELM["Helm Charts"]
-    end
-
-    SCHED <--> CACHE
-    CACHE <--> KAPI
-    ACTIONS --> SCHED
-    PLUGINS --> SCHED
-    JOBCTRL --> KAPI
-    PGCTRL --> KAPI
-    QUEUECTRL --> KAPI
-    JOBWEBHOOK --> KAPI
-    KAPI <--> JOBS
-    KAPI <--> PODGROUPS
-    KAPI <--> QUEUES
-    SCHED --> PODS
-    PODS --> NODES
-    CLI --> KAPI
+flowchart TD
+  A["Volcano Job：任务角色与副本数"] --> B["作业控制器：维护本次作业"]
+  B --> C["PodGroup：成组约束"]
+  B --> D["Pods：资源请求与调度器名称"]
+  C --> E["Volcano Scheduler"]
+  D --> E
+  Q["Queue：资源份额与队列状态"] --> E
+  E --> F["过滤与打分，判断整组能否放置"]
+  F --> G["提交绑定，节点分别启动容器"]
+  G --> H["应用会合、交换数据、写检查点"]
 ```
 
-![Volcano 架构总览](/images/k8s/devops/volcano/e50d13c14269ef18427c0e5654b4688d.svg)
-
-| 组件                  | 作用                                  |
-|-----------------------|---------------------------------------|
-| vc-scheduler          | 主调度器，负责 Pod 分配、抢占、回收等动作 |
-| vc-controller-manager | 管理 CRD 生命周期（Job、Queue、PodGroup） |
-| vc-webhook-manager    | Admission 校验与变更                  |
-| vc-agent              | 节点级管理（部分版本可选）            |
+图表示对象依赖，控制器和调度器通过 Kubernetes API 观察、更新对象。准入 Webhook 可在写入时校验或补默认值；收到创建成功的回执，只证明对象已被接受。调度器负责选节点，设备交付、镜像和启动由节点侧继续处理。任何一层失败，都可能让训练没有进度。
 
 ## 3. 自定义资源（CRD）模型 {/* #自定义资源crd模型 */}
 
-Volcano 通过自定义资源扩展了 Kubernetes 的原生对象模型。下图展示了各 CRD 之间的关系。
+| 在哪里看 | 读什么 | 不能据此推出什么 |
+|---|---|---|
+| `jobs.batch.volcano.sh` | `tasks` 的角色与副本、`minAvailable`、`queue`、`schedulerName` | Job 已创建不等于所有 Pod 都能运行 |
+| `podgroups.scheduling.volcano.sh` | `minMember`、`minResources`、组状态与条件 | 最低成员数不保证应用一定包含必需角色 |
+| `queues.scheduling.volcano.sh` | 队列状态、资源限制、权重及分配情况 | 权重不是一组固定机器 |
+| 核心 API 的 Pod | `schedulerName`、节点、事件与容器状态 | 绑定不等于进程成功会合 |
 
-```mermaid
-graph TB
-    subgraph "batch.volcano.sh/v1alpha1"
-        JOBS["Job<br/>- 任务定义<br/>- minAvailable<br/>- queue/schedulerName"]
-    end
+下面是一份固定四成员的声明，用短时占位进程展示资源形状。假定有 `demo` 命名空间、`default` 队列和整卡资源；它不包含训练框架、会合服务和通信测试。
 
-    subgraph "scheduling.volcano.sh/v1beta1"
-        QUEUES["Queue<br/>- 资源配额/优先级<br/>- Reclaimable"]
-        PODGROUPS["PodGroup<br/>- 成组调度<br/>- minMember<br/>- Gang 语义"]
-    end
-
-    subgraph "flow.volcano.sh/v1alpha1"
-        JOBFLOWS["JobFlow<br/>- 工作流依赖<br/>- Pipeline 调度"]
-        JOBTEMPLATES["JobTemplate<br/>- 可复用模板<br/>- 参数化定义"]
-    end
-
-    JOBS --> PODGROUPS
-    PODGROUPS --> QUEUES
-    JOBS --> JOBFLOWS
+```yaml
+apiVersion: batch.volcano.sh/v1alpha1
+kind: Job
+metadata:
+  name: four-workers
+  namespace: demo
+spec:
+  schedulerName: volcano
+  queue: default
+  minAvailable: 4
+  tasks:
+    - name: worker
+      replicas: 4
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: worker
+              image: busybox:1.37
+              command: ["sleep", "60"]
+              resources:
+                limits:
+                  nvidia.com/gpu: 1
 ```
 
-![Volcano CRD 模型](/images/k8s/devops/volcano/1c1276cf6df0e487ce4c16fef59c1d09.svg)
-
-| 资源类型    | 功能说明                             |
-|-------------|--------------------------------------|
-| Job         | 定义批量任务、任务组、资源需求       |
-| PodGroup    | 实现 Gang Scheduling，保证任务组原子调度 |
-| Queue       | 定义资源配额与优先级                 |
-| JobFlow     | 支持任务依赖与有向执行图（DAG）      |
-| JobTemplate | 模板化任务定义，方便重用             |
+同名的 `kind: Job` 有两套 API，`kubectl get jobs.batch` 查不到这份对象。核对 Job 的最低可用数和实际生成的 PodGroup 约束；不要将两个对象的字段名互换。若另有一个协调者和四个 worker，要判断角色是否必需，不能只把总数写成 4。
 
 ## 4. 调度流程与执行机制 {/* #调度流程与执行机制 */}
 
-Volcano 的调度流程分为多个阶段，确保批量任务高效分配和资源利用。下图展示了调度循环的主要流程。
+### 4.1 四张空卡能不能启动四个成员
 
-```mermaid
-graph LR
-    subgraph "Input"
-        USER["用户提交 Job YAML"]
-        KAPI["Kubernetes API"]
-    end
+A 节点剩 3 张可分配卡，B 节点剩 1 张。假设队列可用份额为 4，其他约束满足，成组策略生效。
 
-    subgraph "Controller Manager"
-        JOBCTRL["Job Controller"]
-        PODGROUP["PodGroup Controller"]
-        QUEUECTRL["Queue Controller"]
-    end
+| 工作负载 | 可行性 |
+|---|---|
+| 四个单卡 Pod | A 放三个、B 放一个，可满足四成员门槛 |
+| 两个双卡 Pod | A 放一个、B 放不下，两个成员的门槛无法满足 |
+| 四个单卡 Pod，但必须各占一台机器 | 强制反亲和要求四台节点，只有两台 |
+| 四个单卡 Pod，但 B 缺少必需的节点标签 | 仅剩 A 可用，最多三个成员 |
 
-    subgraph "Scheduler"
-        CACHE["Scheduler Cache"]
-        SESSION["Scheduling Session"]
-        ENQUEUE["Enqueue Action"]
-        ALLOCATE["Allocate Action"]
-        PREEMPT["Preempt Action"]
-        RECLAIM["Reclaim Action"]
-        PLUGINS["Plugins"]
-    end
+算完再与状态比对：
 
-    subgraph "Output"
-        BOUND["Pods Bound to Nodes"]
-        RUNNING["Running Workloads"]
-    end
-
-    USER --> KAPI
-    KAPI --> JOBCTRL
-    JOBCTRL --> PODGROUP
-    PODGROUP --> QUEUECTRL
-    QUEUECTRL --> CACHE
-    CACHE --> SESSION
-    SESSION --> ENQUEUE --> ALLOCATE --> PREEMPT --> RECLAIM
-    SESSION <--> PLUGINS
-    ALLOCATE --> BOUND --> RUNNING
+```bash
+kubectl get jobs.batch.volcano.sh four-workers -n demo -o yaml
+kubectl get queues.scheduling.volcano.sh default -o yaml
+kubectl get podgroups.scheduling.volcano.sh -n demo \
+  -o custom-columns='NAME:.metadata.name,QUEUE:.spec.queue,MIN:.spec.minMember,PHASE:.status.phase'
+kubectl get pods -n demo -o wide
+kubectl get events -n demo --sort-by=.metadata.creationTimestamp
 ```
 
-![Volcano 调度流程](/images/k8s/devops/volcano/f79912c5373326c074f7e3a189fa8376.svg)
+```text
+NAME           QUEUE     MIN   PHASE
+four-workers   default   4     Pending
+```
 
-调度循环（Scheduling Cycle）包括：
-
-- Enqueue：将待调度的 Job 加入队列
-- Allocate：根据 Queue 配额分配资源
-- Preempt：抢占低优先级任务
-- Reclaim：回收闲置资源
-- Bind：分配 Pod 至节点
+示意名称以实际发现的对象为准。先核对组的属主、队列是否开放和资源门槛，再读成员调度事件。若四个 Pod 都已绑定，三个 Running、一个卡在挂载，这并不推翻成组决策。成组保护的是调度阶段的资源分配，不能让四台节点上的容器原子启动，更不能自动恢复训练状态。
 
 ## 5. 插件体系（Plugin System） {/* #插件体系plugin-system */}
 
-Volcano 的插件系统高度可扩展，支持在调度周期多个阶段注入自定义逻辑。下图展示了插件分类及其与核心框架的关系。
+读取实际调度器配置时区分两部分：`actions` 是一次调度会话打算做的动作，`tiers` 中的插件为排序、过滤、打分、抢占与成组判断等提供规则。不能把某一份示例配置中的动作顺序当成所有集群的固定流程。
 
-```mermaid
-graph TB
-    subgraph "Plugin Categories"
-        subgraph "Scheduling Plugins"
-            PREDICATES["Predicates Plugin"]
-            NODEORDER["NodeOrder Plugin"]
-            GANG["Gang Plugin"]
-        end
-        subgraph "Resource Management"
-            DRF["DRF Plugin"]
-            PROPORTION["Proportion Plugin"]
-            BINPACK["BinPack Plugin"]
-        end
-        subgraph "Job Lifecycle"
-            SSH["SSH Plugin"]
-            ENV["Env Plugin"]
-            SVC["Service Plugin"]
-        end
-    end
+| 问题 | 相关机制 | 取舍 |
+|---|---|---|
+| 候选节点是否可用 | predicates、gang | 单个 Pod 有位置，整组未必可行 |
+| 谁先获得资源 | proportion、DRF 等公平策略 | 队列份额与多资源主导份额是不同的比较尺度 |
+| 可行节点中选哪台 | nodeorder、binpack | 集中放置可留出整机，也可能放大同机资源争用 |
+| 是否腾出已有资源 | preempt、reclaim 等动作及其策略 | 等待旧 Pod 退出有成本，回收设备不会自动保存模型 |
 
-    subgraph "Framework Core"
-        REGISTRY["Plugin Registry"]
-        SESSION["Session Manager"]
-        ENGINE["Action Engine"]
-    end
-
-    PREDICATES --> REGISTRY
-    NODEORDER --> REGISTRY
-    GANG --> REGISTRY
-    DRF --> REGISTRY
-    PROPORTION --> REGISTRY
-    SSH --> REGISTRY
-
-    REGISTRY --> SESSION
-    SESSION --> ENGINE
-    ENGINE --> PREDICATES
-    ENGINE --> GANG
-```
-
-![Volcano 插件体系](/images/k8s/devops/volcano/c702ec2359e8ed558e42b311103b9c9b.svg)
-
-| 插件         | 功能说明             |
-|--------------|----------------------|
-| Gang         | 实现任务组全量调度   |
-| DRF          | 多资源公平共享       |
-| Proportion   | 队列配额分配         |
-| Predicates   | 节点资源匹配         |
-| NodeOrder    | 节点优先级排序       |
-| BinPack      | 紧密打包，提升利用率 |
-| Overcommit   | 超卖调度             |
-| Topology     | NUMA / 网络拓扑感知  |
+比如 CPU 池 100 核、GPU 池 8 张。任务甲占 10 核和 4 张卡，主导份额为 50%；乙占 30 核和 1 张卡，主导份额为 30%。在简化的等权 DRF 比较中，乙的主导份额更低。若下一份任务需要两卡同机却没有位置，排序再靠前也无法分配。
 
 ## 6. 安装与使用 {/* #安装与使用 */}
 
-Volcano 支持 Helm 和原生 YAML 安装方式。安装后会在 volcano-system 命名空间创建核心组件。
-
 ### 6.1 通过 Helm 安装 {/* #通过-helm-安装 */}
+
+先确认集群没有同名调度器或厂商已托管的组件。以下只展示如何选择并审阅清单，先将 `CHART_VERSION` 设为核对过兼容性的 Chart 版本：
 
 ```bash
 helm repo add volcano-sh https://volcano-sh.github.io/helm-charts
-helm install volcano volcano-sh/volcano -n volcano-system --create-namespace
+helm search repo volcano-sh/volcano --versions
+helm show chart volcano-sh/volcano --version "$CHART_VERSION"
+helm template volcano volcano-sh/volcano --version "$CHART_VERSION" \
+  --namespace volcano-system --include-crds
 ```
+
+比对 Chart 与应用版本、调度器配置、镜像来源、Webhook 证书和集群级权限。预览不会安装组件。实际采用 Helm 时，在核对 CRD 升级说明后使用同版本和审核过的 values 安装，验证以下对象。
 
 ### 6.2 使用原生 YAML 安装 {/* #使用原生-yaml-安装 */}
 
+也可以选择对应发布标签下的安装清单。检查它是否面向开发环境，避免直接跟随开发分支或让两套安装方式同时管理一组资源。安装后的验证顺序：
+
 ```bash
-kubectl apply -f https://raw.githubusercontent.com/volcano-sh/volcano/master/installer/volcano-development.yaml
+kubectl api-resources --api-group=batch.volcano.sh
+kubectl api-resources --api-group=scheduling.volcano.sh
+kubectl get deploy,pods -n volcano-system
+kubectl explain jobs.batch.volcano.sh.spec.minAvailable
+kubectl get queues.scheduling.volcano.sh
 ```
 
-安装后主要组件包括：
-
-- volcano-scheduler
-- volcano-controllers
-- volcano-admission
+API 存在但没有生成组，查控制器与事件；组已生成但成员长期未绑定，核对 Pod 上调度器的名称与运行中的调度器配置；API 请求在准入时就报 Webhook 不可用，先查其服务和证书。
 
 ## 7. 典型使用场景 {/* #典型使用场景 */}
 
-Volcano 适用于多种批处理和高性能计算场景。下表列举了典型应用框架及其调度特性。
-
-| 场景           | 框架                      | 调度特性                 |
-|----------------|---------------------------|--------------------------|
-| AI 训练        | TensorFlow、PyTorch、Ray  | Gang 调度 + GPU 绑定     |
-| 大数据计算     | Spark、Flink              | 队列隔离 + Fair Share    |
-| HPC 仿真       | MPI、Horovod              | NUMA 拓扑 + 低延迟通信   |
-| Bioinformatics | Cromwell、KubeGene        | 工作流依赖调度           |
-| ML Pipeline    | Kubeflow、Argo            | JobFlow + 模板复用       |
-
-> 使用时，只需在 Pod 或 Job 中指定 `schedulerName: volcano`，即可启用 Volcano 调度。
+固定规模 MPI 作业通常要让所有必需成员有位置；弹性训练还要把门槛与训练框架支持的最小规模对齐。互不依赖的 100 个报表分片常常应该有多少空位就跑多少，强制一次凑齐 100 个会增加尾延迟。
 
 ## 8. 与原生 Kubernetes 的区别 {/* #与原生-kubernetes-的区别 */}
 
-下表对比了 Volcano 与 kube-scheduler 的主要差异。
-
-| 对比维度     | kube-scheduler | Volcano                      |
-|--------------|----------------|------------------------------|
-| 调度粒度     | Pod            | Job / PodGroup               |
-| 资源公平性   | 基于优先级     | 支持 DRF、比例调度           |
-| 调度策略     | 简单优先级     | Gang、Backfill、Preemption   |
-| CRD 支持     | 无             | Job / Queue / PodGroup       |
-| 插件扩展     | 有限           | 完整可插拔插件系统           |
-| 应用场景     | 长期服务       | 批处理 / HPC / AI 训练       |
+普通 [batch/v1 Job](../../controllers/06-Job.md) 管理完成次数和重试；[原生调度组](../../scheduling/14-从Workload到组合PodGroup.md) 另受版本和特性开关约束。Volcano 自有的 Job、PodGroup、Queue 则由扩展组件解释。在普通 Pod 上设置 `spec.schedulerName: volcano` 只是选择调度器，不能据此认定已经创建了正确的组或接入了指定的队列。
 
 ## 9. 总结 {/* #总结 */}
 
-Volcano 让 Kubernetes 从“服务编排平台”进化为“通用计算平台”，特别适用于分布式训练、资源公平调度、异构硬件感知和大规模批量作业管理。结合 Argo、Kubeflow、Ray 等生态系统，Volcano 使 Kubernetes 成为统一的高性能计算基础设施。
+**问题：** 为了赶进度，把四个 worker 的最低数改为三，能快多少？
+
+**答案：** 如果训练程序固定等待四个 rank，前三个进程只会更早开始等待。先决定应用允许的规模，再算节点可行性，最后验证第一步迭代是否完成。对照[队列准入](../../extensions/03-scheduling/15-ElasticQuota与Koordinator和ACK任务队列.md)与[批任务执行时间线](../../controllers/12-批任务从触发到结果提交.md)。
 
 ## 10. 参考资料 {/* #参考文献 */}
 
-1. [Volcano 官方文档 - volcano.sh](https://volcano.sh/)
-2. [Kubernetes 官方文档 - kubernetes.io](https://kubernetes.io/)
-3. [Volcano GitHub 仓库 - github.com](https://github.com/volcano-sh/volcano)
+[Volcano Job](https://volcano.sh/docs/concepts/volcanojob/) · [PodGroup](https://volcano.sh/docs/concepts/podgroup/) · [Queue](https://volcano.sh/docs/concepts/queue/) · [发布与安装清单](https://github.com/volcano-sh/volcano/releases)

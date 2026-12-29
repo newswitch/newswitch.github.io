@@ -39,6 +39,27 @@ Envoy  -- upstream protocol/TLS/ALPN --> service
 
 WebSocket 是升级后的双向长连接；SSE 是长时间 HTTP 响应。两者都需要检查 LB、Envoy 和上游的 idle timeout、连接排空、Buffer 和慢客户端。长连接数量而非 RPS 常常先决定内存和文件描述符容量。
 
+### 4.1 连接一直有流量，为什么其中一个 RPC 超时
+
+假设下游一条 HTTP/2 连接中有两条流。流 11 每秒有响应，流 13 发完请求后在等待上游，连续 40 秒没有任何流级活动。若配置的 `stream_idle_timeout` 为 30 秒且路由没有覆盖，流 13 可能先被重置，流 11 仍然正常。整机带宽、连接数和 TCP 存活都不能否定这个判断。
+
+按 [Envoy 超时说明](https://www.envoyproxy.io/docs/envoy/latest/faq/configuration/timeouts.html)分清四个范围：
+
+| 配置 | 限制什么 |
+|---|---|
+| HTTP 连接 `idle_timeout` | 没有活跃请求的连接能空闲多久 |
+| `stream_idle_timeout`、路由 `idle_timeout` | 单条流多久没有代理可见的活动，路由可覆盖 |
+| 路由 `timeout` | 完整下游请求收完后，等待上游完整响应的预算；持续返回数据不代表自动续期 |
+| `max_stream_duration` | 即使有持续活动，流本身也有最长寿命 |
+
+### 4.2 GOAWAY 到了，所有在途流都会被取消吗
+
+Envoy 排空下游 HTTP/2 连接时，先发带最大流编号的通知，经过 `drain_timeout` 再发最终 GOAWAY。中间仍可能接纳已在路上的新流。这个参数控制两次通知之间的时间，不等同于所有请求必须在此时限内完成。
+
+按 [HTTP/2 的 GOAWAY 定义](https://www.rfc-editor.org/rfc/rfc9113.html#section-6.8)，若最终通知给出的最后流编号为 13，发给此对端的流 11 和 13 **可能已被处理**，不是成功回执；高于 13 的流 15 未被该对端处理，可以考虑另建连接重发，但仍需有可重放的请求内容和剩余时限。不能把 13 直接拿去匹配另一侧上游连接的编号。
+
+连接保活也不确认业务进度。参见 [gRPC Keepalive](https://grpc.io/docs/guides/keepalive/) 与[发布时新旧流的时间线](../../kubernetes/service-routing/14-长连接与流式请求的超时摘流和重试.md)。
+
 ## 5. TCP/UDP
 
 TCP Proxy 的 Cluster 选择通常在连接级完成，不能使用 HTTP Path/Header 路由。需要 Proxy Protocol、TLS Inspector/SNI 或 Original Destination 时，在 Listener Filter/Filter Chain 层设计。UDP 无可靠重传和有序字节流，代理的会话表、空闲清理、包大小和内核 Buffer 都进入容量模型。

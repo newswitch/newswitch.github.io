@@ -96,6 +96,30 @@ Applications/Agents → Collector Gateway Deployment → Backends
 
 仅提取有明确用途的稳定字段，并记录 Resource 属性从哪里产生、在哪一层覆盖。
 
+### 4.1 为什么所有日志都被标成采集器自己的 Pod
+
+设 `infer-1` 写标准输出，节点 Agent 读文件后复用一条 OTLP 连接，向 Gateway 传送本节点 40 个 Pod 的日志。站在 Gateway 看，TCP 对端是 Agent，甚至可能是中间代理。若用连接地址查 Pod，40 个来源就可能被贴上同一个名字。即使每条日志正文都写有 `pod_uid`，正文也不等于 OpenTelemetry 的 Resource 属性。
+
+一种设计是：节点 Agent 在还能确认文件来源时，根据可信路径元数据或运行时映射写入 `k8s.pod.uid`，把不同资源分开组织。Gateway 在单集群内按下面的规则查元数据。示例仅为 [Kubernetes Attributes Processor](https://opentelemetry.io/docs/platforms/kubernetes/collector/components/) 配置片段：
+
+```yaml
+processors:
+  k8sattributes/by_uid:
+    extract:
+      metadata:
+        - k8s.namespace.name
+        - k8s.pod.name
+        - k8s.node.name
+    pod_association:
+      - sources:
+          - from: resource_attribute
+            name: k8s.pod.uid
+```
+
+要在 `service.pipelines.logs.processors` 中实际引用它，Collector 发行版需含此组件，并有发现目标 Pod 所需的受限读取权限。多集群要先按可信来源选择对应集群的缓存。不要把应用自报的任意 UID 当成授权边界。
+
+这里刻意没有按 `connection` 兜底。用两份来自同一 Agent、不同 UID 的样本检查归属，再用缺 UID 的样本验证不会补成 Agent。Pod 已从缓存消失时，保留源端已有身份并标记缺失；不要用今天的 IP 猜昨天的 Pod。即使 UID 正确，多容器和重启场景还要保留容器名及可取得的实例 ID，见[同名 Pod 与重启容器的辨别](../../kubernetes/13-从入口请求到容器实例与推理任务的日志追踪.md)。
+
 ## 5. 有状态 Processor 需要稳定路由
 
 Batch、属性删除等处理可以由任意实例完成；Tail Sampling、跨 Span 聚合等处理需要看到同一 Trace 的完整数据。

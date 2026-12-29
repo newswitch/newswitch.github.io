@@ -31,6 +31,29 @@ Pod → 节点ztunnel（L4、身份、mTLS）
 
 Namespace 加入 Ambient 通常不要求重启工作负载。ztunnel 是节点级关键组件；Waypoint 按 Service Account/Namespace 等范围部署并可独立扩缩。
 
+### 2.1 开了 Ambient，为什么按请求头分流仍然无效
+
+从目的地往回看。ztunnel 负责捕获连接、工作负载身份和四层转发，不会解读 `x-release`。需要七层能力时，还要让相应流量实际经过 Waypoint。以同一命名空间内的 `catalog/price` 和名为 `catalog-waypoint` 的 Waypoint 为例。
+
+```bash
+kubectl get ns catalog --show-labels
+kubectl -n catalog get svc price --show-labels
+kubectl -n catalog get gateway.gateway.networking.k8s.io catalog-waypoint -o yaml
+istioctl ztunnel-config workloads --workload-namespace catalog
+```
+
+先检查 `istio.io/dataplane-mode=ambient` 与实际工作负载接管情况。再看 Waypoint 的 GatewayClass、HBONE 监听器、`Programmed` 条件、`istio.io/waypoint-for` 能处理的目标类型，以及目的 Service 或命名空间是否通过 `istio.io/use-waypoint=catalog-waypoint` 选用它。
+
+| 请求方式 | 假设仅给 Service 选择了服务型 Waypoint |
+| --- | --- |
+| 同网格 Ambient 客户端请求普通 ClusterIP Service | 应观察目标服务 Waypoint 的七层记录 |
+| 客户端直接请求某个 Pod IP | 原始目的地址是工作负载，不能据此验证服务型 Waypoint；工作负载目标需要相应绑定和 `workload` 或 `all` 能力 |
+| Istio 入口网关转到该 Service | 与网格内调用分开处理。默认不要假设经过 Waypoint；核对版本、`istio.io/ingress-use-waypoint` 及控制面 `ENABLE_INGRESS_WAYPOINT_ROUTING` |
+
+Waypoint 是按目标附着的代理，不等于把原 Sidecar 的所有配置原样搬过去。对七层 AuthorizationPolicy 要按支持的 `targetRefs` 绑定到 Service 等对象；仅靠原来选 Pod 的 `selector` 不能证明 Waypoint 已加载策略。四层策略应只使用该层可见的属性。
+
+**判断题：** 服务地址有 HTTP 指标，直连 Pod 只有 TCP 指标，是否说明应用丢了请求？不一定。先对齐目的地址、被捕获的连接与实际经过的代理，再看应用日志。参见 [Waypoint 选用规则](https://istio.io/latest/docs/ambient/usage/waypoint/)、[Ambient 七层能力](https://istio.io/latest/docs/ambient/usage/l7-features/)与[四层授权](https://istio.io/latest/docs/ambient/usage/l4-policy/)。
+
 ## 3. 能力边界
 
 | 能力 | Sidecar | Ambient 基础层 | Ambient + Waypoint |
@@ -49,7 +72,7 @@ Ambient 查 `istio.io/dataplane-mode=ambient`、CNI、ztunnel Workload 视图、
 
 ## 5. 终止与连接
 
-Sidecar 必须允许应用完成请求、Envoy 排空连接再退出；错误的 PreStop/Grace Period 会在发布时制造 503。Ambient 迁移不重启 Pod，但连接、Telemetry Label 和 Trace Span 数量可能变化，应重新验证 SLO。
+Sidecar 必须允许应用完成请求、Envoy 排空连接再退出；错误的 PreStop/Grace Period 会在发布时制造 503。纳入 Ambient 基础层通常无需重建 Pod，但从已有 Sidecar 迁移还要移除注入代理，按迁移方案滚动替换。连接、Telemetry Label 和 Trace Span 数量可能变化，应重新验证 SLO。
 
 ## 6. 迁移步骤
 

@@ -57,6 +57,37 @@ spec:
 应检查最终生成的 YAML，而不仅看 Python 调用是否成功。
 [4.0 移除项](https://github.com/argoproj/argo-workflows/blob/v4.1.7/docs/upgrading.md#upgrading-to-v40)。
 
+### 4.2 把每日 02:00 的 CronJob 改成 CronWorkflow
+
+原来只运行一个容器，现在要在成功提取两份数据后汇总。假设已在 `batch` 中发布了名为 `report-v3` 的 WorkflowTemplate，内含入口及执行身份。下面按 Argo Workflows 4.1 的资源结构示意：
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: daily-report
+  namespace: batch
+spec:
+  schedules: ["0 2 * * *"]
+  timezone: Asia/Shanghai
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  workflowSpec:
+    workflowTemplateRef:
+      name: report-v3
+```
+
+| 要核对的维度 | Kubernetes CronJob | Argo CronWorkflow |
+|---|---|---|
+| 从日历生成什么 | `jobTemplate` → Job | `workflowSpec` → Workflow |
+| 日历与时区 | `schedule`、`timeZone` | 非空 `schedules`、`timezone` |
+| 错过计划的宽限 | 不设置时不按该字段截短回看范围 | 默认 0，不为控制器中断提供额外补跑宽限 |
+| 重试发生在哪里 | Job 的 Pod 和索引预算 | 具体模板的 `retryStrategy` |
+
+假设日历控制器在 02:00 不可用，02:08 恢复，最近一次计划距今 480 秒，仍在 600 秒内；到 02:12 则已过期。按 [CronWorkflow 恢复规则](https://github.com/argoproj/argo-workflows/blob/v4.1.7/docs/cron-workflows.md)，多次漏触发也不能当作自动逐次回填。检查 `suspend`、并发策略、`when` 是否允许本次运行、`stopStrategy.expression` 是否已要求停止后续调度。使用夏令时区还要考虑某个当地时刻不存在或出现两次。
+
+迁移当晚先核对旧入口的在途任务。两个控制器各自的 `Forbid` 不能相互排斥；不管哪条路径，都要把原业务日期和输入快照交给[同一提交协议](../../cloud-native/kubernetes/controllers/12-批任务从触发到结果提交.md)。
+
 ## 5. 治理门禁
 
 - 镜像只来自受信 Harbor 并按 Digest；

@@ -1,171 +1,99 @@
 ---
-title: "使用 kubeconfig 或 token 进行用户身份认证"
-sidebar_label: "10. 使用 kubeconfig 或 token 进行用户身份认证"
+title: "kubeconfig 与 Token：凭据插件、无人值守登录和自动续期"
+sidebar_label: "10. exec 插件与 Token 轮换"
 sidebar_position: 10
-description: "详细介绍在 Kubernetes 集群中使用 kubeconfig 文件和 Service Account token 两种方式进行用户身份认证的方法，包括证书配置、token 生成和权限管理。"
-tags: [Kubernetes, 安全, PartII, 学习路线]
+description: "跟踪 client-go 调用凭据插件、缓存与刷新令牌的过程，对照 Pod 内投射令牌和集群外自动化身份。"
+tags: [Kubernetes, kubeconfig, Token, client-go, ServiceAccount]
 ---
 
-# 使用 kubeconfig 或 token 进行用户身份认证
+# kubeconfig 与 Token：凭据插件、无人值守登录和自动续期
 
-> kubeconfig 文件和 Service Account token 是 Kubernetes 集群中最常用的两种身份认证方式，合理配置可兼顾安全性与易用性，适用于多种管理和访问场景。
+把开发机上能用的 kubeconfig 原封不动交给流水线，它可能连一次 API 请求都发不出去。原因是文件里保存的可能只是**如何取得凭据**，而不是一张已经能用的通行证。
 
-## 1. 概述 {/* #概述 */}
+## 1. 先分清谁提供凭据，谁校验凭据
 
-在启用了 TLS 的 Kubernetes 集群中，身份认证是与集群交互的重要环节。使用 kubeconfig（基于证书）和 Service Account token 是最常用和通用的两种认证方式，广泛应用于 Kubernetes Dashboard 登录、kubectl 操作等场景。
+| 场景 | 客户端从哪里拿材料 | 服务端如何理解 |
+| --- | --- | --- |
+| 本机使用客户端证书 | 读取证书和私钥或由插件提供 | 校验客户端证书，映射用户名和组 |
+| 构建任务使用短时令牌 | exec 插件向身份系统取凭据，或由可信系统交付令牌文件 | 按集群启用的令牌认证方式验证 |
+| 集群内控制器 | 客户端库读取挂载的 ServiceAccount 投射文件 | 核对签发方、有效期、受众和关联对象等条件 |
 
-本文将通过实际示例详细介绍这两种认证方式：
+`kubeconfig` 是客户端配置，`exec` 是获取机制，Bearer 是随请求发送令牌的方式，RBAC 则判断已识别的主体是否可以做这件事。它们可以出现在同一次调用中。具体条目如何选中，先看[配置文件的合并和上下文](../../operations/access/04-kubeconfig与跨集群访问.md)。
 
-- 为特定命名空间用户创建 kubeconfig 文件
-- 为集群管理员和普通用户生成 Service Account token
+## 2. 从 kubectl 到插件再回到 API Server
 
-## 2. 使用 kubeconfig 文件认证 {/* #使用-kubeconfig-文件认证 */}
+### 2.1 参数正确，为什么插件还是读不到输入
 
-kubeconfig 文件是 Kubernetes 客户端（如 kubectl）与集群安全通信的核心配置文件，支持基于证书的身份认证。
-
-### 2.1 kubeconfig 文件生成 {/* #kubeconfig-文件生成 */}
-
-关于如何生成 kubeconfig 文件，请参考 [创建用户认证授权的 kubeconfig 文件](./09-Kubeconfig用户认证授权.md)。
-
-### 2.2 Dashboard 认证的特殊要求 {/* #dashboard-认证的特殊要求 */}
-
-在 Kubernetes Dashboard 登录场景下，kubeconfig 文件需要特殊处理。以 brand 命名空间下的 brand 用户为例，生成的 `brand.kubeconfig` 文件需手动添加 `token` 字段。
-
-![kubeconfig 文件结构示例](/images/k8s/security/auth-with-kubeconfig-or-token/brand-kubeconfig-yaml.webp)
-
-**注意事项**：
-
-- Dashboard 使用的 kubeconfig 文件**必须**包含 `token` 字段，否则认证失败
-- kubectl 命令行工具使用的 kubeconfig 文件**不需要**包含 `token` 字段
-
-## 3. Service Account Token 认证 {/* #service-account-token-认证 */}
-
-Service Account token 认证适用于自动化脚本、第三方工具和 Dashboard 等场景，便于权限隔离和细粒度控制。
-
-### 3.1 创建集群管理员 Token {/* #创建集群管理员-token */}
-
-如需创建具有集群最高权限的管理员 token，需新建 ServiceAccount 并绑定 cluster-admin 角色。
-
-以下为配置示例（admin-role.yaml）：
+以下只是示意的用户项。`example-login` 代表受控发行的程序，并非 Kubernetes 内置命令。不要凭文件中的名字自行下载程序，也不要把真实密钥写进参数或环境示例。
 
 ```yaml
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: admin-user
-  namespace: kube-system
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: admin-user
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: cluster-admin
-subjects:
-- kind: ServiceAccount
-  name: admin-user
-  namespace: kube-system
+users:
+  - name: east-reader
+    user:
+      exec:
+        apiVersion: client.authentication.k8s.io/v1
+        command: example-login
+        args: ["credential", "--profile", "ci-reader"]
+        interactiveMode: Never
+        provideClusterInfo: false
 ```
 
-应用配置：
+1. 客户端需要认证材料时，在**运行 kubectl 的机器**启动插件。插件不会由 API Server 远程运行。
+2. 客户端通过 `KUBERNETES_EXEC_INFO` 传入期望的 API 版本和可交互状态等信息。是否附加集群信息由 `provideClusterInfo` 控制。不要把整个变量写进日志。
+3. 插件使用当前环境下允许的身份来源，在标准输出返回一份 [ExecCredential](https://kubernetes.io/docs/reference/config-api/client-authentication.v1/)。返回版本必须匹配约定；`status` 提供令牌或成对的客户端证书与私钥，可同时声明到期时间。诊断信息应脱敏并走标准错误流。
+4. 客户端解析返回值，建立连接并使用凭据。API Server 收到的是认证材料，不是插件的名称和参数。
+
+在 [v1 配置](https://kubernetes.io/docs/reference/config-api/kubeconfig.v1/)里 `interactiveMode` 是必填项。`Always` 表示插件必须拿到标准输入，没有时客户端不能正常启动它；`IfAvailable` 表示有则可用；`Never` 表示不向插件提供标准输入。**Never 不会把浏览器登录自动变成机器身份**，插件仍需要适合无人值守场景的可信凭据来源。
+
+### 2.2 同一个错误应该交给谁检查
+
+| 现象（示意） | 请求到哪一步 | 优先检查 |
+| --- | --- | --- |
+| `executable ... not found` | 本地启动失败 | 构建镜像、可执行路径、运行用户；不要只检查宿主机 |
+| `interactive mode ... stdin` | 输入条件不满足 | 是否依赖人工登录；不要给后台任务伪造交互终端 |
+| `decoding stdout` 或返回版本不匹配 | 插件输出不可用 | 插件和客户端版本、是否把欢迎语写入标准输出 |
+| 插件报告上游会话过期 | 取凭据的上游拒绝 | 核对插件使用的身份源和会话，而不是给集群加 Role |
+| API 返回 401 | 对端拒绝了本次认证材料 | 确认响应来自 API Server，再查期限、受众、签发者 |
+| 服务端识别为 `ci-bot`，命名对象 get 返回 403 | 已经得到一个可识别主体 | 查实际组、命名空间、资源名和授权策略 |
+
+## 3. 第一次成功，运行一段时间后才失败
+
+### 3.1 两个有效期，至少两层缓存
+
+假定上游登录会话能维持一小时，插件每次返回有效十五分钟的访问令牌。客户端 10:00 启动，10:16 和 11:02 分别发起新请求。
+
+| 时间 | 长期运行的 client-go 进程 | 需要查的证据 |
+| --- | --- | --- |
+| 10:00 | 插件取到凭据并返回到期时间 10:15 | 记录时间、插件版本与身份，不记录返回体 |
+| 10:16 | 需要凭据时发现缓存过期，可再次调用插件 | 检查是否实际发生刷新、身份是否改变 |
+| 11:02 | 短令牌已过期，上游会话也已结束 | 即便能执行插件，仍可能无法重新取得令牌 |
+
+按[客户端认证插件的缓存约定](https://kubernetes.io/docs/reference/access-authn-authz/authentication/)，返回 `expirationTimestamp` 时，过期、服务端 401 或进程退出都会影响复用；未返回时，不要指望客户端从令牌内容自行推算到期时间。进程内缓存与插件自己维护的登录会话不是同一份。连续执行两次 kubectl 会产生两个进程，也不证明上游登录了两次。
+
+401 可促使客户端刷新材料，不能据此保证那次失败的业务请求已重放并成功。尤其是提交变更后响应不明，应先核对服务端对象和审计记录。403 也不是靠刷新令牌就能解决的通用信号。
+
+### 3.2 Pod 里文件已经更新，进程为什么还在用旧令牌
+
+在典型的[集群内访问](https://kubernetes.io/docs/tasks/run-application/access-api-from-pod/)路径上，kubelet 申请并更新投射卷里的文件。客户端要支持重新读取；启动时读一次并把字符串永久固定到请求头的程序，不会随文件更新而改变。
+
+按以下顺序判断：Pod 模板是否选择预期 ServiceAccount → 是否挂载默认或显式投射卷 → 受众是否匹配目标服务 → 文件是否更新 → 客户端是否重新打开并读取 → 新请求是否被接受。用 `subPath` 挂载单文件不能依赖投射卷的自动更新。重启恰好重新读取了文件，不能证明轮换逻辑已修复。
+
+### 3.3 想理解 TokenRequest，不需要先取一枚令牌
 
 ```bash
-kubectl apply -f admin-role.yaml
+kubectl create token --help
+kubectl -n shop auth can-i create serviceaccounts --subresource=token
+kubectl -n shop get deployment atlas-chat -o jsonpath='{.spec.template.spec.serviceAccountName}{"\n"}'
 ```
 
-### 3.2 获取管理员 Token {/* #获取管理员-token */}
+第一条只读帮助；第二条自查一般的子资源创建权限，不展示令牌，也不能替代对某个特定账号的精确授权核对；第三条只看模板，空值还要检查实际 Pod 使用的默认账号。
 
-获取 ServiceAccount token 有多种方式，适配不同 Kubernetes 版本。
+[create token 参数](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_token/)里的 `--duration` 是请求期限，实际期限由服务端决定；`--audience` 指定预期接收方，不授予该方的业务权限；对象绑定还会把有效性与指定对象关联。真正的签发操作会产生可用的敏感值。不要依赖默认账号的第一个 Secret，也不要为了查看界面创建长期集群管理员凭据。
 
-#### 3.2.1 方法一：kubectl describe（推荐） {/* #方法一kubectl-describe推荐 */}
+## 4. 选择凭据时先问失效后怎么办
 
-```bash
-kubectl -n kube-system get secret $(kubectl -n kube-system get sa admin-user -o jsonpath='{.secrets[0].name}') -o jsonpath='{.data.token}' | base64 -d
-```
+- 人员访问：优先使用可追溯到个人且允许重新登录的方式；本机工具和 Web 界面分别核对支持的登录流程。旧教程里的 [Dashboard](https://kubernetes.io/docs/tasks/access-application-cluster/web-ui-dashboard/) 不代表所有界面都采用同一流程，见[界面访问的权限边界](../../operations/access/10-Kubernetes-Dashboard.md)。
+- 集群外自动化：任务有独立身份，明确插件从哪里取得短期材料、谁能更新它、会话到期如何停止和恢复。避免把个人登录目录当成 CI 缓存。
+- 集群内程序：只为需要访问 API 的程序提供对应令牌；访问另一个服务时，按接收方分开设置受众。见[ServiceAccount 的投射、绑定与验证](../identity/02-ServiceAccount.md)。
 
-#### 3.2.2 方法二：创建临时 Token（Kubernetes 1.24+） {/* #方法二创建临时-tokenkubernetes-124 */}
-
-Kubernetes 1.24 起，ServiceAccount 不再自动创建长期 token，推荐使用：
-
-```bash
-kubectl -n kube-system create token admin-user
-```
-
-#### 3.2.3 方法三：手动创建 Secret（长期 token） {/* #方法三手动创建-secret长期-token */}
-
-如需长期 token，可手动创建 Secret：
-
-```yaml
-apiVersion: v1
-kind: Secret
-metadata:
-  name: admin-user-secret
-  namespace: kube-system
-  annotations:
-    kubernetes.io/service-account.name: admin-user
-type: kubernetes.io/service-account-token
-```
-
-获取 token：
-
-```bash
-kubectl -n kube-system get secret admin-user-secret -o jsonpath='{.data.token}' | base64 -d
-```
-
-### 3.3 为特定命名空间创建用户 Token {/* #为特定命名空间创建用户-token */}
-
-为指定命名空间的用户分配管理权限：
-
-```bash
-NAMESPACE="your-namespace"
-ROLEBINDING_NAME="namespace-admin"
-kubectl create rolebinding $ROLEBINDING_NAME \
-  --clusterrole=admin \
-  --serviceaccount=$NAMESPACE:default \
-  --namespace=$NAMESPACE
-```
-
-获取该命名空间的 token：
-
-```bash
-kubectl -n $NAMESPACE get secret $(kubectl -n $NAMESPACE get sa default -o jsonpath='{.secrets[0].name}') -o jsonpath='{.data.token}' | base64 -d
-```
-
-## 4. 重要注意事项 {/* #重要注意事项 */}
-
-在实际使用 kubeconfig 和 token 认证时，需关注以下细节以确保安全与兼容性。
-
-### 4.1 Base64 编码问题 {/* #base64-编码问题 */}
-
-Kubernetes Secret 中存储的 token 是 base64 编码，**必须解码**后才能使用。
-
-| 系统   | 解码命令示例                      |
-|--------|-----------------------------------|
-| Linux  | `echo "encoded-token" \| base64 -d` |
-| macOS  | `echo "encoded-token" \| base64 -D` |
-| 在线工具 | [base64decode.org](https://www.base64decode.org/) |
-
-### 4.2 权限控制 {/* #权限控制 */}
-
-- `cluster-admin`：集群最高权限
-- `admin`：命名空间管理权限
-- 更细粒度权限请参考 [RBAC——基于角色的访问控制](../identity/03-RBAC.md)
-
-### 4.3 安全最佳实践 {/* #安全最佳实践 */}
-
-- **最小权限原则**：仅授予必要的最小权限
-- **定期轮换**：定期更新和轮换 token
-- **临时 token**：优先使用临时 token（有效期限制）
-- **安全存储**：妥善保管 kubeconfig 文件和 token
-
-## 5. 总结 {/* #总结 */}
-
-kubeconfig 文件和 Service Account token 是 Kubernetes 集群中最常用的身份认证方式。通过合理配置和权限管理，可满足多样化的访问需求，兼顾安全性与易用性。建议结合实际场景选择合适的认证方式，并遵循最小权限和定期轮换等安全最佳实践。
-
-## 6. 参考资料 {/* #参考文献 */}
-
-- [JSONPath 手册 - kubernetes.io](https://kubernetes.io/docs/reference/kubectl/jsonpath/)
-- [Kubernetes 中的认证 - kubernetes.io](https://kubernetes.io/docs/reference/access-authn-authz/authentication/)
-- [Service Account Token - kubernetes.io](https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/)
+**自检**：插件正常结束，API 却收到另一个账号的请求，应该先看什么？先确认最终选中的是哪个用户项，再检查插件实际使用的账号来源、共享登录缓存和服务端身份映射；最后用[身份及权限自查](../../commands/06-kubectl权限指标等待与原始API.md)验证。插件返回成功不代表取到了预期身份。

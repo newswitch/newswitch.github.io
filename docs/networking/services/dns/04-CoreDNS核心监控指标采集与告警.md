@@ -22,12 +22,17 @@ config:
     rankSpacing: 24
     padding: 10
 ---
-flowchart TB
-    accTitle: DNS 客户端到上游的观测层次
-    accDescr: 应用经过本地搜索与缓存到 CoreDNS 插件链，再访问上游；客户端体验与插件耗时需要分别测量。
-    A[应用 / 本地解析<br/>搜索域、重试、缓存] --> B[CoreDNS<br/>插件链与本地缓存]
-    B --> C[Forward / 权威数据<br/>上游、Kubernetes API]
-    C --> D[客户端验收<br/>答案、响应码、耗时]
+flowchart TD
+    accTitle: DNS 查询路径与观测位置
+    accDescr: 查询可能先到节点缓存，也可能直接到中心服务。中心服务使用缓存、集群对象视图或上游递归服务回答。
+    A[应用解析器] -->|启用节点缓存| N[节点本地缓存]
+    A -->|直接查询| B[中心 CoreDNS]
+    N -->|集群域未命中| B
+    N -->|其他域按配置转发| U[上游递归服务]
+    B -->|缓存命中| H[已有答案]
+    B -->|集群域未命中| K[集群对象本地视图]
+    B -->|外部域未命中| U
+    P[API Server] -.->|持续同步| K
 ```
 
 图表示证据层次，答案并非必须经过上游：缓存命中、Kubernetes 本地区域和本地记录可以直接回答。A/AAAA、多次搜索后缀与重试可能让一次业务访问产生多个 DNS 请求。
@@ -130,6 +135,25 @@ groups:
 ```
 
 先定位区域和请求类型，区分 Kubernetes 数据、上游、网络和配置。Reload 失败时可能出现旧 DNS 服务仍工作、Prometheus handler 却停止的组合，`up=0` 不自动等于 DNS 完全不可用；反过来 `up=1` 也不证明答案正确。
+
+### 5.1 节点缓存命中率高，为什么数据库名字仍查不到
+
+下面假设节点缓存采集任务单独命名为 `node-local-dns`。先对照真实暴露的 [cache 指标](https://coredns.io/plugins/cache/)和抓取标签。不要把中心 CoreDNS 的计数器加进来。
+
+```promql
+sum by (cluster, instance, type) (
+  rate(coredns_cache_hits_total{job="node-local-dns"}[5m])
+)
+/
+on (cluster, instance) group_left
+sum by (cluster, instance) (
+  rate(coredns_cache_requests_total{job="node-local-dns"}[5m])
+)
+```
+
+结果按命中类型保留多条序列，分母是该实例**所有**经过缓存的查询。没有流量的窗口不要解释为 0% 命中。若 1000 次请求中正缓存命中 600 次、否定缓存命中 350 次，两条曲线分别是 60% 和 35%，总命中率 95%。这不代表 95% 的查询拿到了可用地址，也不意味着 350 次都是数据库域名失败。
+
+搜索后缀展开也会产生预期的否定答案。结合真实全名的主动探测、节点分布和应用错误，再按[节点缓存到中心副本](../../kubernetes/service-routing/11-CoreDNS与节点本地缓存.md)逐层对照。不宜把任意查询名直接作为长驻指标标签。
 
 ## 6. 掌握检查
 

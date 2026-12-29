@@ -97,10 +97,11 @@ CPU平均值不高也不能排除单核热点、cgroup限流、Go GC或短时调
 ```mermaid
 flowchart LR
     C["kubectl / Controller"] --> LB["LB / VIP"]
-    LB --> A["认证与授权"]
+    LB --> A["认证"]
     A --> F["APF分类、排队与并发控制"]
-    F --> H["API Handler"]
-    H --> W["Admission Webhook\n仅写请求"]
+    F --> R["授权"]
+    R --> H["API Handler"]
+    H --> W["匹配的准入 Webhook"]
     H --> K["Watch Cache / Storage"]
     W --> K
     K --> E["etcd Range / Txn / Watch"]
@@ -108,6 +109,8 @@ flowchart LR
     E --> S
     S --> C
 ```
+
+这里按启用 APF 的普通资源请求画主路径。读 [API Server 处理链](https://raw.githubusercontent.com/kubernetes/kubernetes/master/staging/src/k8s.io/apiserver/pkg/server/config.go)时要从外层包装往里读：构造函数先写出的内层处理器，不一定最先执行。上图存储访问与缓存返回表示不同分支；不能推断每个 LIST 都触发一次 etcd Range。普通 GET、LIST、WATCH 不经过创建和更新对象时的准入 Webhook，身份校验或资源转换还可能有其他外部调用。
 
 延迟可以来自任意一段：
 
@@ -227,7 +230,7 @@ apiserver_flowcontrol_current_inqueue_requests
 
 histogram_quantile(
   0.99,
-  sum by (le, instance, priority_level, flow_schema) (
+  sum by (le, instance, priority_level, flow_schema, execute) (
     rate(apiserver_flowcontrol_request_wait_duration_seconds_bucket[2m])
   )
 )
@@ -237,7 +240,7 @@ sum by (instance, priority_level, flow_schema, reason) (
 )
 ```
 
-如果总请求耗时上升，而执行时间基本稳定、APF等待时间明显上升，慢点在“排队”；如果APF等待不高但执行
+先用[席位和拒绝率](../observability/kubernetes/11-Kubernetes控制面核心指标与告警.md)核对同一实例的派发情况。等待分位数只描述进入相应统计的样本，不能把没有排队的请求当成零毫秒加入。若同一类请求的总耗时上升、执行时间基本稳定、APF 等待明显上升，优先验证排队假设；如果APF等待不高但执行
 时间上升，则继续看Webhook、存储、CPU/GC和响应序列化。
 
 WATCH受APF管理，但建立后的WATCH不会永远占据普通执行席位。不能用“有一万个长连接”直接推出“API

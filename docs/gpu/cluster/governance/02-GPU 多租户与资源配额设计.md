@@ -62,7 +62,6 @@ metadata:
 spec:
   hard:
     requests.nvidia.com/gpu: "8"
-    limits.nvidia.com/gpu: "8"
     requests.cpu: "64"
     requests.memory: 256Gi
     pods: "40"
@@ -70,11 +69,18 @@ spec:
 
 注意：
 
-- 有配额时，容器通常必须写 **requests/limits**
+- 这里限制 CPU、内存的请求总量，检查准入后是否有对应 request，不能把它理解成要求每个容器都申请 GPU。
+- [扩展资源配额](https://kubernetes.io/docs/concepts/policy/resource-quotas/)只使用 `requests.` 前缀；不要把 Pod 中的 GPU limit 键直接复制过来。见[同一张卡在两种对象中的写法](../../../cloud-native/kubernetes/ai-native/07-AI工作负载调度.md)。
 - 配额 **不区分** H100/T4（若都叫 `nvidia.com/gpu`）→ 用 **节点池 + Flavor** 或不同扩展资源名
 - 配额管不住网络带宽等；强隔离靠节点池/独立网
 
 LimitRange 可给默认 requests，避免有人漏写抢光节点。
+
+### 3.1 配额还剩两张，为什么单机双卡任务上不去
+
+假设租户配额是 8 个整卡单位，已计入 6 个，集群节点甲、乙各剩 1 张。一个 Pod 申请 2 张，其他限制满足时，命名空间配额可通过；但单个 Pod 不能从两台节点各取一张。若它已被创建且仍在等待调度，配额可能已变成 8/8，后来的单卡 Pod 又可能在创建时被拒绝。
+
+按顺序检查：作业是否仍由队列挂起 → 子 Pod 有没有创建 → 配额是否已经记账 → 单节点能否同时满足 GPU、内存和拓扑。队列允许借用，不会自动改写 Namespace 的 ResourceQuota；配额放行也不等于已经分配设备。
 
 ## 4. Kueue：ClusterQueue / LocalQueue / 借用
 

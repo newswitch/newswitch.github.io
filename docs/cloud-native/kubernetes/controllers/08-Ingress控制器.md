@@ -231,6 +231,12 @@ kubectl logs -n <controller-namespace> deploy/<controller> --since=20m
 | HTTPS 握手失败 | 证书、SNI、Secret、TLS listener |
 | 修改后仍是旧行为 | reload 失败、访问了另一入口、缓存或多控制器冲突 |
 
+### 9.1 HTTPS 能打开但证书不对，先分辨默认站点和旧副本
+
+如果只有不带正确 SNI 的测试返回默认证书，先纠正探测方式。若同一域名、相同客户端能力在不同入口地址上得到不同结果，逐个核对 DNS、终止点、IngressClass、监听器的证书引用和加载时刻。若客户端握手已经通过但收到 502，改查回源协议与后端验证，不要继续反复续签外部证书。
+
+对照[按地址发起新握手](../../../networking/security/tls-pki/03-architecture-automation/15-Kubernetes-Secret-Ingress-Gateway与证书轮换.md)和[ALB 监听器的证书来源](../../public-cloud/alibaba-cloud/ack/01-ACK控制面节点池网络存储身份与升级.md)。首次启用 HTTPS 且签发卡住时，还要检查[HTTP-01 路由是否依赖尚未生成的 Secret](../../public-cloud/alibaba-cloud/ack/02-从ACK手册到自建集群.md)。
+
 ## 10. 迁移到 Gateway API
 
 迁移时同时运行旧、新入口，通过 canary DNS、独立域名或小比例流量验证：

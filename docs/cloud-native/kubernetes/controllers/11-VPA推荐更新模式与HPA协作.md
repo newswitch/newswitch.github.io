@@ -95,6 +95,37 @@ VPA 使用资源历史、采样与策略计算建议，不是固定取“当前 
 
 因此，“Kubernetes 支持原地调整”和“本集群 VPA 能无中断更新这个应用”是两个不同判断。上线前核对安装版本的 [VPA 文档](https://github.com/kubernetes/autoscaler/tree/master/vertical-pod-autoscaler/docs)及实际 CRD Schema，不向不支持模式的 CRD 提交新枚举值。
 
+### 5.1 推荐翻倍，为什么三个副本只有一个发生变化
+
+假设 Deployment 有三个副本，每个应用容器请求 1 GiB 内存，推荐值变成 2 GiB。以下只讨论 `Recreate`，且推荐差异已经达到更新器的处理条件。PDB 选中这三个 Pod，`minAvailable: 2`，三份起初都健康。
+
+| 时刻 | 事件 | 观察结果 |
+|---|---|---|
+| T0 | 更新器选中一个旧 Pod，请求驱逐 | 预算最多允许同时少一份健康副本 |
+| T1 | ReplicaSet 补出新 Pod，准入时应用推荐值 | 新 UID 的请求为 2 GiB，旧两份仍为 1 GiB |
+| T2 | 每个合格节点的剩余可分配内存按请求计算都只有 1.5 GiB | 新 Pod 仍然 Pending，不能靠跨节点相加满足请求 |
+| T3 | 仅两份健康，预算没有余量 | 后续自愿驱逐受阻；先解决替补放置问题 |
+
+```bash
+kubectl get vpa api-demo -n learning -o json |
+  jq '{mode:.spec.updatePolicy.updateMode,rec:.status.recommendation.containerRecommendations}'
+kubectl get pdb -n learning -o custom-columns='NAME:.metadata.name,HEALTHY:.status.currentHealthy,NEEDED:.status.desiredHealthy,ALLOW:.status.disruptionsAllowed'
+kubectl get pods -n learning -o json |
+  jq '.items[] | {name:.metadata.name,uid:.metadata.uid,phase:.status.phase,req:[.spec.containers[] | {name,requests:.resources.requests}]}'
+```
+
+先确认预算的选择器和工作负载确实重叠。若新 Pod 根本未创建，查 ReplicaSet 的 FailedCreate 事件、配额和准入；有对象却未绑定才去看 FailedScheduling。若使用 `InPlaceOrRecreate`，还要先查[原地调整进度](../pods-workloads/12-原地调整资源与生效验证.md)，不要直接假定发生了驱逐。
+
+**问题：** 能不能把 PDB 放宽，让剩下两份跟着更新？
+
+**答案：** 放宽预算不能制造一块连续可调度的单节点余量，反而可能继续丢失服务副本。先检查新规格能否落地、是否需要增加合格节点，再判断预算。参见[中断预算与驱逐](../pods-workloads/08-Pod中断预算.md)及[上游预算配置](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)。
+
+### 5.2 同一个推荐，如何区分新建时注入与原地调整
+
+先记下旧 Pod 的 UID、容器 ID 和资源配置，再沿时间线看变化。若 Deployment 模板仍是 500m，刚创建的副本却已是 2 CPU，优先核对准入时的变更记录。即使与 VPA 推荐相等，也要排除其他准入插件。若是存量 UID 上的请求从 500m 变到 2 CPU，才继续追踪 [kubelet 的分配与容器的实际限制](../pods-workloads/12-原地调整资源与生效验证.md)。两种路径的终点可能一模一样，只读最新的 `spec` 无法复原过程。
+
+PDB 管的是经驱逐接口发起的自愿中断，不会替容器预留额外 CPU，也挡不住节点故障或 kubelet 重启。若同一应用只有部分副本发生变化，还应按节点分组，参见 [ACK 新旧节点的资源账与更新记录](../../public-cloud/alibaba-cloud/ack/01-ACK控制面节点池网络存储身份与升级.md)。
+
 ## 6. HPA 与 VPA 为什么可能互相影响
 
 CPU 使用量不变时，VPA 把 Request 从 250m 调成 500m，CPU 利用率会从 80% 变成 40%。若 HPA 根据同一个百分比指标决策，就可能缩容；缩容又改变单 Pod 负载，两个反馈环相互作用。
@@ -102,6 +133,30 @@ CPU 使用量不变时，VPA 把 Request 从 250m 调成 500m，CPU 利用率会
 一种清晰分工是 HPA 根据队列、吞吐等业务指标控制副本，VPA 在确认兼容的范围内管理资源；另一种是 VPA 先 `Off` 给建议，由人工或受控发布固定 Request。它们都需要测量，不能把“改用业务指标”当作无条件稳定保证。
 
 还要把节点容量纳入闭环。VPA 提高单 Pod Request 后，Pod 可能 Pending；HPA 扩副本同样可能 Pending。容量总需求近似为副本数乘单副本 Request，再加系统、Sidecar 和碎片预算，而不是只比较某一个 Request 数字。
+
+### 6.1 晚到的节点为什么刚上线就空闲
+
+假设原来有四个副本，每个请求 1 CPU，平均用量 600m，HPA 目标利用率为 60%。负载瞬间翻倍，简化为总需求 4.8 CPU。先忽略限流、采样缺失、伸缩容忍区间与稳定窗口：
+
+1. 若仍按每份 1 CPU 换算，目标约为 `ceil(4.8 / 0.6) = 8`。HPA 更新期望数量，但现有节点若只能再放两份，就有两份 Pending。
+2. 节点扩缩容器看见不可调度的 Pod，按节点池模板评估能否放得下，再向供应端申请。副本目标从四变八，不意味着瞬间新增四份吞吐。
+3. 若另一轮发布把每份 request 改为 2 CPU，并且所有副本都已按新值运行，同样总需求理论上只需 `ceil(4.8 / 1.2) = 4` 份。总请求仍为八核，单个副本却更难塞进碎片空间。若 VPA 只是给推荐，不能提前用这个数重算现状。
+
+实际系统在不同时间采样。热点消失后，节点仍可能处于供应、启动或缩容冷却期。把 HPA 的 current/desired、实际 Pod request、FailedScheduling 原因、节点池活动和就绪时间排到同一条时间线上。若先看到节点到位、后看到工作负载回落，不能仅凭一张低利用率截图断定扩容算法错误。
+
+### 6.2 总共八核没变，为什么新副本一直 Pending
+
+继续用上面的例子。四台机器扣完其他负载后，每台给这组服务留下 2 核。原来每台两个 1 核副本，恰好放满。假设先替换其中一个，新的 Pod 经准入后请求 2 核，而另外七个旧副本还在运行。
+
+```text
+A 剩 1 核，B 剩 0 核，C 剩 0 核，D 剩 0 核
+此刻想放一份 2 核的 Pod：无处可放
+最终想放四份各 2 核的 Pod：如果顺利转换，每台放一份即可
+```
+
+设此时控制器期望仍为 8，PDB 要求 7 份健康。第一份退出后，第二次主动驱逐可能被阻止。即使预算允许再退出一份，若退出的是 B 上的副本，就变成 A、B 各剩 1 核，仍不满足。**终态放得下，不代表每个中间状态都放得下。** 这里推演的是替换式更新，不是原地更新；若 HPA 同时改变期望数，要按实际对象重新计算。
+
+排查时把 VPA 的推荐、Deployment 模板、实际新旧 Pod 请求分开列。新 Pod 根本没创建时查配额与准入；创建后未绑定才看[节点供给](../operations/cluster/09-节点池与自动扩缩容.md)。规划变更时可先准备能装下整份新请求的临时容量，再观察新副本和预算恢复。不能把临时放宽 PDB 当成生成 CPU 的办法。
 
 ## 7. 常见现象如何排查
 

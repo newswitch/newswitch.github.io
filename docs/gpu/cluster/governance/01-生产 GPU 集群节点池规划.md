@@ -128,11 +128,11 @@ GPU 集群常见组合：**节点池污点 +（Volcano 或 Kueue）队列**；�
 
 ## 5. 拓扑感知（TAS）与节点池
 
-Kueue [拓扑感知调度](https://kueue.sigs.k8s.io/zh-cn/docs/concepts/topology_aware_scheduling/)（alpha）：用节点标签表示 block → rack → hostname 层次，让通信密集的 PodSet 尽量同域。
+Kueue [拓扑感知调度](https://kueue.sigs.k8s.io/docs/concepts/topology_aware_scheduling/)（自 v0.14 起为 Beta，默认开启，仍需配置拓扑与 Flavor）：用节点标签表示 block → rack → hostname 层次，让通信密集的 PodSet 尽量同域。
 
 管理员：
 
-1. 开 `TopologyAwareScheduling`
+1. 确认所装版本的 `TopologyAwareScheduling` 门控及依赖
 2. 创建 `Topology`，levels 指向节点标签
 3. ResourceFlavor 设 `topologyName`
 
@@ -152,11 +152,28 @@ spec:
 
 - `kueue.x-k8s.io/podset-preferred-topology`：尽量同 block，不够再上浮
 - `kueue.x-k8s.io/podset-required-topology`：必须同指定层级
-- `podset-unconstrained-topology`：填碎片
+- `kueue.x-k8s.io/podset-unconstrained-topology`：填碎片
 
 与本系列 [第 35 篇](../scheduling/12-GPU%20集群拓扑感知调度.md) 的 `nvidia-smi topo` 互补：一个管 **机内 NVLink**，一个管 **机架/区块** 放置。
 
 代价：Kueue 跟踪更多 Pod/节点，内存与调度耗时上升。
+
+### 5.1 有八张卡的额度，为什么八卡作业启动不了
+
+假设一个 PodSet 需要 4 个 Pod，每份请求 2 张整卡，要求同机架。A 架有 4 台机器，各剩 1 张；B 架有 2 台，各剩 2 张。总数是 8 张，A 架却连一份都放不下，B 架也只够两份。把同架要求改成偏好，仍然凑不出四个双卡位置。
+
+**怎样增加机器才有效？** 其他约束不变时，在 B 架增加一台可用 4 卡的机器，可以再放两份；同样的机器加到 A 架，两个机架各只能放两份，仍然不满足硬要求。若连网络域、机型或 GPU 切分方式都不同，先确认这些资源是否属于同一可用规格。
+
+```bash
+kubectl get workloads.kueue.x-k8s.io -n demo -o json | jq '
+  .items[] | {name:.metadata.name,admission:.status.admission,
+    conditions:[.status.conditions[]? | {type,status,reason}]}'
+kubectl get nodes \
+  -o custom-columns='NAME:.metadata.name,RACK:.metadata.labels.cloud\.provider\.com/topology-rack,GPU:.status.allocatable.nvidia\.com/gpu'
+kubectl describe node gpu-b1
+```
+
+第一条查队列准入和拓扑分配。若作业还在等准入，可能尚无能触发普通节点扩容器的未调度业务 Pod，需要检查实际使用的容量预配集成。第二条的机架键要与 Topology 一致，GPU 列是总可分配量；再从第三条核对已请求量。若节点池已缩到零，要提前确认供给系统能表达卡型、机架和污点，并在机器注册后验证真实标签与设备上报。参见[从节点组到动态供给](../../../cloud-native/kubernetes/operations/cluster/14-从节点组到动态供给.md)。
 
 ## 6. 规划检查表
 

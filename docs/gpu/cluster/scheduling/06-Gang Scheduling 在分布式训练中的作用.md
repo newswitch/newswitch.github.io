@@ -2,7 +2,7 @@
 title: "Gang Scheduling 在分布式训练中的作用"
 sidebar_label: "06. Gang Scheduling 在分布式训练中的作用"
 sidebar_position: 6
-description: "分布式训练常要 多个 Worker（+ Master/PS）同时就绪 才能开始。若只调度起一部分 Pod，它们会占住 GPU 却空等同伴，造成浪费甚至死锁感。Volcano 的 Gang 策略要求：达到最小可运行数量（如 minAvailable）才真正把整组作业推下去——「全部成功或全部不执……"
+description: "区分 Volcano 成组放置、Kubernetes 原生组调度与训练进程会合，用 Worker 故障解释最低成员数的边界。"
 tags: ["Kubernetes", "Volcano", "Gang", "分布式训练", "GPU", "学习路线"]
 date: 2026-07-22 17:00:00
 categories: 云原生
@@ -10,7 +10,7 @@ categories: 云原生
 
 # Gang Scheduling 在分布式训练中的作用
 
-分布式训练常要 **多个 Worker（+ Master/PS）同时就绪** 才能开始。若只调度起一部分 Pod，它们会占住 GPU 却空等同伴，造成浪费甚至死锁感。Volcano 的 **Gang** 策略要求：达到最小可运行数量（如 `minAvailable`）才真正把整组作业推下去——「全部成功或全部不执行」（相对最小集合而言）。
+分布式训练常要多个 Worker 共同参与。Gang Scheduling（成组调度）把最少需要多少个任务才能放置，提前告诉调度器。它能减少只拿到部分 GPU 就开始等待的浪费，但不会保证所有容器同时就绪、通信初始化成功，或训练中途不掉成员。
 
 本文整理自官方 [Gang 插件](https://volcano.sh/zh-Hans/docs/Scheduler/Plugins/gang) 与 [调度器介绍](https://volcano.sh/zh-hans/docs/scheduler/overview/)。前置：[Volcano 入门](./04-Volcano%20GPU%20调度器入门.md)、[Queue 配额](./05-Volcano%20Queue%20与%20GPU%20配额管理.md)。
 
@@ -27,9 +27,7 @@ Gang 的目标：要么凑齐最小集合再绑节点，要么先不占这些卡
 
 ## 2. Gang 工作原理（概念）
 
-Gang 是 Volcano 核心插件之一，会观察一个 Job / PodGroup 下已调度 Pod 是否满足 **最小运行数量**。满足才对组内 Pod 执行调度；否则不执行（避免半拉子占资源）。
-
-插件侧还认为：未处于 Ready 相关状态的任务（含 Binding、Bound、Running、Allocated、Succeed、Pipelined 等）优先级更高。在考虑驱逐回收时，会检查回收后是否仍能满足该 Job 的 `minAvailable`，再决定是否驱逐。
+Volcano 在调度过程中判断候选放置能否满足 Job 的 `minAvailable` 及适用的角色约束。候选分配、绑定和应用就绪是不同状态，不能用 Kubernetes 的 Ready 探针代替插件的计数。还要检查队列是否允许占用资源，以及调度配置里哪些插件参与抢占与回收。可对照 [Gang 插件实现](https://raw.githubusercontent.com/volcano-sh/volcano/master/pkg/scheduler/plugins/gang/gang.go)，实际行为以部署版本为准。
 
 关键函数（概念名）：
 
@@ -151,6 +149,12 @@ kubectl describe job.batch.volcano.sh pytorch-ddp
   1. Queue capability / deserved 是否够整组 GPU
   2. `minAvailable` 是否大于集群瞬时空闲
   3. 再查 NCCL / 代码 rendezvous（见后续训练与 NCCL 篇）
+
+### 6.1 启动时凑齐了，运行中为什么还能少一个
+
+两个训练 Pod 各运行四个 GPU 进程。初次绑定后 B 挂载共享卷失败，A 已经 Running。这时先检查 B 的挂载事件；即使组门槛满足，仍只有四个进程会合。若 B 运行一小时后突然掉电，也不能靠原来的门槛自动恢复它。
+
+[Kubernetes 原生 Gang](https://kubernetes.io/docs/concepts/scheduling-eviction/gang-scheduling/) 同样区分初次放置和运行中缺员，但使用的 API 不是 VolcanoJob。先[查清组对象与实际门槛](../../../cloud-native/kubernetes/scheduling/14-从Workload到组合PodGroup.md)，再判断谁能重建 Pod、谁重建通信组、谁加载恢复点。
 
 ## 7. 小结
 

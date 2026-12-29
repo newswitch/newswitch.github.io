@@ -40,7 +40,7 @@ tags: [Kubernetes, 存储, 学习路线]
 
 ### 3.1 emptyDir {/* #emptydir */}
 
-`emptyDir` 卷在 Pod 分配到节点时创建，Pod 运行期间一直存在。最初为空，Pod 内所有容器可读写该卷。Pod 从节点移除时，卷数据被删除。
+`emptyDir` 卷在 Pod 分配到节点时创建，Pod 运行期间一直存在。最初为空。只有在 `volumeMounts` 中挂入该卷的容器，才能从相应路径访问；能否写入还由只读标志、文件权限等决定。Pod 从节点移除后，不能依赖这个卷恢复数据。
 
 **应用场景**：
 
@@ -48,7 +48,7 @@ tags: [Kubernetes, 存储, 学习路线]
 - 崩溃恢复检查点
 - 多容器间数据共享
 
-**注意**：容器崩溃不会导致 `emptyDir` 数据丢失，只有 Pod 被移除才会清空。
+**注意**：同一 Pod 内容器崩溃重启，卷通常仍在，但进程缓冲中尚未写出的数据仍可能丢失。同名新 Pod 换了 UID，就会得到新的卷。
 
 **示例配置**：
 
@@ -280,6 +280,14 @@ spec:
       claimName: my-lamp-site-data
 ```
 
+### 4.1 subPath 选的是目录，还是某一代文件
+
+同一 PVC 给两个容器分别挂载 `mysql` 和 `html` 时，子目录里正常的文件写入仍能被访问；`subPath` 并不会给整块盘拍快照。特殊的是 ConfigMap、Secret 和 projected 卷：它们会替换投射版本，原来绑定的子路径不会自动改绑到新文件。
+
+**问题：** 要把一个可轮换的凭证放进已有配置目录，又不想覆盖镜像内其他文件，应该怎么做？
+
+**答案：** 把需要的键投射到单独目录，配置应用从新路径反复打开；若程序只能读固定路径，可在构建镜像时把该路径做成指向独立挂载目录中文件的链接，并确认程序支持跟随链接和重读。不能改程序时采用受控的副本替换。参见[卷与子路径](https://kubernetes.io/docs/concepts/storage/volumes/#using-subpath)和[配置发布的原子性](./05-ConfigMap热更新.md)。
+
 ## 5. 动态子路径 {/* #动态子路径 */}
 
 Kubernetes 支持通过 `subPathExpr` 字段结合环境变量动态生成子路径，适用于按 Pod 名称等属性区分目录的场景。
@@ -348,6 +356,49 @@ spec:
             path: my-group/my-config
 ```
 
+### 6.1 同一目录不等于同一份快照
+
+上例将三个来源放在不同相对路径：应用只需理解目录布局，不必自己连接 API。对应代价是配置、标签和凭证仍然各有生命周期。不要让两个来源争写同一路径，也不要把整个目录打进诊断日志。某个非可选键缺失时，要先从挂载事件查，容器可能还没开始执行。
+
+假设应用把配置版本写在普通 ConfigMap 文件里，启动时还把同一值读入环境变量。发布新配置后会有三个时点：
+
+1. API 上的 ConfigMap 已经变化；
+2. kubelet 观察变化并更新投射内容，受同步周期和缓存方式影响；
+3. 应用重新打开文件、解析成功并切换内存里的配置。
+
+使用 `subPath` 只挂载其中一个文件，不会接收投射源的后续更新。环境变量也不会随文件一起改变。若长期持有旧文件描述符，即使路径下已经是新文件，进程仍可能读取旧内容。核对版本时用非敏感版本号，不要打印令牌。
+
+**问题：** 容器 CPU 限额从 1 核原地改成 2 核，程序据此算出的线程数为什么没变？
+
+**答案：** 先核对[运行中的容器资源](../../../cloud-native/kubernetes/pods-workloads/12-原地调整资源与生效验证.md)，再区分注入方式。通过 Downward API 卷暴露的相应资源字段可以更新，启动时注入的环境变量不变；即便文件更新，程序也要主动重算线程池。
+
+[投射卷](https://kubernetes.io/docs/concepts/storage/projected-volumes/) · [Downward API](https://kubernetes.io/docs/concepts/workloads/pods/downward-api/) · [ConfigMap 更新](https://kubernetes.io/docs/concepts/configuration/configmap/)
+
+### 6.2 为什么不能依赖两个来源的覆盖顺序
+
+两个 ConfigMap 都有 `app.yaml`，一个是公共配置，另一个是环境差异。若都投射到 `app.yaml`，即使某个版本能创建卷，也不能认为两个 YAML 会自动合并。看 [v1.38.0 的 projected 卷实现](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/volume/projected/projected.go)，在通过校验后，kubelet 把不同来源的结果写进以相对路径为键的集合；同一个键再次赋值不会进行内容层合并。部分冲突还可能在准入或写入阶段就失败。
+
+应让文件各有独立路径，再由读取方显式定义合并规则。以下为 Pod 的卷定义片段：
+
+```yaml
+volumes:
+  - name: settings
+    projected:
+      sources:
+        - configMap:
+            name: common
+            items:
+              - {key: app.yaml, path: base/app.yaml}
+        - configMap:
+            name: production
+            items:
+              - {key: app.yaml, path: override/app.yaml}
+```
+
+**问题：** 两份文件现在都有了，怎么防止只更新一半时加载错误配置？
+
+**答案：** 若必须同版，可将一套配置打成一个带版本的不可变对象，发布时连同 Pod 模板引用一起切换。必须分开维护时，由应用读取并校验兼容版本，再一次性替换进程内配置；若校验失败，按约定保留上一份有效配置并告警。凭证过期或被撤销时不能无限沿用旧凭证。
+
 ## 7. 挂载传播 {/* #挂载传播 */}
 
 挂载传播（mount propagation）允许容器间或 Pod 间共享挂载的卷。通过 `volumeMounts.mountPropagation` 字段配置：
@@ -381,7 +432,7 @@ spec:
 
 ## 8. 资源限制 {/* #资源限制 */}
 
-对于 `emptyDir` 卷，可通过 `sizeLimit` 字段限制最大空间，防止资源滥用。
+对于磁盘型 `emptyDir`，`sizeLimit` 给出该卷的用量上限，不预留容量，也不能保证写到边界的那一刻就同步返回“空间不足”。
 
 ```yaml
 apiVersion: v1
@@ -400,6 +451,22 @@ spec:
     emptyDir:
       sizeLimit: 1Gi
 ```
+
+### 8.1 两个容器都挂了 1 GiB，能写 2 GiB 吗
+
+看 `volumes[].name`，不要按路径个数算。假设在上例中再加一个处理容器：
+
+```yaml
+# 第二个容器中的挂载片段，引用原来的卷
+volumeMounts:
+  - name: cache-volume
+    mountPath: /input
+    readOnly: true
+```
+
+主容器写入 `/cache/a.bin` 后，处理容器在 `/input/a.bin` 读的是同一份文件。这个文件占用 700 MiB，卷里另有 200 MiB 临时文件，那么相对 1 GiB 上限只剩 `1024 - 700 - 200 = 124 MiB`。第二次挂载不会复制数据，也不会增加预算。若节点此刻只剩 40 MiB，可用空间会更早成为瓶颈。
+
+把卷改成 `medium: Memory` 会用 tmpfs，写入的数据按内存计量，关注写入方容器与 Pod 的内存约束。只读消费者不因挂载而再分配同样大小的内存。两种介质都不能替代跨 Pod 恢复的持久卷。参见 [emptyDir 语义](https://kubernetes.io/docs/concepts/storage/volumes/#emptydir)及[容器、共享卷和 Pod 的三种限额](./13-节点临时存储计量与磁盘空间追查.md)。
 
 ## 9. 最佳实践 {/* #最佳实践 */}
 

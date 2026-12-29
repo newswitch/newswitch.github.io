@@ -2,15 +2,15 @@
 title: "client-go 中的 informer 源码分析"
 sidebar_label: "05. client-go 中的 informer 源码分析"
 sidebar_position: 5
-description: "本文将以图文并茂的方式对 client-go 中的 informer 的源码进行深入分析，揭示其核心实现机制。"
+description: "从 Reflector 的初始化、增量观察、断流恢复与本地重同步读懂 Informer，并区分 API 请求量和回调压力。"
 tags: [Kubernetes, 开发指南, PartII, 学习路线]
 ---
 
 # client-go 中的 informer 源码分析
 
-> 只有真正理解 informer 的源码实现，才能写出健壮、优雅且高性能的 Kubernetes 控制器。
+一个刚重启的控制器收到三千个 Add 回调，集群里却没有新建任何对象。另一个控制器每隔半小时出现一次 reconcile 高峰，API Server 的 LIST 数量没变。要解释这两种现象，得把上游取数、本地缓存和业务处理分开。
 
-本文将深入分析 client-go 中 informer 机制的源码实现，帮助读者理解 Kubernetes 控制器模式的核心原理。
+本文按组件读调用关系。代码片段用于理解关键操作，省略上下文、错误分支和版本差异，不是可以直接拼装的完整实现。第 5 节另用明确的源码版本对照真实分支。
 
 ![client-go informer](/images/k8s/develop/client-go-informer-sourcecode-analyse/client-go-informer.webp)
 
@@ -35,7 +35,7 @@ deploymentLister := deploymentInformer.Lister()
 // 添加事件处理器
 deploymentInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
     AddFunc: func(obj interface{}) {
-        // 处理资源创建事件
+        // 对象首次进入当前观察视图，也可能来自初始化快照
     },
     UpdateFunc: func(oldObj, newObj interface{}) {
         // 处理资源更新事件
@@ -224,40 +224,20 @@ Reflector 负责与 API Server 交互，执行 List & Watch 操作：
 
 ### 5.1 List & Watch 流程 {/* #list--watch-流程 */}
 
-以下是相关的代码示例：
+以 [client-go v0.36.0 的 Reflector](https://raw.githubusercontent.com/kubernetes/client-go/v0.36.0/tools/cache/reflector.go) 为例。在 `ListAndWatchWithContext` 里先找 `useWatchList` 和 `fallbackToList`，再看初始化后传给后续观察逻辑的是否为已有流。以下是分支图，不把它误读为每次启动都要做两次全量读取。
 
-```go
-func (r *Reflector) ListAndWatch(stopCh <-chan struct{}) error {
-    // 1. 执行 List 操作获取全量数据
-    options := metav1.ListOptions{ResourceVersion: "0"}
-
-    list, err := pager.List(context.Background(), options)
-    if err != nil {
-        return fmt.Errorf("failed to list %v: %v", r.expectedGVK, err)
-    }
-
-    // 2. 将 List 结果同步到 DeltaFIFO
-    listMetaInterface, err := meta.ListAccessor(list)
-    resourceVersion = listMetaInterface.GetResourceVersion()
-    items, err := meta.ExtractList(list)
-
-    if err := r.syncWith(items, resourceVersion); err != nil {
-        return fmt.Errorf("unable to sync list result: %v", err)
-    }
-
-    // 3. 启动 Watch 操作
-    for {
-        w, err := r.listerWatcher.Watch(options)
-        if err != nil {
-            return err
-        }
-
-        if err := r.watchHandler(start, w, &resourceVersion, resyncerrc, stopCh); err != nil {
-            return err
-        }
-    }
-}
+```text
+ListAndWatchWithContext
+  ├─ 支持并选择 WatchList：临时保存初始事件，等初始结束标志
+  │    ├─ 成功：用完整初始结果替换本地集合，继续消费该流
+  │    └─ 返回需要回退的错误：改走传统路径
+  └─ 传统路径：list → 从集合取得 RV → syncWith / Replace
+                      → 以该进度开始 watch
 ```
+
+假设集合版本 840，最后列出的对象版本 831。传统路径应把 **840** 作为后续观察的起点；处理新增事件后还要更新观察进度。仅把版本读进局部变量、却始终以起初的 `resourceVersion="0"` 建立观察，会丢掉这个关键联系。对照[分页与流式列表](../../architecture/05-API对象版本与ListWatch.md)看为什么普通的 ADDED 事件不能当作初始化已完成。
+
+读取端的几个边界也不相同：Reflector 拿到初始集合，队列消费者将其纳入本地视图，业务处理器从自己的队列完成协调。`WaitForCacheSync` 的返回需要检查；缓存初始同步成功不等于所有外部操作已完成，更不保证此后永远没有观察延迟。
 
 ### 5.2 定时重同步机制 {/* #定时重同步机制 */}
 
@@ -284,6 +264,19 @@ go func() {
     }
 }()
 ```
+
+### 5.3 定时回调、重新观察与重新列举不是同一件事
+
+| 观察到的变化 | 机制 | 要验证的证据 |
+| --- | --- | --- |
+| 每 30 分钟有一批更新回调，API 读量没涨 | 本地 Resync 把已知对象重新交给有需要的处理器 | 对象 UID、版本、回调周期和工作队列入队量 |
+| 网络短断后 WATCH 数量增加，初始事件量不大 | 观察连接可能从已有进度续接 | 请求范围、起始版本、结束原因 |
+| 返回历史过期，随后出现大批初始对象 | 客户端需要重建对应范围的视图 | 410、重列举页数或带初始事件的 WATCH |
+| 每次发布均出现同一批对象的 Add | 每个新进程需要初始化自己的缓存 | 进程启动时间、Factory 数、资源类型和选择器 |
+
+例如 4 个进程，每个进程有 3 个处理器，都关心同一范围内的 5000 个对象。若每个处理器各建独立观察，首轮要交付约 `4 × 3 × 5000 = 60000` 份对象。每个进程共用一份 Informer 后，上游约交付 20000 份；分给三个处理器的回调仍可能接近 60000 次。这里算的是对象交付量，不是 HTTP 请求数。
+
+因此看到回调暴增，先查是否有无条件写回和重复入队，再决定是否调整重同步周期。把周期设为零并不能阻止断流恢复，也不能消除不同进程的冷启动。共享缓存前还要核对权限、命名空间、选择器和转换函数是否兼容。
 
 ## 6. DeltaFIFO 队列机制 {/* #deltafifo-队列机制 */}
 

@@ -55,7 +55,7 @@ head -20 /proc/<PID>/numa_maps
 
 ```bash
 numastat
-numastat -p <PID>
+numastat -p 4210  # 示例 PID，按实际替换
 cat /sys/devices/system/node/node*/meminfo
 lscpu -e=CPU,NODE,SOCKET,CORE,ONLINE
 ```
@@ -70,6 +70,29 @@ Other_Node                    980          120
 ```
 
 这些是累计计数，需采样增量。不同内核字段含义和统计实现可能变化，应用级远端访问最好结合硬件 PMU 和基准验证。
+
+### 5.1 线程能去哪、内存住在哪、访问发生在哪
+
+假设在目标进程可见的 Linux 环境中，已经确认 PID 为 4210：
+
+```bash
+grep -E '^(Cpus_allowed_list|Mems_allowed_list):' /proc/4210/status
+grep -H '^Cpus_allowed_list:' /proc/4210/task/*/status | head -n 8
+head -n 5 /proc/4210/numa_maps
+```
+
+```text
+# 只摘取目标映射和相关字段
+Cpus_allowed_list:  0-3
+Mems_allowed_list:  0-1
+7f0000000000 default anon=1024 dirty=1024 N0=256 N1=768 kernelpagesize_kB=4
+```
+
+主线程允许用逻辑 CPU 0–3，不能先假定它们都属于 NUMA 0，要用 `lscpu` 对照。不同线程可以有不同亲和性，第二条命令也只抽查了前几条。允许从两个域分配内存，不代表实际各占一半。
+
+[这段虚拟地址映射](https://man7.org/linux/man-pages/man5/proc_pid_numa_maps.5.html)目前有 256 页在域 0、768 页在域 1，按示例的 4 KiB 页换算为 1 MiB 和 3 MiB。即使线程都在域 0，仍不能说“75% 的读写是远端访问”：如果它反复读的热点只有域 0 的那 1 MiB，访问比例就完全不同。
+
+容器场景还要从 `/proc/4210/cgroup` 定位对应的 cgroup。在 [cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html) 中区分配置值和 `cpuset.cpus.effective`、`cpuset.mems.effective`。配置值为空可能表示继承，进程自己的亲和性还可以进一步收窄。详见[从节点绑定到 NUMA 拓扑准入](../../../cloud-native/kubernetes/scheduling/16-从节点绑定到NUMA拓扑准入.md)。
 
 ## 6. GPU/NIC/NVMe 的局部性
 

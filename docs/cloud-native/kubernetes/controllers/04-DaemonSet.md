@@ -2,7 +2,7 @@
 title: "DaemonSet"
 sidebar_label: "04. DaemonSet"
 sidebar_position: 4
-description: "DaemonSet 是 Kubernetes 中的一种控制器，确保在集群中的每个（或特定）节点上运行一个 Pod 副本。本文详细介绍 DaemonSet 的概念、使用场景、配置方法以及管理策略。"
+description: "理解 DaemonSet 的节点筛选、调度绑定和滚动更新，定位代理覆盖不足、主机端口冲突与权限问题。"
 tags: [Kubernetes, 控制器, 学习路线]
 ---
 
@@ -12,7 +12,7 @@ tags: [Kubernetes, 控制器, 学习路线]
 
 ## 1. DaemonSet 概述 {/* #daemonset-概述 */}
 
-DaemonSet 是 Kubernetes 中的一种控制器，确保在集群中的每个（或特定）节点上运行一个 Pod 副本。当有新节点加入集群时，DaemonSet 会自动在新节点上创建 Pod；当节点从集群中移除时，对应的 Pod 也会被回收。删除 DaemonSet 时，它创建的所有 Pod 都会被删除。
+DaemonSet 为每个符合条件的节点维持一份 Pod。新节点加入或标签变化时，控制器会重新计算覆盖范围。默认级联删除控制器会清理其 Pod，孤儿删除是例外。
 
 ## 2. 典型使用场景 {/* #典型使用场景 */}
 
@@ -58,14 +58,22 @@ DaemonSet 资源定义包含必需字段和可选字段，合理配置可满足�
 
 ## 4. 调度机制 {/* #调度机制 */}
 
-DaemonSet 的调度机制与普通 Pod 不同，具备如下特点：
+### 4.1 控制器选定节点后，谁完成绑定
 
-- 预定调度：Pod 创建时已指定目标节点（`.spec.nodeName`）
-- 绕过调度器：不依赖 kube-scheduler
-- 容忍不可调度：忽略节点的 `unschedulable` 状态
-- 集群启动友好：可在调度器启动前创建 Pod
+以一台新加的 GPU 节点为例。控制器发现其标签匹配采集器模板，先创建一份只允许去该节点的 Pod。通常由 kube-scheduler 检查资源、端口等约束，再完成绑定；绑定后才看到 `spec.nodeName`。这与直接在模板里写死 nodeName 不同。
 
-### 4.1 污点和容忍 {/* #污点和容忍 */}
+```bash
+kubectl -n monitoring get ds gpu-agent -o jsonpath='{.spec.template.spec.nodeSelector}{"\n"}'
+kubectl -n monitoring get pod gpu-agent-abc -o json |
+  jq '{bound:.spec.nodeName,affinity:.spec.affinity.nodeAffinity,
+       scheduled:[.status.conditions[]? | select(.type=="PodScheduled")]}'
+```
+
+[DaemonSet 控制器](https://kubernetes.io/docs/concepts/workloads/controllers/daemonset/)评估原模板的节点亲和性后，会在创建出的 Pod 上写入匹配目标节点名的亲和性。若其中 `matchFields` 指向 gpu-07，而 bound 仍为空，先看调度事件；其他机器空闲也无法替 gpu-07 补上这份采集能力。
+
+如果没有对应 Pod，先区分节点是否在目标集合内、控制器创建是否被配额或准入拒绝。已绑定但未就绪才继续查镜像、设备目录、权限和探针。
+
+### 4.2 污点和容忍 {/* #污点和容忍 */}
 
 DaemonSet Pod 自动添加以下容忍配置：
 
@@ -76,6 +84,10 @@ DaemonSet Pod 自动添加以下容忍配置：
 | node.kubernetes.io/disk-pressure       | NoSchedule    |
 | node.kubernetes.io/memory-pressure     | NoSchedule    |
 | node.kubernetes.io/unschedulable       | NoSchedule    |
+| node.kubernetes.io/pid-pressure        | NoSchedule    |
+| node.kubernetes.io/network-unavailable（仅 hostNetwork） | NoSchedule |
+
+容忍某个污点只是去掉对应的排斥条件。自定义污点仍需单独匹配；节点被 cordon 后也可能出现新建的守护 Pod。
 
 ## 5. 通信模式 {/* #通信模式 */}
 
@@ -104,15 +116,46 @@ spec:
 
 ### 6.2 更新触发条件 {/* #更新触发条件 */}
 
-以下情况会触发 DaemonSet 更新：
-
-- 修改 Pod 模板规范
-- 更改节点标签（影响节点选择）
-- 修改选择器规则
+修改模板会生成新修订，RollingUpdate 会推进替换，OnDelete 则等待旧 Pod 被移除后再用新模板补齐。节点标签改变可能让节点加入或退出覆盖集合，不等于发布新模板。`apps/v1` 的 `spec.selector` 创建后不可变。
 
 ### 6.3 手动管理 {/* #手动管理 */}
 
 可通过 `--cascade=orphan` 选项删除 DaemonSet 但保留 Pod，便于后续手动管理。
+
+### 6.4 所有节点都可用，为什么新代理上不去
+
+假设 6 台节点都被旧版代理覆盖，模板显式请求独占同一个 TCP hostPort。更新时设置 `maxSurge: 1`、`maxUnavailable: 0`，想先启动新代理再停旧代理。
+
+```bash
+kubectl -n monitoring get ds gpu-agent -o custom-columns='WANT:.status.desiredNumberScheduled,HAVE:.status.currentNumberScheduled,NEW:.status.updatedNumberScheduled,AVAIL:.status.numberAvailable,MISS:.status.numberMisscheduled'
+kubectl -n monitoring get pods -l app=gpu-agent -o wide
+kubectl -n monitoring describe pod gpu-agent-new
+```
+
+```text
+WANT   HAVE   NEW   AVAIL   MISS
+6      6      0     6       0
+新 Pod 事件摘要：目标节点没有所请求的空闲端口
+```
+
+这些是示意的**节点覆盖数**，不是容器总数。旧代理仍可用，调度器又不能把请求相同宿主端口的新 Pod 绑定到目标节点。`MISS=0` 只说明没有不该运行却运行了代理的节点，不证明每个新 Pod 都能绑定。
+
+**问题：** 改成 `maxSurge: 2` 会解除冲突吗？
+
+**答案：** 不会。每个目标节点都有同样的端口冲突。能容忍短暂空窗的代理可评估逐节点先退旧再建新；不能中断的组件要先设计可并存的监听或交接方式。即使没有声明 hostPort，若进程都在 hostNetwork 上绑定同一端口，故障也可能后移到进程启动阶段。对照 [DaemonSet 状态和更新预算](https://kubernetes.io/docs/reference/kubernetes-api/apps/daemon-set-v1/)。
+
+### 6.5 节点正常，为什么新增节点连代理 Pod 都没有
+
+假设现有 6 台都有代理，新增第 7 台，DaemonSet 期望数变成 7，实际仍是 6。之前模板用 `hostPath` 读取宿主日志，后来命名空间开始执行 Baseline。旧 Pod 不会被自动移走；新增节点需要创建新 Pod，才暴露不符合要求的模板。
+
+```bash
+kubectl -n monitoring get events --field-selector involvedObject.kind=DaemonSet,involvedObject.name=gpu-agent,reason=FailedCreate
+kubectl get namespace monitoring --show-labels
+```
+
+这次应查 DaemonSet 自己的事件，不是 ReplicaSet。若提示 `hostPath` 违规，即使改成只读仍然是宿主卷。与上节对比，端口冲突的示例已经有可查询的 Pod；准入拒绝则没有新的 Pod 对象。若期望数根本没变，先检查节点选择和污点等条件。
+
+先判断能否改成不依赖宿主路径的采集方式。确有宿主需求的节点组件，应划分专用权限边界、限制发布主体和可用路径，同时核对其他验证器；不能为整个业务空间放开限制。详见[命名空间策略与豁免](../security/cluster/13-Pod安全准入与CEL校验.md)。
 
 ## 7. 最佳实践 {/* #最佳实践 */}
 
@@ -128,13 +171,13 @@ spec:
       cpu: "500m"
   ```
 
-- 配置安全上下文，特别是需要访问主机资源时：
+- 普通代理优先使用非特权的容器安全上下文。`hostNetwork`、`hostPID` 是 Pod spec 字段，不属于 securityContext。确需主机访问时逐项核对权限与隔离风险，不默认开启。
 
   ```yaml
   securityContext:
-    privileged: true
-    hostNetwork: true
-    hostPID: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
   ```
 
 - 配置存活探针和就绪探针，提升服务可用性：

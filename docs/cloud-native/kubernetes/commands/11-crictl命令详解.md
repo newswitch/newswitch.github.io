@@ -76,15 +76,35 @@ crictl statsp
 
 ## 5. 镜像
 
+### 5.1 先读镜像服务，不要先做一次手动拉取
+
+以下都是查询。在受影响节点查看，示例按本地实际 ID 替换；展示的是筛选或缩短后的教学输出。
+
 ```bash
 crictl images
-crictl inspecti <image-id-or-ref>
-crictl pull registry.example/inference@sha256:...
 crictl imagefsinfo
-crictl rmi <image-id-or-ref>
+image_id=8ce74a10b9f27
+crictl inspecti "$image_id" | jq '.status | {id,repoTags,repoDigests,size}'
 ```
 
-Pull 会消耗网络/磁盘 `[A/W]`；RMI 可能影响后续启动 `[D]`，且 kubelet/Runtime GC 会有自己的策略。固定 Digest，凭证通过 Runtime/Kubernetes 配置提供，不把密码放命令行。
+```text
+IMAGE                            TAG    IMAGE ID        SIZE
+registry.example.com/ai/infer    v7     8ce74a10b9f27   6.4GB
+
+id           sha256:8ce74a10...
+repoTags     registry.example.com/ai/infer:v7
+repoDigests  registry.example.com/ai/infer@sha256:52a0...
+```
+
+末尾三行是字段摘录。短 ID 来自本地镜像对象，不能拿它和 `repoDigests` 做字符串前缀比较。先把 Pod 的仓库、平台和期望引用对齐，再结合运行时的 `imageRef` 判断。不同实现可能返回多个仓库引用或空列表，缺字段不是镜像损坏的证据。
+
+[CRI](https://kubernetes.io/docs/concepts/containers/cri/)区分镜像服务与运行时服务。镜像记录存在，不证明指定沙箱里的容器已创建；同节点 Docker CLI、`ctr` 的默认命名空间与 kubelet 使用的 CRI 视图也可能不同。先确认目标节点、端点和[运行时处理器](../../containers/interfaces/02-容器运行时接口-CRI.md)。若容器已有记录，继续按第 7 节查看容器实例。
+
+### 5.2 为什么手工 pull 成功不能结案
+
+- `crictl pull` 会发起请求并可能填充节点缓存，属于 `[A/W]`。它没有替你重放指定 Pod 的 ServiceAccount、准入结果、Secret 选择与 kubelet 插件流程。
+- `crictl rmi` 会改变本地镜像状态，属于 `[D]`。生产环境不以删除镜像模拟冷启动，改用已有的冷节点记录做对比。
+- 先保存失败事件与原缓存状态，再对照[同一 Pod 的拉取时间线](../../containers/images/05-从镜像拉取到容器启动与节点缓存.md)。否则一次手动拉取可能已经改变现场，恰好掩盖下一次自动重试失败的原因。
 
 ## 6. Debug 配置创建（仅实验）
 

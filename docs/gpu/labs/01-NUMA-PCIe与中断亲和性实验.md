@@ -25,11 +25,11 @@ CPU cores + memory                       CPU cores + memory
 
 ### 1.1 CPU/内存 NUMA {/* #cpu内存-numa */}
 
-CPU 访问本地内存通常延迟更低、带宽更高；远端内存经过 socket interconnect。
+图中假设每个插槽只有一个 NUMA 域，此时访问另一域的主存要经过插槽互联。但一颗处理器也可以暴露多个 NUMA 域。先用 `lscpu -e=CPU,SOCKET,NODE` 核对映射，再区分本域、同插槽跨域和跨插槽。远端访问的代价还取决于内存控制器负载和互联争用。
 
 ### 1.2 GPU 到 CPU {/* #gpu-到-cpu */}
 
-GPU DMA 到主机内存的路径可能经过本地 PCIe Root；若内存分配在另一 NUMA，数据会跨 socket。
+传统 PCIe 独显通过 DMA 访问主存时，要比较设备根端口和目标内存页的位置。页在另一域不一定跨插槽，数据经过 CPU 封装内的 I/O 逻辑也不等于由 CPU 核心逐字节复制。见[三种路径与性能推演](../../projects/ai-cluster-internals/16-跨NUMA与推理性能.md)。
 
 ### 1.3 GPU 到 NIC {/* #gpu-到-nic */}
 

@@ -48,6 +48,7 @@ HTTP/3 使用 QUIC 承载 HTTP，TLS 1.3 握手被集成进 QUIC，而不是先�
 | 身份 | [mTLS、客户端证书、服务身份与 SPIFFE](./03-architecture-automation/13-mTLS客户端证书服务身份与SPIFFE.md) | 传输身份怎样映射为授权主体 |
 | 自动化 | [ACME、cert-manager 与 Vault PKI 证书自动化](./03-architecture-automation/14-ACME-cert-manager与Vault-PKI证书自动化.md) | 如何申请、续期、分发和轮换证书 |
 | 云原生 | [Kubernetes Secret、Ingress、Gateway 与证书轮换](./03-architecture-automation/15-Kubernetes-Secret-Ingress-Gateway与证书轮换.md) | 集群内证书对象怎样到达真实进程 |
+| 工作负载 | [Pod 短期证书与信任包投射](../../../cloud-native/kubernetes/security/cluster/18-Pod短期证书与信任包投射.md) | kubelet 申请身份、选择对端 CA、轮换和进程重载 |
 | 观测 | [使用 OpenSSL、Curl、Tcpdump 与 Wireshark 分析 TLS](./04-operations/16-openssl-curl-tcpdump与Wireshark分析TLS.md) | 如何把“握手失败”转化为报文证据 |
 | 性能 | [TLS 握手性能、会话复用、容量规划与加速](./04-operations/17-TLS握手性能会话复用容量规划与加速.md) | CPU、RTT、证书链和连接复用怎样影响延迟 |
 | 排障 | [TLS 证书与握手故障排查 Runbook](./04-operations/18-TLS证书与握手故障排查Runbook.md) | 如何按 TCP、协商、证书、mTLS、HTTP 分层定位 |

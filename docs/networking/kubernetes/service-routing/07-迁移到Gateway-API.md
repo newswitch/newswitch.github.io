@@ -12,11 +12,9 @@ tags: [Kubernetes, 服务发现, 学习路线]
 不是将 `kind: Ingress` 改名。Standard/Experimental、匹配 AND/OR、ReferenceGrant 与 Listener 许可的区别见
 [Gateway API](./05-Gateway-API.md)。社区 ingress-nginx 退役不表示 Ingress API 被删除，也不表示所有厂商控制器停止维护。
 
-> Gateway API 作为 Kubernetes 新一代流量管理标准，凭借更强的表现力、扩展性和角色分离能力，成为 Ingress 的理想升级路径。本文系统梳理迁移流程与注意事项，助力平滑过渡。
-
 ## 1. 迁移背景与价值 {/* #迁移背景与价值 */}
 
-随着云原生架构的发展，Ingress API 已难以满足复杂流量管理和多团队协作的需求。Gateway API 作为 Ingress 的继任者，提供了更强大、灵活和标准化的流量治理能力。迁移到 Gateway API 能显著提升网络管理的可维护性和可扩展性。
+运行良好的 Ingress 不必因为出现了新 API 就立刻替换。先列出真正要解决的约束：多个团队是否共用监听器？是否需要分别控制路由归属和跨命名空间后端？旧注解有没有可验证的等价行为？如果只有一个简单入口且原控制器仍受支持，迁移收益可能小于并行运维成本。
 
 ## 2. 为什么要切换到 Gateway API {/* #为什么要切换到-gateway-api */}
 
@@ -60,7 +58,7 @@ Gateway API 针对上述痛点做了系统性改进：
 
 ### 4.1 入口点配置 {/* #入口点配置 */}
 
-Ingress 入口点为隐式（默认 80/443），Gateway 需显式定义监听器。
+Ingress 不直接声明监听端口，控制器通常配置 80/443；Gateway 则明确给出监听器。下面只做字段对照，完整的路由绑定见第 5 节。
 
 ```yaml
 # Ingress 示例
@@ -75,7 +73,15 @@ spec:
     secretName: example-tls
   rules:
   - host: example.com
-# 默认监听 80/443
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: example
+            port:
+              number: 80
 ```
 
 ```yaml
@@ -110,29 +116,9 @@ spec:
 
 ### 4.3 注解扩展的迁移 {/* #注解扩展的迁移 */}
 
-Ingress 依赖注解实现的功能，在 Gateway API 中可通过 Policy 资源等标准方式实现。
+先把每条注解改写成可验证的请求和期望结果。原入口将 HTTP 重定向到 HTTPS 时，记录返回码、Location 中的主机、端口、路径、查询串，确认客户端是否保留原 HTTP 方法。第 5 节使用 `RequestRedirect` 和 301，仅用于展示 GET 跳转；如果旧实现使用 308，不能把这两者当成完全等价。
 
-```yaml
-# Ingress 注解重定向
-metadata:
-  annotations:
-    nginx.ingress.kubernetes.io/ssl-redirect: "true"
-
-# Gateway API 原生重定向
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-spec:
-  rules:
-  - matches:
-    - path:
-        type: PathPrefix
-        value: /
-    filters:
-    - type: RequestRedirect
-      requestRedirect:
-        scheme: https
-        statusCode: 301
-```
+对重写路径、认证、超时、会话保持等行为，分别标记“标准字段可表达”“目标实现扩展”“需要在网关外完成”。不能将所有 Ingress 注解一律替换成某种通用 Policy。
 
 ## 5. 迁移步骤详解 {/* #迁移步骤详解 */}
 
@@ -169,22 +155,23 @@ flowchart TD
         F --> F3[流量分割]
 ```
 
-![从 Ingress 迁移到 Gateway API 的完整流程](/images/k8s/service-discovery/migrating-from-ingress-to-gateway-api/43c6548dd2251b476f12cce86fd239db.svg)
-
 ### 5.2 详细迁移步骤 {/* #详细迁移步骤 */}
 
 #### 5.2.1 分析现有 Ingress 配置 {/* #分析现有-ingress-配置 */}
 
-导出现有配置，梳理主机名、路径、TLS、注解等关键信息。
+先记录规则和注解的名称。注解值可能带内部地址或凭据信息，不要把完整清单直接发到外部工单。
 
 ```bash
-kubectl get ingress -o yaml > current-ingress.yaml
-kubectl get ingress -o jsonpath='{.items[*].spec.rules[*].host}' | tr ' ' '\n' | sort -u
-kubectl get ingress -o jsonpath='{.items[*].spec.tls[*].secretName}' | tr ' ' '\n' | sort -u
-kubectl get ingress -o jsonpath='{.items[*].metadata.annotations}' | jq .
+kubectl get ingress -n default -o json |
+  jq '.items[] | {name:.metadata.name,class:.spec.ingressClassName,
+    hosts:[.spec.rules[]?.host],tls:[.spec.tls[]?.secretName],
+    annotations:((.metadata.annotations // {}) | keys)}'
+kubectl get gatewayclass
 ```
 
 #### 5.2.2 创建 GatewayClass {/* #创建-gatewayclass */}
+
+先确认平台是否已提供可用的类。下方 `controllerName` 是占位符；没有实现认领它时，即使 API 接收了对象也不会产生入口。
 
 ```yaml
 apiVersion: gateway.networking.k8s.io/v1
@@ -211,7 +198,7 @@ spec:
     protocol: HTTP
     allowedRoutes:
       namespaces:
-        from: All
+        from: Same
   - name: https
     port: 443
     protocol: HTTPS
@@ -221,7 +208,7 @@ spec:
       - name: example-com-tls
     allowedRoutes:
       namespaces:
-        from: All
+        from: Same
 ```
 
 #### 5.2.4 创建 HTTPRoute 资源 {/* #创建-httproute-资源 */}
@@ -232,6 +219,7 @@ apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: foo-route
+  namespace: default
 spec:
   parentRefs:
   - name: prod-gateway
@@ -252,10 +240,12 @@ apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: http-redirect
+  namespace: default
 spec:
   parentRefs:
   - name: prod-gateway
     sectionName: http
+  hostnames: [foo.example.com]
   rules:
   - matches:
     - path:
@@ -270,35 +260,41 @@ spec:
 
 #### 5.2.5 配置高级功能 {/* #配置高级功能 */}
 
-将原有注解功能迁移为 Gateway API 的 Policy、Filter 等标准资源。
+本例中 HTTP 和 HTTPS 各绑定一条路由，使用 `sectionName` 限制监听器、`hostnames` 限制域名。重定向规则若也匹配 HTTPS，请求可能反复重定向。对认证等附加策略，检查作用域、冲突处理和目标控制器支持情况。
 
 #### 5.2.6 验证与测试 {/* #验证与测试 */}
 
-通过 kubectl 检查资源状态，实际访问验证路由和 TLS 配置。
+假设 DNS 仍指向旧入口 192.0.2.10，新入口是 192.0.2.20。下面使用文档示例地址；在有权限的网络替换为实际地址和只读路径。`--resolve` 仅为本次请求指定连接地址，URL 中的域名仍参与 Host、TLS SNI 和证书名称校验。以下假设直连入口，若经过代理，另核实代理实际连接的目标。
 
 ```bash
-kubectl describe gateway prod-gateway
-kubectl describe httproute foo-route
-kubectl get httproute foo-route -o jsonpath='{.status.parents[*].conditions[*]}'
-curl -I http://foo.example.com/
-curl -I https://foo.example.com/
-curl -I https://foo.example.com/api/v1/health
+kubectl -n default get gateway prod-gateway -o json | jq '.status'
+kubectl -n default get httproute foo-route http-redirect -o json |
+  jq '.items[] | {name:.metadata.name,generation:.metadata.generation,parents:.status.parents}'
+for ip in 192.0.2.10 192.0.2.20; do
+  echo "入口 $ip"
+  curl -sS --max-time 5 --resolve "foo.example.com:80:$ip" \
+    -D - -o /dev/null 'http://foo.example.com/api/v1/health?from=check'
+  curl -sS --max-time 5 --resolve "foo.example.com:443:$ip" \
+    -o /dev/null -w 'peer=%{remote_ip} status=%{http_code} time=%{time_total}\n' \
+    https://foo.example.com/api/v1/health
+done
 ```
+
+第一次故意不加 `-L`，先确认跳转结果，避免跟随跳转回到公共 DNS 的旧地址。第二次单独验证 HTTPS，内网 CA 用 `--cacert` 提供受信任证书。再用能区分服务的业务只读路径或响应标识确认命中目标，两个 200 也可能来自完全不同的默认后端。
 
 #### 5.2.7 生产环境切换 {/* #生产环境切换 */}
 
-在功能验证无误后，逐步切换生产流量，并保留回滚方案。
+两条路径并行工作时，先分别记录各入口的成功率、尾延迟、TLS 失败和上游服务名。小比例引流后按入口分别观察，避免总量掩盖新路径的错误。DNS 回切只影响后续解析，已有 HTTP/2、WebSocket、SSE 连接可能仍固定在新入口。保留双方证书、后端与配置，直到缓存过期且长连接完成排空。
 
 ## 6. 自动化迁移工具 {/* #自动化迁移工具 */}
 
-推荐使用 [ingress2gateway](https://github.com/kubernetes-sigs/ingress2gateway) 工具自动转换配置，提升效率并减少人工错误。
+[ingress2gateway](https://github.com/kubernetes-sigs/ingress2gateway) 可以按来源控制器生成候选配置。先固定工具版本，在授权环境检查 `ingress2gateway print --help`，确认输入来源、可读范围和 provider。下面是读取社区 ingress-nginx 规则的示意，不向目标集群提交对象。
 
 ```bash
-go install sigs.k8s.io/ingress2gateway@latest
-kubectl get ingress -o yaml | ingress2gateway --gateway-class-name=prod
+ingress2gateway print --providers=ingress-nginx
 ```
 
-支持注解保留、跨命名空间等高级选项，转换后需人工复核。
+将转换结果与原规则逐项对照，重点检查省略的注解、默认后端、正则路径、监听器归属和重定向。生成清单不能证明目标代理已经实现这些行为。
 
 ## 7. 迁移最佳实践与注意事项 {/* #迁移最佳实践与注意事项 */}
 
@@ -313,17 +309,17 @@ kubectl get ingress -o yaml | ingress2gateway --gateway-class-name=prod
 
 迁移过程中如遇问题，可参考以下排查建议：
 
-- Gateway 状态 NotReady：检查 GatewayClass 是否存在、控制器是否正常
+- Gateway 没有可用入口：查类的认领状态、Gateway 的 Accepted 与 Programmed、地址和各监听器条件
 - HTTPRoute 无法绑定：检查 parentRefs、命名空间权限和监听器配置
 - TLS 证书异常：检查 Secret 是否存在、证书内容有效性
 
 ## 9. 总结 {/* #总结 */}
 
-从 Ingress 迁移到 Gateway API 是提升 Kubernetes 网络治理能力的必经之路。建议结合自动化工具和分阶段策略，确保迁移过程安全、可控、可回滚。迁移后可充分利用 Gateway API 的强大能力，构建更现代、可扩展的云原生流量管理体系。
+迁移完成的依据是同一组请求在新路径上满足明确的转发、身份与故障处理要求。云上还要确认入口资源归属与删除行为，不能靠切换类名来保留原入口。
 
 ## 10. 参考资料 {/* #参考文献 */}
 
 - [Gateway API 官方文档 - gateway-api.sigs.k8s.io](https://gateway-api.sigs.k8s.io/)
-- [Migrating from Ingress - Gateway API](https://gateway-api.sigs.k8s.io/guides/migrating-from-ingress/)
+- [Ingress 迁移指南](https://gateway-api.sigs.k8s.io/guides/getting-started/migrating-from-ingress/)
 - [ingress2gateway 项目 - github.com](https://github.com/kubernetes-sigs/ingress2gateway)
 - [Gateway API 实现列表 - gateway-api.sigs.k8s.io](https://gateway-api.sigs.k8s.io/implementations/)

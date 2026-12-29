@@ -74,6 +74,45 @@ histogram_quantile(0.99,
 
 输出秒。按 verb 分组后仍需对热点 resource/subresource 下钻。该值不是“客户端 kubectl 命令总耗时”，后者可能含发现、连接、重试和多个 API 调用。直方图长尾受 bucket 边界限制，先核对实际 bucket 再选择阈值。
 
+### 2.4 同样都是 429，如何证明压力在哪个级别
+
+先按实例和请求动作定位，再看 APF（API 优先级与公平性）。下面各段是独立查询，假设已限定一个集群，采集时使用 `job="kube-apiserver"` 并保留实例标签。以目标集群实际暴露的[指标和标签](https://kubernetes.io/docs/reference/instrumentation/metrics/)为准；没有序列时先核对采集白名单、聚合与版本。
+
+```promql
+sum by (instance, verb, resource, subresource) (
+  rate(apiserver_request_total{job="kube-apiserver",code="429"}[5m])
+)
+```
+
+```promql
+sum by (instance, priority_level, flow_schema, reason) (
+  rate(apiserver_flowcontrol_rejected_requests_total{job="kube-apiserver"}[5m])
+)
+```
+
+前一组的单位是每秒返回 429 的请求数，后一组是每秒被 APF 拒绝的请求数。它们没有共同的单请求标识。不能把某个 `flow_schema` 的数直接分配给最高频资源，也不能用这两条曲线相减计算入口网关拒绝量；被入口直接挡掉的请求根本没有到 API Server。
+
+```promql
+sum by (instance, priority_level) (
+  apiserver_flowcontrol_current_executing_seats{job="kube-apiserver"}
+)
+```
+
+```promql
+sum by (instance, priority_level) (
+  apiserver_flowcontrol_current_inqueue_requests{job="kube-apiserver"}
+)
+```
+
+这两项是采样时的**席位数**和**等待请求数**，不对它们做 `rate`。并排看 `apiserver_flowcontrol_current_executing_requests`（执行请求数）、`apiserver_flowcontrol_nominal_limit_seats`（名义席位）和 `rate(apiserver_flowcontrol_dispatched_requests_total[5m])`（每秒派发数）。借用会改变实际可用量，名义上限不是硬阈值。几十毫秒的突发还可能落在两次采样之间。
+
+| 同一优先级的示例快照 | 执行请求 | 执行席位 | 等待请求 | 近 5 分钟 APF 拒绝速率 |
+| --- | ---: | ---: | ---: | ---: |
+| 实例 A | 18 | 54 | 64 | 8 次/秒 |
+| 实例 B | 20 | 20 | 0 | 0 次/秒 |
+
+A 的执行请求更少，席位却更多。下一步按 A 的 `flow_schema` 分组，结合[响应头对应的规则](../../../cloud-native/kubernetes/architecture/06-APF请求排队与并发隔离.md)和[调用方审计](../../../cloud-native/kubernetes/security/cluster/14-API审计与请求追溯.md)检查是否有更重的 LIST。这个快照支持“负载不均”，尚不能证明是哪个控制器。若排队不高、执行时间上涨，转查第 6.1 节的请求追踪。
+
 ## 3. 调度：排队与单次尝试不同
 
 | 指标 | 类型/单位 | 解释 |
@@ -175,6 +214,50 @@ groups:
 | Pending 升，调度 unschedulable 升 | 查事件、request、亲和性、拓扑和存储绑定 |
 | 队列升、处理时间长，API/etcd 正常 | 查对应控制器日志、外部依赖与 reconcile 逻辑 |
 | 所有内部指标消失但业务仍运行 | 先查采集网络/证书与控制面可达性，不能把无数据当恢复 |
+
+### 6.1 写请求用了 900 毫秒，能把它算在 etcd 头上吗
+
+先用请求动词、资源类型、范围和时间窗限定指标，再看[系统组件追踪](https://kubernetes.io/docs/concepts/cluster-administration/system-traces/)。API Server 可以为入站 HTTP 和出站 Webhook、etcd 等调用生成 Span。它向下游传播 W3C 上下文，但不直接采用不受信任的入站追踪上下文。因此客户端 Trace ID、API 审计的 auditID 和服务端 Trace ID 不是同一字段。
+
+假设同一条已采样写请求的时间轴如下，所有时间都相对于请求开始，子区间为示意：
+
+```text
+API 请求                  0 ───────────────────────────── 900 ms
+Webhook A                        180 ───────────── 680
+Webhook B                         200 ────── 500
+存储调用                                               730 ─ 770
+```
+
+两个 Webhook 的区间重叠，覆盖的墙钟时间只有 500 ms，不能把 500 与 300 直接相加。这一次记录中存储调用只占 40 ms。未解释的时间仍可能包含排队、认证鉴权、对象处理、序列化或未插桩的工作。用同一时窗的 APF 等待、Webhook 延迟及存储指标验证是否有普遍趋势，不要将不同请求的 P99 相减。
+
+**问题：** 采集器没有收到慢请求的 Span，能判断请求没进控制面吗？
+
+**答案：** 不能。核实命中的 API 副本、追踪配置、采样、导出失败和收集器丢弃。假设根采样率为每百万 1000 次，1000 次请求平均才采到一次，并不保证包含最慢的一次。用审计阶段时间和入口日志补证；避免把请求 ID 当成 Prometheus 常驻标签。
+
+### 6.2 把二十秒拆开，而不是相加四个 P99
+
+一次发布的教学时间线如下。假设主机已校时、请求与对象身份已核对，审计策略记录所需阶段。每条证据只能解释自己覆盖的区间。
+
+```text
+10:00:00  client     waiting for client-side throttling
+10:00:02  apiserver  RequestReceived    PATCH deploy/cart
+10:00:05  apiserver  ResponseComplete   200
+10:00:11  controller create replicasets/cart-b
+10:00:12  scheduler  pod cart-b-x bound
+10:00:13  kubelet    Pulling
+10:00:19  kubelet    Pulled
+10:00:20  kubelet    Started
+```
+
+前 2 秒先核对客户端令牌桶和连接耗时，集群看不到还没发出的请求。API 内的 3 秒包含多段；按匹配的流模式与优先级看 [APF](../../../cloud-native/kubernetes/architecture/06-APF请求排队与并发隔离.md) 等待分布，再看准入与存储。05 到 11 秒比较同一控制器的 `workqueue_depth`、`workqueue_queue_duration_seconds` 和重试计数；也要排除副本预算暂不允许创建。最后 6 秒明显落在拉取窗口，用 [节点指标](./12-Kubernetes节点工作负载与存储指标.md)、运行时日志和缓存命中交叉验证，不能据此说启动命令执行了 6 秒。
+
+在 Prometheus 上选含事件的窗口，先数样本再读分位值：
+
+```promql
+sum by (priority_level) (increase(apiserver_flowcontrol_request_wait_duration_seconds_count[5m]))
+```
+
+没有时间序列要核对目标、采集权限、版本和标签；有序列但计数没增长也只说明这组样本没有新观察。桶按多请求聚合，不能证明这一次请求恰好排队 3 秒。回到 [日志追踪](./13-从入口请求到容器实例与推理任务的日志追踪.md)，用请求 ID、对象 UID 和容器 ID 逐段关联；Started 仍非 Ready。
 
 ## 7. 验收题
 

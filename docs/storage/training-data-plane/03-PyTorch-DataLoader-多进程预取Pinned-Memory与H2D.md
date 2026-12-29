@@ -10,6 +10,8 @@ tags: [PyTorch, DataLoader, Pinned Memory, H2D, NUMA]
 
 ## 1. DataLoader 流水线
 
+以按下标取样、多进程并启用锁页的情形为例。`num_workers=0` 时读取与拼批在主进程执行，没有这一组跨进程队列；流式数据的样本顺序则由迭代器负责。
+
 ```text
 Main Process生成Index
 → Index Queue
@@ -52,6 +54,52 @@ global_workers = world_size × workers_per_rank
 
 然后按 `global_worker_id` 分配 Shard。否则多个 Rank/Worker 可能读取完全相同数据。
 
+### 4.1 有索引的样本：先分给进程，再派给 Worker
+
+纯数据并行下，父进程已经取得本副本的 `dp_rank` 和副本总数 `dp_size`。各副本使用相同的清单和种子，让 Sampler 先产生同一份全局顺序，再各自取一部分。不要在 Dataset 的 `__getitem__` 里再按 Worker 切一次索引。
+
+```python
+from torch.utils.data import DataLoader, DistributedSampler
+
+sampler = DistributedSampler(dataset, num_replicas=dp_size, rank=dp_rank,
+                             shuffle=True, seed=23, drop_last=False)
+loader = DataLoader(dataset, batch_size=4, sampler=sampler,
+                    num_workers=2, persistent_workers=True)
+for epoch in range(epochs):
+    sampler.set_epoch(epoch)
+    for batch in loader:
+        train_step(batch)
+```
+
+`set_epoch` 必须早于这一轮的 `iter(loader)`。否则即使 `shuffle=True`，也可能每轮都按相同顺序读取。它更新的是 Sampler，不会把主进程里改过的 Dataset 属性自动同步到常驻 Worker。如果数据增强依赖轮次，应显式传递轮次或重建相应实例。[两处丢尾参数](./02-Parquet-WebDataset-Safetensors与Dataset-Sharding.md)还会决定哪些样本真正进入模型。
+
+### 4.2 数据流：先分清单，再打开文件
+
+`IterableDataset` 的每个 Worker 都有自己的数据集实例。假设同一轮所有副本拿到**顺序相同**的 Shard 清单，Worker 数也相同。在训练进程中传入副本编号，避免在子进程内重新猜测分布式进程组。
+
+```python
+from torch.utils.data import IterableDataset, get_worker_info
+
+class ShardStream(IterableDataset):
+    def __init__(self, shards, dp_rank, dp_size, read_samples):
+        self.shards = shards
+        self.rank = dp_rank
+        self.size = dp_size
+        self.read_samples = read_samples
+
+    def __iter__(self):
+        info = get_worker_info()
+        w, n = (info.id, info.num_workers) if info else (0, 1)
+        first = self.rank * n + w
+        stride = self.size * n
+        for i in range(first, len(self.shards), stride):
+            yield from self.read_samples(self.shards[i])
+```
+
+上例中的 `read_samples` 是调用方提供的单分片读取函数。在使用 `spawn` 的环境中应让它可以被序列化。2 个副本、每个 2 个 Worker、清单序号 0 到 9，四条流分别是 `0,4,8`、`1,5,9`、`2,6`、`3,7`。`num_workers=0` 时训练进程自己充当唯一读取者。先划清单能避免每个进程都下载全部文件后才过滤。
+
+这段代码只保证**清单位置不重不漏**，不保证每个副本完成相同数量的反向传播。这里两个副本就分别拿到 6 和 4 个分片。再考虑分片长度不同，多进程流式自动拼批时 `drop_last=True` 还会对每个 Worker 的尾批生效。同步训练必须预先约定共同步数、补齐或不均匀输入处理方式；否则一边退出，另一边可能卡在下一次集合通信。见 [PyTorch 数据加载语义](https://docs.pytorch.org/docs/2.12/data.html)。
+
 ## 5. Pinned Memory 与异步 H2D
 
 Pinned Memory 不能被 OS 换出，DMA 可以直接访问。要实现重叠：
@@ -83,6 +131,10 @@ Worker CPU、内存分配、NIC/NVMe 和 GPU 应尽量位于相同 NUMA 域。�
 设 Rank 数为 R，每 Rank 有 W 个 Worker，每 Worker 预取 F 个 Batch，每 Batch 展开后约 B 字节。可用 `R × W × F × B` 估算这部分在途 Batch 的容量级别，而不是整个进程组 RSS 的精确公式；解码临时对象、主进程当前 Batch、锁页副本和缓存还会增加占用。
 
 教学条件 R=8、W=4、F=2、B=256 MiB，预取部分约为 16 GiB。把 W 从 4 提高到 16 后，该项就约为 64 GiB，尚未计算其他内存。这解释了为什么增大 Worker 后可能在主机内存或 `/dev/shm` 失败，而不是更快喂满 GPU。
+
+这里的 R 必须和预算范围一致。若 8 个进程均匀分布在两个节点，每个节点的估算是 8 GiB；若每进程独立一个 Pod，则每个 Pod 约 2 GiB。在途任务可能还没读完，进程间共享的张量也可能在多个进程 RSS 里被重复计数，因此不能把 16 GiB 直接填进每个 Pod 的 `/dev/shm`。
+
+共享内存用于进程间交换数据，锁页内存用于配合设备传输，二者都消耗主机资源但不是同一个池。先看[共享内存挂载与容器上限](./06-本地NVMe缓存小文件元数据与数据加载雪崩.md)，再看进程退出原因。若只有拉高并发才出错，固定样本与批大小，先降低预取深度，再单独改变 Worker 数；单进程对照时关闭常驻 Worker、不指定多进程预取参数。若仍在同一文件报错，应查分片完整性和解码异常。
 
 ## 9. 串行时间与流水线周期
 

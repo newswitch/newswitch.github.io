@@ -14,16 +14,27 @@ Pod 是控制面的期望状态；节点上没有一个叫“Pod”的内核进�
 
 ```text
 Scheduler 选择 Node
-→ kubelet 观察 PodSpec
-→ CRI RunPodSandbox
-→ 建立 Pod 级 Namespace/基础容器
-→ CNI 为 sandbox NetNS 配网
-→ 与卷准备等前置条件汇合（kubelet volume manager / 必要时调用 CSI）
+→ kubelet 观察已绑定的 Pod，执行节点准入
+→ kubelet SyncPod 等待所需卷准备就绪
+→ 进入容器运行时 SyncPod，比较现有状态和目标状态
+→ 需要新沙箱时：CRI RunPodSandbox，普通 Pod 由运行时调用 CNI
 → CRI CreateContainer/StartContainer
 → probes 与状态回报
 ```
 
-这是依赖关系示意，不是 kubelet 所有调用的严格串行顺序：卷准备可与其他准备工作并行，创建业务容器前需要相关前置条件就绪。并非所有卷都由 CSI 提供。不同运行时、CNI、cgroup driver 和 sandbox 实现会改变具体进程与目录，但 Linux 对象边界一致。
+以上是普通 Linux Pod 首次启动的简化路径。读 [v1.38 kubelet.go](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/kubelet/kubelet.go#L2237-L2288) 时，先区分两个同名步骤：外层 `SyncPod` 调用 `volumeManager.WaitForAttachAndMount`，等待失败就提前返回；通过这一关才调用 `containerRuntime.SyncPod`。卷管理器有独立的协调工作，等待并不表示所有存储操作都由这个函数同步执行。并非所有卷都需要 CSI。
+
+### 1.1 为什么同一个 Pod 会反复经过这条路径
+
+Pod 的期望状态与节点实际状态来自不同地方。kubelet 汇集对象更新、运行时状态等信号，按 Pod UID 将工作交给对应的 worker。一次同步完成不等于永久结束：业务容器退出、配置变化或前次挂载失败都可能带来后续同步。运行时基于已有沙箱和容器状态决定保留、停止还是新建。重复调和不能每次都再启动一个副本。
+
+| 同一 UID 的现象 | 说明 | 还不能认定 |
+|---|---|---|
+| 绑定后一直 FailedMount，还没有沙箱 | 先核对卷等待和节点插件 | CNI 拿不到 IP |
+| 有沙箱创建失败事件，内层报地址分配失败 | 本轮已进入运行时，进一步查 CNI/IPAM | 所有历史挂载一直正常 |
+| sandbox ID 不变，容器 ID 变更 | 本次可能只替换了业务容器 | 一定重做了整个 Pod 网络 |
+
+如果名字相同但 UID 变化，重新从新对象的事件开始。节点资源不足时还可能更早停在[本地拓扑准入](../../../projects/ai-cluster-internals/14-多卡模型与NUMA单域准入.md)，根本没有进入挂载和沙箱创建阶段。
 
 ## 2. Pod 中共享什么
 

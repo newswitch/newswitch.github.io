@@ -28,7 +28,7 @@ tags: [ACME, cert-manager, Vault PKI, 证书轮换, 自动化]
 
 ## 2. ACME
 
-ACME 自动化域名证书签发，常见挑战：
+ACME 自动化域名证书签发。下表是协议生态中的挑战方式；cert-manager 内置的 ACME 求解器使用 HTTP-01 和 DNS-01，不能把 TLS-ALPN-01 当作它的第三个内置选项。
 
 | 挑战 | 验证方式 | 适用边界 |
 | --- | --- | --- |
@@ -56,6 +56,55 @@ Secret: tls.crt + tls.key
 
 Issuer 是命名空间作用域，ClusterIssuer 是集群作用域；后者方便共享，也扩大误用范围，需要 RBAC 和准入策略限制。
 
+### 3.1 用一个域名跟踪一次签发
+
+下例假设平台已经配置了可用的 ACME `ClusterIssuer`，名称为 `public-acme`。域名为教学占位，真实公共签发必须使用自己控制且符合 CA 策略的域名。先核对命名空间和 `secretName`，下一篇的 Ingress 会从 `app` 引用这份证书。
+
+```yaml
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: orders-public
+  namespace: app
+spec:
+  secretName: api-tls
+  dnsNames:
+    - api.example.com
+  issuerRef:
+    name: public-acme
+    kind: ClusterIssuer
+    group: cert-manager.io
+  privateKey:
+    rotationPolicy: Always
+  renewBeforePercentage: 30
+```
+
+这里有三种不同的东西：ACME 账户密钥代表向 CA 发起申请的账户；HTTP 路由或 DNS TXT 记录证明对域名的控制；最终的 `api-tls` 保存业务端出示的证书和配套私钥。DNS 服务的 API 凭据也不是这三者中的任何一个。
+
+[Certificate 的字段说明](https://cert-manager.io/docs/usage/certificate/)指出，cert-manager 从 v1.18.0 起把 `rotationPolicy` 的默认值从 `Never` 改为 `Always`。显式声明可减少升级歧义。`Always` 表示重新签发时生成新私钥，并等待正确签发后再覆盖目标 Secret 的密钥；不是每次协调都换一次，也不会自动替服务进程重新加载。
+
+### 3.2 证书没发下来，先看停在哪个对象
+
+```bash
+kubectl get clusterissuer public-acme
+kubectl -n app get certificates.cert-manager.io orders-public -o custom-columns='NAME:.metadata.name,SECRET:.spec.secretName,REV:.status.revision,END:.status.notAfter,RENEW:.status.renewalTime'
+kubectl -n app get certificaterequests.cert-manager.io
+kubectl -n app get orders.acme.cert-manager.io
+kubectl -n app get challenges.acme.cert-manager.io -o custom-columns='NAME:.metadata.name,DNS:.spec.dnsName,TYPE:.spec.type,PRESENTED:.status.presented,STATE:.status.state'
+```
+
+先按名称、所有者引用、修订号和时间关联同一次申请，再查看目标对象的条件与事件。不要把旧订单、其他域名的挑战或已清理的历史对象当作这次续签的结果。
+
+| 最近可确认的进度 | 下一步查什么 |
+|---|---|
+| Certificate 存在，没有新申请 | 是否已到 `renewalTime`、是否有失败退避、控制器是否工作；正常等待也可能没有新对象 |
+| CertificateRequest 已产生 | 检查是否已获审批、签发者是否就绪；非 ACME 签发不要求出现 Order |
+| ACME Order 待验证 | 找到对应域名的 Challenge；一个证书可以覆盖多个名称，不能只查其中一个 |
+| `presented=true` 但长时间 `pending` | 已尝试发布验证材料，不等于 CA 已验证。按原因区分控制器自检和 CA 验证 |
+| 已签发但入口还在用旧证书 | 查目标 Secret、监听器引用、加载状态和客户端实际到达的地址 |
+
+按[挑战排障说明](https://cert-manager.io/docs/troubleshooting/acme/)，HTTP-01 应核对挑战的**精确路径**是否到达求解器，而非看首页是否 200。DNS-01 要核对正确的权威区域、委派与 TXT 可见性；集群内解析和外部公共解析可能不同。自动授权若已复用，也不必强求每次都出现新的在途 Challenge。ACK 还有[首次签发与监听配置相互等待的情形](../../../../cloud-native/public-cloud/alibaba-cloud/ack/02-从ACK手册到自建集群.md)。
+
 ## 4. Vault PKI
 
 Vault PKI 适合内部证书：
@@ -79,6 +128,18 @@ R 必须大于：控制器重试 + CA 故障 + 分发 + 加载 + 验证 + 人工
 
 短证书降低泄露后的最长有效时间，但提高 CA、控制器和分发链的可用性要求。不能只追求更短 TTL 而没有容量和故障演练。
 
+### 5.1 申请 90 天，实际只发 30 天，哪天开始续
+
+若没有额外续期窗口限制，cert-manager 默认按实际有效期约走过三分之二计算。上例改成 `renewBeforePercentage: 30`，即预留实际有效期的 30%。假设签发者只给 30 天：
+
+```text
+实际有效期：30 天
+预留窗口：30 × 30% = 9 天
+计划续期：从 notBefore 起约第 21 天（notAfter 往前推 9 天）
+```
+
+这不是从 Secret 写入时间起算。若链路需要 2 天修复、1 天分发和 1 天验证，示例尚余 5 天缓冲；若把固定 `renewBefore` 设得接近实际寿命，刚拿到的证书就可能又进入续期窗口。固定时长与百分比选一种，核对已安装 CRD 支持的字段，以及实际 `status.renewalTime`。计划时间不是切换完成时间。
+
 ## 6. 安全轮换顺序
 
 同一 CA 下叶子证书轮换：
@@ -92,7 +153,7 @@ R 必须大于：控制器重试 + CA 故障 + 分发 + 加载 + 验证 + 人工
 → 清理旧私钥
 ```
 
-根/中间 CA 轮换需要先扩大验证端信任，再切换签发端，最后移除旧信任。顺序反了会造成全量 `unknown ca`。
+更换信任根时，先让验证端接受新旧两条链，再切签发和终止进程，最后移除旧信任。仅轮换中间 CA 且可信根不变时，应先核对完整中间链和是否存在固定证书的客户端。[CA Issuer 的限制](https://cert-manager.io/docs/configuration/ca/)也值得单独看：更换签发 CA 所在 Secret 并不会自动重签全部已发叶证书，CA 自身的到期、替换和叶证书重签需要另外安排。
 
 ## 7. 监控
 

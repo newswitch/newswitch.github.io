@@ -28,16 +28,18 @@ Pod Pending
 
 ## 2. 查看 Pod 状态
 
+本文所有命令中的 `demo`、`infer-a`、`gpu-a`、组件 Pod 名、队列等均为示意值，请替换为实际查询对象。Pod 还未绑定时，`gpu-a` 是候选节点，不是已经选定的节点。
+
 ```bash
-NS=<命名空间>
-POD=<Pod名称>
+NS=demo
+POD=infer-a
 
 kubectl get pod "$POD" -n "$NS" -o wide
 kubectl get pod "$POD" -n "$NS" \
   -o jsonpath='{.spec.nodeName}{"\n"}'
 ```
 
-`nodeName` 空 → 尚未调度；有值 → 已调度但容器未起来。
+`nodeName` 为空，先查调度门控、调度事件和其他约束；有值只说明已指定节点，也可能是直接设置的。不能仅凭这个字段证明 kubelet 已准入或 GPU 已交付。
 
 ## 3. 查看 Events
 
@@ -48,6 +50,20 @@ kubectl events -n "$NS" --for pod/"$POD" --types=Warning,Normal
 ```
 
 常见：`FailedScheduling`、`Insufficient nvidia.com/gpu`、`Insufficient cpu/memory`、亲和/污点不匹配、`unbound immediate PersistentVolumeClaims`、`FailedCreatePodSandBox`、`ErrImagePull` / `ImagePullBackOff`。
+
+### 3.1 哪一层写下了失败
+
+以下是三个不同 Pod 的简化快照。不要把同名 Pod 重建前后的事件拼成一条时间线。
+
+```text
+A  node=-      PodScheduled=False  FailedScheduling  Insufficient nvidia.com/gpu
+B  node=gpu-a  phase=Failed        TopologyAffinityError
+C  node=gpu-b  phase=Pending       app.waiting=ContainerCreating
+```
+
+- A：调度器未找到满足条件的节点。先确认请求的资源名和每个候选节点的有效余量，不要从总空闲显存倒算能否调度。
+- B：节点侧已经拒绝准入，Pod 甚至可能不再是 Pending。对照[NUMA 约束](../scheduling/12-GPU%20集群拓扑感知调度.md)和上层控制器新建的 Pod UID，不能期待原对象继续排队。
+- C：这个等待原因不能区分卷、网络和设备。若有 DRA 请求，先对照[分配、准备与运行时事件](../dra/02-DRA%20集群安装与设备分配实践（v1.34+）.md)；普通插件则查设备选择、Allocate 返回和运行时错误。
 
 ## 4. 检查 GPU 资源声明
 
@@ -71,31 +87,27 @@ resources:
 kubectl get nodes \
   -o custom-columns='节点:.metadata.name,GPU容量:.status.capacity.nvidia\.com/gpu,GPU可分配:.status.allocatable.nvidia\.com/gpu'
 
-NODE=<GPU节点>
+NODE=gpu-a
 kubectl describe node "$NODE"
 ```
 
-关注 Capacity / Allocatable / Allocated resources。物理有卡但无 `nvidia.com/gpu` 时，查：驱动、Container Toolkit、Device Plugin、GPU Operator、kubelet。
+先区分资源键缺失、键存在但为零、总量正常却没有余量。节点可能发布的是 MIG、共享资源或 DRA 库存。确认预期为传统整卡后，再查驱动、插件覆盖范围、注册与健康上报。见[四卡节点的可分配量变化](../../../cloud-native/kubernetes/ai-native/12-设备插件.md)。
 
 ## 6. 确认 GPU 是否已分完
 
 ```bash
 kubectl describe node "$NODE"
 
-kubectl get pods -A -o json | jq -r '
-.items[]
-| select(
-    [.spec.containers[].resources.limits["nvidia.com/gpu"] // 0]
-    | add > 0
-  )
-| [
-    .metadata.namespace,
-    .metadata.name,
-    .spec.nodeName,
-    ([.spec.containers[].resources.limits["nvidia.com/gpu"] // 0] | add)
-  ]
-| @tsv
-'
+key=nvidia.com/gpu
+kubectl get pods -A --field-selector "spec.nodeName=$NODE" -o json |
+  jq -r --arg key "$key" '
+  .items[]
+  | select(.status.phase != "Failed" and .status.phase != "Succeeded")
+  | . as $pod
+  | .spec.containers[]
+  | (.resources.requests[$key] // .resources.limits[$key] // "0") as $q
+  | select($q != "0")
+  | [$pod.metadata.namespace,$pod.metadata.name,.name,$q] | @tsv'
 
 # 无 jq 时
 kubectl describe node "$NODE" | sed -n '/Allocated resources:/,/Events:/p'
@@ -103,11 +115,17 @@ kubectl describe node "$NODE" | sed -n '/Allocated resources:/,/Events:/p'
 
 事件 `Insufficient nvidia.com/gpu` 表示可分配不足，**不一定是** Device Plugin 故障。
 
+### 6.1 为什么过滤了节点仍不宜直接求和
+
+上面的明细只列普通应用容器，适合找到大户，不是调度器的完整资源核算。假设一个普通初始化容器申请 2 张整卡，完成后退出，随后主容器要 1 张。没有常驻初始化容器、其他资源变更或额外开销时，同一资源的有效请求取初始化峰值与并行应用之和的较大值，即 2；不是 3，也不是上面明细里的 1。初始化完成并不会让调度器把该 Pod 的有效请求自动改为 1。
+
+若存在可重启的常驻初始化容器，还要计算它与各后继阶段的重叠。终止中的 Pod、调度器已假定但 API 尚未反映的分配，也可能使快照偏离实际判断。对照 [资源管理](https://kubernetes.io/docs/concepts/resource-management/effective-pod-requests-limits/)、节点汇总与事件；DRA 的显式 Claim 要另查，不能从上述列表推断空闲数。
+
 ## 7. 检查 Device Plugin
 
 ```bash
 kubectl get pods -A -o wide | grep -Ei 'nvidia-device-plugin|gpu-operator'
-kubectl logs -n <命名空间> <device-plugin-pod> --tail=300
+kubectl logs -n gpu-system device-plugin-example --tail=300
 kubectl get daemonset -A | grep -i nvidia
 ```
 
@@ -160,7 +178,7 @@ GPU 空闲 ≠ 节点一定可调度。看 Pod 的 CPU/内存请求与节点剩�
 
 ```bash
 kubectl get pvc -n "$NS"
-kubectl describe pvc <PVC名称> -n "$NS"
+kubectl describe pvc model-data -n "$NS"
 ```
 
 `unbound immediate PersistentVolumeClaims` → 先修 PVC。
@@ -177,8 +195,8 @@ kubectl get pod "$POD" -n "$NS" \
 ```bash
 kubectl get podgroup -A
 kubectl get queue
-kubectl describe podgroup <名称> -n "$NS"
-kubectl describe queue <队列名称>
+kubectl describe podgroup train-group -n "$NS"
+kubectl describe queue training
 ```
 
 关注：队列资源、`minMember` / Gang、队列是否关闭、优先级与抢占。见：[Volcano GPU 调度器入门](../scheduling/04-Volcano%20GPU%20调度器入门.md)。
@@ -193,11 +211,22 @@ journalctl -u containerd -n 300 --no-pager
 
 常见：镜像拉取失败、NVIDIA Runtime 未配置、`FailedCreatePodSandBox`、CNI / PVC / 设备挂载失败。链路：[Pod 如何使用上 GPU](../device-management/03-Pod如何使用上GPU：Device%20Plugin与Container%20Toolkit.md)。
 
+### 13.1 已绑定但应用没启动，先认报错组件
+
+| 事件或状态 | 优先确认 | 不要误判为 |
+| --- | --- | --- |
+| 调度器报 `Insufficient nvidia.com/gpu` | 可分配数量、已有请求和候选节点 | 应用分配显存失败 |
+| kubelet 报 `TopologyAffinityError` | 各域 CPU、设备、内存和大页的共同候选 | GPU 驱动一定坏了 |
+| kubelet 报 `SMTAlignmentError` | 完整物理核策略、独占请求和兄弟线程 | 缺少 GPU 配额 |
+| 应用日志里出现 CUDA OOM | 模型、批次、缓存和设备实际使用 | 调度器拒绝创建 Pod |
+
+节点侧拒绝有时会直接留下 Failed 实例，控制器随后创建新 UID。看板若只筛 Pending，就会漏掉这条线索。按[同一 UID 的准入事件](../../../cloud-native/kubernetes/scheduling/16-从节点绑定到NUMA拓扑准入.md)复核，再用[设备 ID 与拓扑信息](../../../cloud-native/kubernetes/ai-native/12-设备插件.md)校验实际卡。
+
 ## 14. 一键采集
 
 ```bash
-NS=<命名空间>
-POD=<Pod名称>
+NS=demo
+POD=infer-a
 
 echo "=== POD ==="
 kubectl get pod "$POD" -n "$NS" -o wide

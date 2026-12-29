@@ -8,15 +8,17 @@ tags: [Kubernetes, 安全, PartII, 学习路线]
 
 # TLS Bootstrap
 
-> TLS Bootstrap 为 Kubernetes 节点自动化证书管理提供了安全、高效的解决方案，是大规模集群安全运维的基础能力。
+节点第一次加入集群时还没有节点证书。谁允许它申请第一张？拿到后，为什么不需要一直保留最初的令牌？
 
 ## 1. 概述 {/* #概述 */}
 
-本文档详细介绍如何为 kubelet 设置 TLS 客户端证书引导（bootstrap）功能。
+把引导过程拆成三次不同的判断：
 
-TLS Bootstrap 是 Kubernetes 1.4 引入的重要安全特性，它提供了一个从集群级证书颁发机构（CA）自动请求证书的 API。该功能主要为 kubelet 提供 TLS 客户端证书的自动化管理能力，大大简化了大规模集群的证书管理工作。
+1. **节点验证入口。** 先用可信渠道交付的 CA 信息确认 API Server 身份，不能只相信 DNS 解析出来的地址。
+2. **入口识别申请者。** 临时凭据让 kubelet 以引导身份提交证书签名请求（CSR）。私钥留在节点上，CSR 携带公钥与申请的身份。
+3. **集群授予长期身份。** 审批者判断能否申请，签发者按策略签名。kubelet 保存证书，之后使用 `system:node:节点名` 身份访问 API，并在到期前申请下一张。
 
-在实际部署中，TLS Bootstrap 涉及 kube-apiserver、kube-controller-manager 和 kubelet 的多组件协同配置。下面将分步骤详细说明。
+典型反例：节点已经正常运行，最初的 Bootstrap Token 昨天过期。只要有效的客户端证书及续期链路仍在，不能据此认定节点今天的故障由令牌过期造成。
 
 ## 2. kube-apiserver 配置 {/* #kube-apiserver-配置 */}
 
@@ -24,40 +26,19 @@ TLS Bootstrap 是 Kubernetes 1.4 引入的重要安全特性，它提供了一�
 
 ### 2.1 Token 认证配置 {/* #token-认证配置 */}
 
-首先需要配置 bootstrap token 文件，该文件包含分配给 kubelet 特定 bootstrap 组的认证令牌。
+以下按 kubeadm 常见的 [Bootstrap Token](https://kubernetes.io/docs/reference/access-authn-authz/bootstrap-tokens/) 机制理解。静态 CSV 文件配 `--token-auth-file` 是另一种认证器，不具有相同的过期和清理机制。
 
 #### 2.1.1 生成 Bootstrap Token {/* #生成-bootstrap-token */}
 
-Token 应具有足够的随机性（至少 128 位熵）。推荐使用以下命令生成：
-
-```bash
-head -c 16 /dev/urandom | od -An -t x | tr -d ' '
-```
-
-生成的 token 示例：`02b50b05283e98dd0fd71db496ef01e8`
+`kubeadm token generate` 只在本地生成符合格式的值；`kubeadm token create` 才向集群注册令牌。两者都会输出敏感材料。需要了解参数时先看 `kubeadm token create --help`，不要把实际输出放入日志、聊天记录或文章。
 
 #### 2.1.2 Token 文件格式 {/* #token-文件格式 */}
 
-创建 token 文件，格式如下：
-
-```text
-02b50b05283e98dd0fd71db496ef01e8,kubelet-bootstrap,10001,"system:kubelet-bootstrap"
-```
-
-文件格式说明：
-
-- 第一列：token 值
-- 第二列：用户名
-- 第三列：用户 ID
-- 第四列：组名（多个组时需要用引号）
+节点引导配置中的令牌由 6 位 ID、一个点和 16 位秘密值组成，字符为小写字母和数字。服务端在 `kube-system` 中查找名为 `bootstrap-token-<id>`、类型为 `bootstrap.kubernetes.io/token` 的 Secret。ID 是索引，不是凭据本身。
 
 #### 2.1.3 启用 Token 认证 {/* #启用-token-认证 */}
 
-在 kube-apiserver 启动参数中添加：
-
-```bash
---token-auth-file=/path/to/token-file
-```
+API Server 开启 `--enable-bootstrap-token-auth=true` 后，还要检查 Secret 是否允许认证、是否过期。认证成功的身份形如 `system:bootstrap:abcdef`，属于 `system:bootstrappers` 及配置的额外组。请求返回 401 时先确认凭据；若已识别为该用户却被拒绝创建 CSR，优先核对授权。
 
 ### 2.2 客户端证书 CA 配置 {/* #客户端证书-ca-配置 */}
 
@@ -82,97 +63,35 @@ Controller Manager 负责证书的签发，需要配置 CA 证书和私钥：
 
 ### 3.2 CSR 审批控制器 {/* #csr-审批控制器 */}
 
-从 Kubernetes 1.7 开始，内置的 `csrapproving` 控制器默认启用，替代了实验性的"组自动批准"控制器。
-
-控制器将 CSR 分为三种类型：
-
-1. **nodeclient**：节点客户端认证请求（`O=system:nodes`，`CN=system:node:<node-name>`）
-2. **selfnodeclient**：节点更新自身客户端证书
-3. **selfnodeserver**：节点更新服务端证书（需要启用 feature gate）
+内置审批控制器识别符合条件的 kubelet 客户端请求，再通过授权检查区分首次申请（`nodeclient`）和节点为自身续期（`selfnodeclient`）。审批器不持有签发私钥也能做决定；签发器仍需独立验证请求格式、用途并具备签名能力。
 
 #### 3.2.1 启用服务端证书轮转 {/* #启用服务端证书轮转 */}
 
-如需支持 kubelet 服务端证书自动轮转，需在 controller-manager 启动参数中启用相关特性：
-
-```bash
---feature-gates=RotateKubeletServerCertificate=true
-```
+kubelet 开启 `serverTLSBootstrap` 后会请求 `kubernetes.io/kubelet-serving` 证书。默认审批器**不会因为请求来自节点就自动批准**。人工或专门的审批控制器必须独立核对节点身份、登记的主机名与 IP、用途等，防止一个节点申请另一个节点的地址。仅增加一个名叫 `selfnodeserver` 的 RBAC 规则不会实现这个验证器。
 
 ### 3.3 RBAC 权限配置 {/* #rbac-权限配置 */}
 
-为保证 CSR 能被自动审批，需配置相应的 ClusterRole 和 ClusterRoleBinding。
-
 #### 3.3.1 创建 ClusterRole {/* #创建-clusterrole */}
 
-以下为审批不同类型 CSR 的 ClusterRole 定义示例：
+常见安装已有默认角色。先检查对象，避免重复创建或放大权限：
 
-```yaml
-# 审批节点客户端证书请求
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: approve-node-client-csr
-rules:
-- apiGroups: ["certificates.k8s.io"]
-  resources: ["certificatesigningrequests/nodeclient"]
-  verbs: ["create"]
----
-# 审批节点客户端证书续期
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: approve-node-client-renewal-csr
-rules:
-- apiGroups: ["certificates.k8s.io"]
-  resources: ["certificatesigningrequests/selfnodeclient"]
-  verbs: ["create"]
----
-# 审批节点服务端证书续期
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: approve-node-server-renewal-csr
-rules:
-- apiGroups: ["certificates.k8s.io"]
-  resources: ["certificatesigningrequests/selfnodeserver"]
-  verbs: ["create"]
+```bash
+kubectl get clusterrole system:node-bootstrapper -o yaml
+kubectl get clusterrole system:certificates.k8s.io:certificatesigningrequests:nodeclient -o yaml
+kubectl get clusterrole system:certificates.k8s.io:certificatesigningrequests:selfnodeclient -o yaml
 ```
+
+第一类用于引导身份请求、读取 CSR；后两类供审批控制器检查首签和续签资格。能提交申请、符合自动审批条件、可以直接批准他人申请是三种不同权限。
 
 #### 3.3.2 创建 ClusterRoleBinding {/* #创建-clusterrolebinding */}
 
-为 bootstrap 组和节点组授予自动审批权限：
+核对绑定的主体与角色：首签限定受信的引导子组，续签则核对节点组与自身身份的匹配。不要让所有已认证用户都具备引导资格。
 
-```yaml
-# 为 kubelet-bootstrap 组自动审批 CSR
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: auto-approve-csrs-for-group
-subjects:
-- kind: Group
-  name: system:kubelet-bootstrap
-  apiGroup: rbac.authorization.k8s.io
-roleRef:
-  kind: ClusterRole
-  name: approve-node-client-csr
-  apiGroup: rbac.authorization.k8s.io
+```bash
+kubectl get clusterrolebinding -o custom-columns='BINDING:.metadata.name,ROLE:.roleRef.name,SUBJECTS:.subjects[*].name'
 ```
 
-```yaml
-# 为节点续期授予权限
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: auto-approve-renewals-for-nodes
-subjects:
-- kind: Group
-  name: system:nodes
-  apiGroup: rbac.authorization.k8s.io
-roleRef:
-  kind: ClusterRole
-  name: approve-node-client-renewal-csr
-  apiGroup: rbac.authorization.k8s.io
-```
+若能看到首张 CSR 但始终 Pending，说明至少那次创建通过了认证和创建授权。继续对照实际请求中的组、签发者、审批器日志；重新生成 Token 不能补出缺少的角色绑定。
 
 ## 4. kubelet 配置 {/* #kubelet-配置 */}
 
@@ -180,85 +99,51 @@ kubelet 作为节点代理，需要正确配置 bootstrap kubeconfig 及相关�
 
 ### 4.1 创建 Bootstrap Kubeconfig {/* #创建-bootstrap-kubeconfig */}
 
-使用 kubectl 创建 bootstrap kubeconfig 文件：
-
-```bash
-# 设置集群信息
-kubectl config set-cluster kubernetes \
-  --certificate-authority=/etc/kubernetes/pki/ca.crt \
-  --embed-certs=true \
-  --server=https://k8s-api:6443 \
-  --kubeconfig=bootstrap.kubeconfig
-
-# 设置认证信息
-kubectl config set-credentials kubelet-bootstrap \
-  --token=${BOOTSTRAP_TOKEN} \
-  --kubeconfig=bootstrap.kubeconfig
-
-# 设置上下文
-kubectl config set-context default \
-  --cluster=kubernetes \
-  --user=kubelet-bootstrap \
-  --kubeconfig=bootstrap.kubeconfig
-
-# 使用默认上下文
-kubectl config use-context default --kubeconfig=bootstrap.kubeconfig
-```
+由受信的节点安装流程把 API 地址、可信 CA 和限时凭据写入受保护的引导文件。正式 kubeconfig 与引导文件分开，前者指向节点自身证书和私钥。不要把已入群节点的私钥复制到新机器，也不要把令牌作为明文命令行参数留在进程列表里。
 
 ### 4.2 kubelet 启动参数 {/* #kubelet-启动参数 */}
 
-配置 kubelet 启动参数，启用自动证书轮转：
+在服务单元和启动日志中确认 `--bootstrap-kubeconfig`、`--kubeconfig`、`--cert-dir`、`--config` 的实际路径。前两项指向身份文件，最后一项指向运行参数。下面是 [KubeletConfiguration](https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/) 片段，假定已经有服务端证书审批方案：
 
-```bash
---bootstrap-kubeconfig="/path/to/bootstrap.kubeconfig"
---kubeconfig="/var/lib/kubelet/kubeconfig"
---cert-dir="/var/lib/kubelet/pki"
---rotate-certificates=true
---rotate-server-certificates=true
+```yaml
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+rotateCertificates: true
+serverTLSBootstrap: true
 ```
 
-参数说明：
-
-- `--bootstrap-kubeconfig`：bootstrap kubeconfig 文件路径
-- `--kubeconfig`：生成的 kubeconfig 文件路径
-- `--cert-dir`：证书存放目录
-- `--rotate-certificates`：启用客户端证书自动轮转
-- `--rotate-server-certificates`：启用服务端证书自动轮转
+| 连接 | 谁出示这里讨论的证书 | 开关和观察点 |
+|---|---|---|
+| kubelet → API Server | kubelet 作为客户端，更新 Node 和 Lease | `rotateCertificates`，客户端 CSR 与本地轮换文件 |
+| API Server → kubelet | kubelet 作为 HTTPS 服务端，为日志等请求提供端点 | `serverTLSBootstrap`，服务端 CSR、CA 和实际访问地址的 SAN |
 
 ### 4.3 证书轮转功能 {/* #证书轮转功能 */}
 
-现代 Kubernetes 版本中，证书轮转功能已经稳定，不再需要 feature gate：
+[客户端轮换](https://kubernetes.io/docs/tasks/tls/certificate-rotation/)通常在证书有效期还剩 30% 到 10% 之间发起，按实际签发的时长计算。若证书有效期为 100 天，约在使用第 70 至 90 天间开始申请，而不是固定在到期前一天。短有效期能缩短凭据暴露窗口，也会缩短排查签发链故障的时间。
 
-- **客户端证书轮转**：kubelet 会在证书即将过期时自动创建新的 CSR 请求续期
-- **服务端证书轮转**：kubelet 可以自动更新用于对外提供服务的 TLS 证书
+```bash
+sudo journalctl -u kubelet --since '-30 min' --no-pager
+sudo readlink -f /var/lib/kubelet/pki/kubelet-client-current.pem
+sudo openssl x509 -in /var/lib/kubelet/pki/kubelet-client-current.pem \
+  -noout -subject -issuer -serial -dates
+```
+
+路径按 kubeadm 常见布局举例。先核实 kubelet 正式配置实际引用的是轮换文件还是旧的内嵌证书。即使新文件已经生成，也不能从软链接单独断定当前连接使用了它。
 
 ## 5. 手动管理 CSR {/* #手动管理-csr */}
 
-在自动化流程之外，管理员也可以手动管理证书签名请求（CSR）。
-
 ### 5.1 查看证书请求 {/* #查看证书请求 */}
 
-以下命令可用于查看和审查 CSR：
-
 ```bash
-# 列出所有 CSR
-kubectl get csr
-
-# 查看特定 CSR 详情
-kubectl describe csr <csr-name>
+kubectl get csr -o custom-columns='NAME:.metadata.name,USER:.spec.username,SIGNER:.spec.signerName,STATE:.status.conditions[*].type'
+kubectl get lease -n kube-node-lease worker-a -o jsonpath='{.spec.renewTime}{"\n"}'
 ```
+
+例如 Lease 持续刷新，但 `kubectl logs` 明确报节点 IP 不在证书 SAN 中。前者是节点主动向外写，后者需要控制面回连。在启用后端证书校验的环境里，核对 API Server 访问的是哪个 Node 地址、该端口实际提供的证书及其信任链。若返回的是 403，应转查请求者读取 `pods/log` 的权限和[节点端认证授权](https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/)，不能把每个错误都归到续期。
 
 ### 5.2 手动审批证书 {/* #手动审批证书 */}
 
-如需手动批准或拒绝证书请求，可使用如下命令：
-
-```bash
-# 批准证书请求
-kubectl certificate approve <csr-name>
-
-# 拒绝证书请求
-kubectl certificate deny <csr-name>
-```
+按[管理集群中的 TLS](./05-管理集群中的TLS.md)解码请求。若登记地址只有 `192.0.2.11`，申请却额外包含 `192.0.2.12`，先核对地址变更记录和可信资产源。仅凭 CSR 自报的节点名、处于 Pending 的时长或申请人的组名都不应批准。
 
 ## 6. 最佳实践 {/* #最佳实践 */}
 
@@ -269,7 +154,7 @@ kubectl certificate deny <csr-name>
 | 安全性       | 定期轮转 bootstrap token，不同环境使用不同 token    | —                     |
 | 监控         | 监控 CSR 请求和证书过期情况                        | Prometheus、Alertmanager |
 | 自动化       | 使用自动审批控制器，减少手动操作                    | 内置 csrapproving 控制器 |
-| 备份         | 定期备份 CA 证书和私钥                              | etcd、离线存储         |
+| 备份 | 在独立受控环境保护签发密钥，验证恢复授权 | etcd 快照不等于控制面 PKI 文件备份 |
 | 权限控制     | 严格控制能审批 CSR 的用户和服务账号权限             | RBAC                  |
 
 ## 7. 总结 {/* #总结 */}
@@ -278,6 +163,6 @@ kubectl certificate deny <csr-name>
 
 ## 8. 参考资料 {/* #参考文献 */}
 
-- [TLS Bootstrapping for Kubelet - kubernetes.io](https://kubernetes.io/docs/reference/command-line-tools-reference/kubelet-tls-bootstrapping/)
+- [TLS Bootstrapping for Kubelet](https://kubernetes.io/docs/reference/access-authn-authz/kubelet-tls-bootstrapping/)
 - [Certificates API - kubernetes.io](https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/)
 - [Kubernetes RBAC - kubernetes.io](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)

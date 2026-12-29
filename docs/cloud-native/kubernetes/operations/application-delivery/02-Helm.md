@@ -24,7 +24,7 @@ Helm 提供了如下核心能力：
 
 - Chart 打包机制：将一组 Kubernetes 资源定义封装为 Chart。
 - 模板渲染系统：支持参数化配置，灵活适配不同环境。
-- Release 生命周期管理：记录部署历史，支持轻松回滚。
+- Release 生命周期管理：记录发布历史，在资源与数据兼容的前提下可回退版本。
 
 > Helm 3 版本移除了 Tiller（集群端服务），实现完全客户端化，提升了安全性与易用性。
 
@@ -44,9 +44,7 @@ flowchart LR
     A -->|helm install / upgrade / rollback| D
 ```
 
-![Helm 工作流程](/images/k8s/devops/helm/5ad0d144f9af089fd14a99c2442dffce.svg)
-
-当执行 `helm install` 时，CLI 会从仓库下载 Chart，使用 values.yaml 参数进行模板渲染，并通过 Kubernetes API 创建资源对象。
+安装时，CLI 可以从仓库取包或读取本地目录，将参数与模板渲染成清单，通过 Kubernetes API 创建资源。后续副本如何补齐由对应控制器负责，Helm 本身不在集群里持续监听。
 
 ## 3. Helm 的基本概念 {/* #helm-的基本概念 */}
 
@@ -63,31 +61,16 @@ flowchart LR
 
 ## 4. Helm 基本命令示例 {/* #helm-基本命令示例 */}
 
-以下命令展示了 Helm 的常用操作流程。每条命令前建议先阅读官方文档，确保参数含义准确。
+假设已有一个本地包 `./db-operator`，并且在 `db-system` 有一个名为 `db-controller` 的 Helm Release。先分清“手里的包”和“已经发布的记录”。
 
 ```bash
-# 添加官方仓库
-helm repo add bitnami https://charts.bitnami.com/bitnami
-helm repo update
-
-# 搜索应用
-helm search repo mysql
-
-# 安装应用
-helm install mydb bitnami/mysql --set auth.rootPassword=secret123
-
-# 查看安装状态
-helm list
-
-# 升级应用
-helm upgrade mydb bitnami/mysql --set image.tag=8.4
-
-# 回滚版本
-helm rollback mydb 1
-
-# 删除应用
-helm uninstall mydb
+helm show chart ./db-operator
+helm show crds ./db-operator
+helm history db-controller -n db-system
+helm status db-controller -n db-system
 ```
+
+前两条读本地包，后两条依赖当前集群上下文和权限。若包里显示 2.0 而发布记录仍是 1.8，可能只是下载了新版。即使版本相同，也还需比较实际参数、渲染清单与运行中的镜像。完整命令见[Helm 命令详解](../../commands/07-helm命令详解.md)。
 
 ## 5. Helm Chart 结构示例 {/* #helm-chart-结构示例 */}
 
@@ -97,6 +80,8 @@ helm uninstall mydb
 mychart/
 ├── Chart.yaml
 ├── values.yaml
+├── crds/
+│   └── databases.yaml
 ├── templates/
 │   ├── deployment.yaml
 │   ├── service.yaml
@@ -104,25 +89,27 @@ mychart/
 └── charts/
 ```
 
-其中 `_helpers.tpl` 文件可定义通用模板函数，供其他模板复用。
+其中 `_helpers.tpl` 用于复用模板逻辑。`crds/` 则不同：[此目录中的 CRD](https://helm.sh/docs/chart_best_practices/custom_resource_definitions/)不经过普通模板渲染，安装时先处理，遇到已有定义会跳过。常规升级与卸载不替你升级或删除这里的 CRD。一个定义可能服务多个命名空间的多个实例，不能让其中一次发布隐式重置所有实例的接口。
+
+这条规则不能直接套给 `templates/` 中渲染的 CRD、Operator 自行安装的对象或由独立工具管理的定义。先找实际安装路径，再确定升级责任。
 
 ## 6. Helm 模板渲染机制 {/* #helm-模板渲染机制 */}
 
 Helm 使用 Go Template 语法，通过 `{{ }}` 表达式实现动态变量替换。如下示例展示了 ConfigMap 的模板写法：
 
-```yaml
+```text
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: {{ .Release.Name }}-config
 data:
-  app_env: {{ .Values.env }}
+  app_env: {{ .Values.env | quote }}
 ```
 
 你可以使用如下命令在本地渲染并查看结果：
 
 ```bash
-helm template mychart/ --values values.yaml
+helm template demo ./mychart --set-string env=dev
 ```
 
 > `.Values` 代表来自 values.yaml 的配置，`.Release` 则是 Helm 内部的上下文对象。
@@ -164,15 +151,13 @@ Helm 常被集成到 GitOps 工具链（如 Argo CD、FluxCD）中，实现声�
 
 ```mermaid
 flowchart TD
-    A[Git Repository<br/>Helm Charts + Values] --> B[GitOps Controller<br/>Argo CD / Flux]
+    A[Git 中的 Chart 和参数] --> B[GitOps 控制器]
     B --> C[Kubernetes Cluster]
     C --> D[Deployed Application]
     D -->|状态反馈| B
 ```
 
-![Helm 与 GitOps 集成流程](/images/k8s/devops/helm/f7f07d9b972af229101c9aa443d67fb3.svg)
-
-在该模式下，Helm 负责打包与模板化，GitOps 控制器负责同步与回滚，发布过程完全可追溯。
+若工具仅调用 Helm 渲染清单，再自己负责同步，集群里就不一定有对应的 Helm Release。这时应追踪 Git 修订和同步状态。若工具实际执行了 Helm 安装，还要核查发行历史。只改集群里的对象而没改期望来源，下一次同步可能重新覆盖它。
 
 ## 9. 总结 {/* #总结 */}
 

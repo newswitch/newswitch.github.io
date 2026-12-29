@@ -12,7 +12,7 @@ tags: [Kubernetes, kubectl, containerd, CRI, OCI, 命令参考, SRE]
 
 ## 1. 版本基线
 
-文章以 Kubernetes **v1.36**、Helm **v4**、CRI v1 和 containerd 2.x 文档为基线。生产集群可能使用更早版本，必须先确认：
+本参考库原有示例以 Kubernetes v1.36、Helm v4、CRI v1 和 containerd 2.x 为起点。新增的 kubectl 参数对照按 [v1.38 命令参考](https://kubernetes.io/docs/reference/kubectl/)核对。客户端决定参数是否可解析，集群版本和插件决定 API 与行为是否可用。例如 `autoscale --cpu=80%` 与旧示例 `--cpu-percent=80` 是不同版本的参数写法，不能照搬。先确认：
 
 ```bash
 kubectl version

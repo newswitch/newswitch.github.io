@@ -119,10 +119,9 @@ kubectl create configmap app-settings \
   --from-literal=debug.enabled=true
 ```
 
-查看结果：
+用 `kubectl get configmap app-settings -o yaml` 查看结果，以下省略系统生成的元数据：
 
 ```yaml
-$ kubectl get configmap app-settings -o yaml
 apiVersion: v1
 data:
   app.name: myapp
@@ -315,6 +314,37 @@ spec:
         mode: 0600
 ```
 
+### 3.4 键明明存在，为什么环境变量或文件却没有
+
+给 ConfigMap 放两项数据，先预测容器能看到什么。这里的 `AAEC` 表示三个示例字节，并不是机密信息。
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: parser-config
+data:
+  LEVEL: "INFO"
+binaryData:
+  table.bin: AAEC
+```
+
+按 [ConfigMap 的 API 定义](https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/config-map-v1/)，两个映射不能使用相同的键。`envFrom` 从 `data` 生成环境变量，不会把 `binaryData` 里的字节转换成字符串。整卷挂载时则可以把这两个键都投射成文件。若写了 `items`，就只投射列出来的键：
+
+```yaml
+volumes:
+  - name: parser
+    configMap:
+      name: parser-config
+      items:
+        - key: table.bin
+          path: lookup/table.bin
+```
+
+假设挂载目录是 `/etc/parser`，此时只有 `/etc/parser/lookup/table.bin` 这份业务文件。`LEVEL` 没被删除，只是没被选中。若把 `key` 拼成 `tables.bin`，必需键缺失会阻止这个卷准备完成；设为可选可能让进程带着空配置启动。仅在应用确有安全默认值时才这样做，参见[可选引用](https://kubernetes.io/docs/tasks/configure-pod-container/configure-pod-configmap/)。
+
+**自检：想只暴露一个配置文件，又要跟随更新，必须用 subPath 吗？** 不需要。用 `items` 选择一个键，把整个卷挂到独立目录，再让程序读取该路径。不要直接覆盖镜像中原有的非空配置目录。应用如何发现变化，见[热更新中的三层状态](./05-ConfigMap热更新.md)。
+
 ## 4. 最佳实践 {/* #最佳实践 */}
 
 下表总结了使用 ConfigMap 的一些最佳实践：
@@ -371,7 +401,7 @@ spec:
       <td><strong>更新策略</strong></td>
       <td>
         <ul>
-          <li>ConfigMap 更新后，Pod 需要重启才能生效（除非使用 subPath）</li>
+          <li>整卷挂载的文件最终更新；subPath 不跟随更新，已运行进程的环境变量也不变</li>
           <li>考虑使用 Deployment 的配置更新策略</li>
           <li>监控配置变更对应用的影响</li>
         </ul>

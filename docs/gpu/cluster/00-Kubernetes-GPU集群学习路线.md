@@ -10,6 +10,18 @@ categories: 云原生
 
 # Kubernetes GPU 集群学习路线
 
+第一次读建议从[设备插件的两张流程图](../../cloud-native/kubernetes/ai-native/12-设备插件.md)开始。对照同一个问题：一个要求两张卡的容器，从提交到跑完第一次计算，哪个组件第一次知道节点名、设备 ID 和实际使用人？
+
+| 从哪里开始 | 读哪一段 | 要能解释的差异 |
+| --- | --- | --- |
+| 资源键和容器字段 | [按容器计算](./device-management/04-Kubernetes%20GPU%20Pod%20配置详解.md) → [看调度事件](./troubleshooting/01-GPU%20Pod%20一直%20Pending%20的排查流程.md) | 总量、可调度量、已请求和有效需求 |
+| Claim 与设备属性 | [核对库存代次](./dra/01-Kubernetes%20DRA%20概念与核心%20API（v1.35+）.md) → [找到真实设备](./dra/02-DRA%20集群安装与设备分配实践（v1.34+）.md) | 已生成、已分配、已准备 |
+| 数量够用仍然失败 | [卡间拓扑与 NUMA](./scheduling/12-GPU%20集群拓扑感知调度.md) → [运行时注入](./device-management/03-Pod如何使用上GPU：Device%20Plugin与Container%20Toolkit.md) | 节点拒绝与容器交付失败 |
+| 换节点后 GPU 等待输入 | [比较同一步时间线](../../ai-systems/training/distributed/06-训练数据从对象存储到加速器的完整路径.md) → [区分本地命中与回源](../../storage/training-data-plane/08-Fluid数据集编排预热与缓存故障定位.md) → [检查预取与拷贝](../../storage/training-data-plane/03-PyTorch-DataLoader-多进程预取Pinned-Memory与H2D.md) | 判断最慢进程是在等数据还是等通信 |
+| 训练掉卡后重新组队 | [判断进程组重启](../../ai-systems/training/commands/01-torchrun命令详解.md) → [核对执行代次](../../ai-systems/training/job-lifecycle/03-突发故障恢复重试与唯一执行.md) → [验收续训进度](../../ai-systems/training/job-lifecycle/04-恢复验收拓扑基线与性能归因.md) | 设备恢复、进程恢复与训练恢复 |
+| 跨机 AllReduce 变慢 | [核对 GPU 与网卡](../../networking/ai-fabric/production/04-GPU-NIC与NUMA拓扑调度.md) → [看实际通道](../../networking/ai-fabric/production/07-训练网络全链路故障排查.md) → [换算带宽](../commands/16-nccl-tests命令详解.md) | 设备拓扑、网络后端和端口实测是三件事 |
+| 已经 Running 但吞吐低 | [分清采样口径](./governance/07-GPU分配率活跃率SM利用率与有效利用率.md) → [托管与自建对应关系](../../cloud-native/public-cloud/alibaba-cloud/ack/02-从ACK手册到自建集群.md) | 整卡活动、单个进程和有效业务产出 |
+
 如果集群已经运行，从资源名开始选择读法。看到 `aliyun.com/gpu-mem`，先读[共享显存单位与单卡碎片](./sharing/12-ACK共享GPU与cGPU显存计量和选卡.md)；想核对设备到底交给了哪个进程，读[kubelet 设备分配检查点](./device-management/10-kubelet设备分配检查点与进程对账.md)。需要把这两步接回模型发布和访问，读[算力集群运行原理](../../projects/ai-cluster-internals/00-统一学习路线.md)。
 
 组织资源与产品调度可继续阅读[Run:ai 资源管理与调度](./scheduling/run-ai/00-Runai资源管理与调度学习路线.md)。学习时区分配额资格、节点放置、设备分配、内核隔离和应用就绪，不把它们合并为一个“调度成功”。

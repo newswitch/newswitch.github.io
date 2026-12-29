@@ -44,6 +44,54 @@ T_batch = T_lookup + T_remote + T_local_io
 
 需要记录请求次数、对象大小、Range 大小、首字节延迟、重试、429/5xx、连接复用和实际接收带宽。重复下载与过小 Range 会消耗大量 QPS，而不是带宽。
 
+### 3.1 先确认训练进程读的是哪个目录
+
+访问对象存储有两条常见路径。SDK 直读时核对进程使用的端点、对象键、版本与身份。经文件系统读时，多了“声明 → 卷 → 容器内挂载点 → 文件名”这层翻译。以下以后一种为例：训练容器 `trainer` 要读 `/data/v13/index.json`，同一 Pod 的日志容器可以完全看不见这个目录。
+
+```bash
+kubectl -n train get pvc corpus-v13 -o wide
+kubectl -n train get pod train-0 -o wide
+kubectl -n train describe pod train-0
+kubectl -n train get pod train-0 -o jsonpath='{range .spec.containers[*]}{.name}{" "}{.volumeMounts}{"\n"}{end}'
+```
+
+[卷的定义和容器挂载是两处配置](https://kubernetes.io/docs/tasks/configure-pod-container/configure-volume-storage/)。从训练容器的 `volumeMounts[].name` 找到 `spec.volumes[].name`，顺着 `persistentVolumeClaim.claimName` 找 PVC。`mountPath` 是容器内路径，`subPath` 如果存在则改变可见的起点。PVC 为 `Bound` 只说明声明和 PV 已绑定；Pod 若还在 `FailedMount`，先核对事件、节点插件与存储连接，训练脚本此时可能根本没运行。
+
+假设容器已经启动，以下是**在相同挂载命名空间、以训练进程身份**查看的示例。精简镜像可能没有 `findmnt` 或 `namei`，可对照 `/proc/self/mountinfo` 和逐级 `stat`。目录元数据查询可能触发远端访问，先选单个已知文件。
+
+```bash
+id
+findmnt -T /data -o TARGET,FSTYPE
+namei -l /data/v13/index.json
+stat -c '%a %u:%g %s %n' /data /data/v13 /data/v13/index.json
+```
+
+```text
+uid=1000(train) gid=1000(train) groups=1000(train),3000(reader)
+TARGET FSTYPE
+/data  nfs4
+755 0:0 /data                  # 以下为权限与属主摘录
+750 0:4000 /data/v13
+stat: cannot statx '/data/v13/index.json': Permission denied
+```
+
+只看传统 Unix 权限、无额外 ACL 时，进程既不是目录所有者也不在 4000 组，缺少穿过 `v13` 的执行权限。文件即使可读也到不了。目录的 `r` 用于列出名字，`x` 用于按名字查找。反过来，能列目录也不代表能打开文件。还要区分存储服务端身份映射、客户端凭据和容器内 UID；用管理员身份读通不能证明训练进程读得通。
+
+### 3.2 改了 fsGroup，为什么新 Pod 仍然慢或被拒绝
+
+`runAsUser` 和 `runAsGroup` 设定进程身份，Pod 的 `fsGroup` 可提供补充组，并对支持该机制的卷影响组属主和权限。先查进程实际组列表，再确定谁处理挂载：
+
+```bash
+kubectl -n train get pod train-0 -o jsonpath='{.spec.securityContext}{"\n"}'
+kubectl get csidriver -o custom-columns='DRIVER:.metadata.name,POLICY:.spec.fsGroupPolicy'
+```
+
+- **kubelet 负责时**，检查或修改海量文件可能延长启动。`fsGroupChangePolicy: OnRootMismatch` 根据卷根目录决定是否递归处理。根目录已符合、子目录权限却有偏差时，它可能直接跳过，不是子树修复工具。
+- **CSI 驱动负责时**，如果驱动声明 `VOLUME_MOUNT_GROUP`，组挂载交给驱动，Pod 的 `fsGroupChangePolicy` 不再控制这一步。`CSIDriver.spec.fsGroupPolicy` 是判断 kubelet 如何对待该卷的线索，不等于节点插件报告了上述能力。对照驱动文档与节点日志。
+- **后端负责鉴权时**，给进程附加组不会授予对象存储访问权限。只有在确认授权模型后，才决定是修复组映射、访问策略还是数据发布时的目录权限。只读挂载也不会自动授予读权限。
+
+见 [Pod 安全上下文](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/)与 [CSIDriver 字段](https://kubernetes.io/docs/reference/kubernetes-api/storage/csi-driver-v1/)。最后用同一身份读出小型 Manifest，核对摘要，再按它指向的路径读一条实际样本。若经 Fluid 挂载，继续核对[源路径、缓存路径和版本](./08-Fluid数据集编排预热与缓存故障定位.md)。
+
 ## 4. Cache 层
 
 缓存键必须绑定 Dataset Version、Object ETag/Checksum 和 Range。只按文件名缓存会在数据更新后返回旧内容。缓存状态包括：Missing、Downloading、Complete、Corrupt、Evicting；只有校验完成后才能发布给其他 Worker。

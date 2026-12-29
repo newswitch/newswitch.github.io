@@ -121,7 +121,7 @@ kubectl auth can-i list pods -n demo \
   --as=system:serviceaccount:demo:dashboard-reader
 kubectl auth can-i get secrets -n demo \
   --as=system:serviceaccount:demo:dashboard-reader
-kubectl auth can-i create pods/exec -n demo \
+kubectl auth can-i create pods --subresource=exec -n demo \
   --as=system:serviceaccount:demo:dashboard-reader
 ```
 
