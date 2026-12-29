@@ -320,6 +320,26 @@ utilization = nf_conntrack_count / nf_conntrack_max
 
 这些通常是累计计数。用两次采样的增量与请求速率对齐，而不是只看绝对值。
 
+### 12.1 两次采样不要把 CPU 编号也加进来
+
+在实际转发节点、相同网络命名空间执行。以下按字段名求和，默认工具输出为 `cpu=… drop=…` 一类格式；先看一行原始输出确认字段存在。示例不枚举连接，不输出业务地址。
+
+```bash
+date -Is
+sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max
+sudo conntrack -S | awk '
+{
+  for (i=1; i<=NF; i++) {
+    split($i, a, "=")
+    if (a[1] ~ /^(insert_failed|drop|early_drop|invalid)$/)
+      total[a[1]] += a[2]
+  }
+}
+END { for (k in total) print k, total[k] }'
+```
+
+在窗口结束时重复同一组查询，按字段名相减。无输出不等于零，先查权限和实际格式。节点重启、计数回绕、采样命名空间改变时不跨边界做减法。`insert_failed` 单独增加，不足以判定容量耗尽；`early_drop` 记录提前回收，不是失败请求数。对照[表满时内核怎样分配和淘汰条目](../../../linux/system-internals/07-network-stack/03-netfilter-queues/09-Netfilter-Conntrack与NAT.md)。
+
 ## 13. 协议 timeout
 
 ```bash

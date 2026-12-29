@@ -175,6 +175,12 @@ ip route get 192.0.2.11
 
 这个模式不要求在每台机器上找到 `flannel.1`。检查云控制器的路由协调结果时，优先按节点、目标前缀和实际关联关系比对；不要通过手工覆盖受管路由来试错。迁到自建环境，可改用隧道或底层可达路由，仍要回答同一个问题：谁把远端 Pod 前缀指向正确节点？
 
+### 5.4 看到跨节点通信，怎样选抓包端口
+
+先用 `ip -d link show type vxlan` 读接口、VNI 和 `dstport`，再检查到目标 Pod 的路由。Linux Flannel 常见 UDP 8472，其他实现常见 4789；两者都可被具体配置改变。没有 4789 的包不能证明没有 VXLAN。若路由已直指同网段节点，或者两个普通 Pod 同机，物理口也可能没有预期的隧道报文。
+
+[Flannel 后端说明](https://github.com/flannel-io/flannel/blob/master/Documentation/backends.md) · [对照 Calico 的混合地址池](./03-Calico.md)。
+
 ## 6. 防火墙规则 {/* #防火墙规则 */}
 
 同一条数据库连接可能需要两组不同的放行条件。以 VXLAN 为例，底层网络看到节点之间的隧道流量，内层业务是 api 到 db 的 TCP 5432。用 `ip -d link show type vxlan` 查实际设备和目的端口，不要把业务端口当成隧道端口。反过来，底层隧道可达也不代表内层策略放行。

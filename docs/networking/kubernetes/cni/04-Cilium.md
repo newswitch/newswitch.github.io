@@ -161,6 +161,8 @@ flowchart TD
 两套实现的 NAT/连接状态并不天然互通，迁移可能中断已有连接。
 [kube-proxy replacement](https://docs.cilium.io/en/stable/network/kubernetes/kubeproxy-free/)。
 
+看到 `KubeProxyReplacement: True` 后，还需确认哪台节点、哪种协议、哪个挂载点执行了选择。按[从 connect 到后端的五步核对](./07-Cilium无kube-proxy与Socket负载均衡.md)，对照客户端和外部流量的不同入口。
+
 ## 6. 命令行工具使用 {/* #命令行工具使用 */}
 
 Cilium CLI 用于集群管理，Agent 容器中的 `cilium-dbg` 用于该节点数据面诊断；Hubble CLI 查询观测服务。

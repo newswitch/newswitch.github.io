@@ -267,6 +267,71 @@ Change Buffer 指标还应读取 STATUS 是否为 enabled；未开启或不适�
 
 恢复进度可查 `Innodb_buffer_pool_load_status`。配合受控预热和渐进导流，观察物理读、磁盘与业务延迟；不要在生产为制造冷缓存去删除系统缓存或重启。故障切换时副本的工作集可能不同，容量模型必须包含冷缓存阶段，而非只测主库热态吞吐。
 
+### 10.1 “运行久了慢，重启后还慢”其实有两个待解释的时段
+
+假设 09:40 开始报表变慢，10:00 重启数据库，10:03 服务端接受连接，10:15 应用仍在告警。重启造成的缓存冷却**解释不了 09:40 的变化**。重启后的症状相同，原因也可能换了。
+
+先核实重启的是应用进程、连接池、数据库实例，还是整台机器。应用换了连接不等于 mysqld 清空了缓存；数据库重启也不等于底层存储和操作系统一起重启。以下以 MySQL 8.4 的 InnoDB 为例；遇到 5.5 等老版本，先看实际引擎和支持的字段，不要拿新版加载参数去解释旧实例。
+
+```sql
+SELECT VERSION() AS version, NOW(6) AS sampled_at;
+SHOW GLOBAL VARIABLES WHERE Variable_name IN (
+  'server_uuid', 'innodb_buffer_pool_size', 'innodb_buffer_pool_filename',
+  'innodb_buffer_pool_dump_at_shutdown', 'innodb_buffer_pool_dump_pct',
+  'innodb_buffer_pool_load_at_startup'
+);
+SHOW GLOBAL STATUS WHERE Variable_name IN (
+  'Uptime', 'Connections', 'Threads_running',
+  'Innodb_buffer_pool_dump_status', 'Innodb_buffer_pool_load_status',
+  'Innodb_buffer_pool_read_requests', 'Innodb_buffer_pool_reads',
+  'Innodb_buffer_pool_wait_free', 'Innodb_log_waits'
+);
+```
+
+- 先看实例标识和 `Uptime`。经过读写分离入口时，两次查询可能落到不同副本。固定目标再做差，结果集中没返回某个变量不是它等于零。
+- `dump_pct` 指定各缓冲池导出近期使用页标识的比例，并非数据库总体积的比例。假设一个池有 40 万个符合条件的页，按 25% 估算约 10 万个标识。若每页 16 KiB，对应页内容约 1.53 GiB，而标识文件远小于这个数。文件很小不代表启动加载没有读盘成本。
+- 正常关闭时可能生成新清单；非正常退出后，启动时可能只找到旧清单。加载完成表示读完了此次清单的处理流程，不表示当前业务热页已经全部驻留。
+- `Connections` 是连接尝试的累计计数，`Threads_running` 是采样时的并发快照；不能把两个都做差解释为请求速率。`Innodb_log_waits` 关注日志缓冲区等待，不是所有提交刷盘耗时的总和。
+
+### 10.2 把预热完成和业务恢复分开验收
+
+以下是同一实例、同类报表流量的教学数据。每行是独立的 60 秒窗口，两个计数器已在各自窗口内取差，**没有跨越重启相减**。P99 来自应用，读延迟来自相应数据盘。
+
+| 窗口 | Δ逻辑读 | Δ未命中读 | 估算命中率 | 设备平均读延迟 | 应用 P99 |
+|---|---:|---:|---:|---:|---:|
+| 09:20 正常 | 200 万 | 1000 | 99.95% | 1 ms | 85 ms |
+| 09:45 重启前已慢 | 200 万 | 1000 | 99.95% | 22 ms | 680 ms |
+| 10:04 正在加载 | 200 万 | 40000 | 98.00% | 28 ms | 1300 ms |
+| 10:15 已加载完成 | 200 万 | 1200 | 99.94% | 23 ms | 710 ms |
+
+缓存冷却能解释第三行额外增加的读请求。第二、四行的未命中数量却接近正常，而存储延迟没有恢复。应继续对齐备份和大扫描、设备排队、存储限速及关键查询的读等待。**这是一个优先级判断，不足以宣布硬盘故障。** 未命中计数不是设备 IOPS，后台读、文件系统缓存和共享盘上的其他工作都会改变两者关系。
+
+### 10.3 下一条查询怎么选
+
+如果只有少数 SQL 变慢，固定目标库和已知摘要，在相同时间窗口开始与结束各查一次。下面的摘要值是占位符；目标库和摘要可从已有监控中取得，不需要输出带参数的原始请求。
+
+```sql
+SELECT SCHEMA_NAME, DIGEST, COUNT_STAR, SUM_TIMER_WAIT,
+       SUM_ROWS_EXAMINED, SUM_ROWS_SENT
+FROM performance_schema.events_statements_summary_by_digest
+WHERE SCHEMA_NAME = 'demo' AND DIGEST = 'replace_with_digest';
+```
+
+在摘要收集且计时启用、同一行未重置、增量执行次数大于零时，`ΔSUM_TIMER_WAIT / ΔCOUNT_STAR / 10⁹` 是毫秒级区间均值，**不是 P99**。同时算每次扫描与返回行数。若未启用统计或没有对应摘要，空结果不代表没有请求。
+
+| 同时间窗的观察 | 下一步验证 |
+|---|---|
+| 每次扫描行数上升、返回量相近 | 对照计划、统计信息、参数选择性和数据分布 |
+| 扫描稳定、关键读等待变长 | 用数据文件 I/O 等待与设备延迟核实，不要把备份读当作该查询的读 |
+| 读恢复了但写请求仍慢 | 对照事务阻塞、日志同步和刷脏；`wait_free` 增加时查可用页压力 |
+| 数据库摘要均值正常，应用尾延迟高 | 检查慢样本、连接池等待、建连重试和网关重试；均值不能排除数据库长尾 |
+
+**自检：** 如果缺少重启前数据，还能认定最初的慢就是冷缓存吗？
+
+**答案：** 不能。可以报告启动后的未命中和加载进度，但原始故障应保持待定。恢复以相近负载下目标 SQL、业务分位数和存储等待连续回到基线为准，不以“端口可连”或固定等待几分钟为准。
+
+参考：[InnoDB 加载状态与转储比例](https://dev.mysql.com/doc/refman/8.4/en/innodb-preload-buffer-pool.html) · [Performance Schema 语句摘要](https://dev.mysql.com/doc/refman/8.4/en/performance-schema-statement-summary-tables.html)。
+
 ## 11. 调优实验
 
 固定数据、执行计划、并发与存储条件，一次只改变一个主要因素。测试和故障注入只在隔离环境进行：

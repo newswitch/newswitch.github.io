@@ -354,7 +354,7 @@ sudo conntrack -S
 `conntrack -S` 通常按CPU输出统计。重点关注：
 
 - `drop`：因缺少conntrack条目等原因被丢弃的包；
-- `early_drop`：表满时尝试提前回收条目；
+- `early_drop`：内核为新流提前淘汰旧条目的统计，不表示同样数量的新请求失败；
 - `insert_failed`：新条目插入失败；
 - `invalid`：无法归类到有效连接状态的包；
 - `search_restart`：哈希查找重启次数，高增量可能表示查找竞争或压力。
