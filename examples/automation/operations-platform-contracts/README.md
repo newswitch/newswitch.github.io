@@ -1,6 +1,6 @@
 # 运维平台局部契约示例
 
-对应 `docs/automation/operations-platform/06-Go接口持久化恢复与契约验证.md`。
+对应 `docs/automation/platform/operations-platform/06-Go接口持久化恢复与契约验证.md`。
 
 `contract.go` 给出教学端口和纯输入检查，`contract_test.go` 包含九个子用例。只依赖 Go 标准库；按文件运行，不需要为博客建立 Go module：
 

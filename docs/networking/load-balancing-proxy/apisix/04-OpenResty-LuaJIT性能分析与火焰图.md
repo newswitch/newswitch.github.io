@@ -290,4 +290,4 @@ JIT 代码动态生成，普通 perf 可能没有符号；二进制缺少调试�
 - [OpenResty SystemTap Toolkit](https://github.com/openresty/openresty-systemtap-toolkit)
 - [LuaJIT Running](https://luajit.org/running.html)
 - [FlameGraph](https://github.com/brendangregg/FlameGraph)
-- [Linux perf、PMU 与火焰图原理](../../../linux/system-internals/12-observability/04-perf-PMU采样与火焰图原理.md)
+- [Linux perf、PMU 与火焰图原理](../../../operating-systems/linux/system-internals/12-observability/04-perf-PMU采样与火焰图原理.md)

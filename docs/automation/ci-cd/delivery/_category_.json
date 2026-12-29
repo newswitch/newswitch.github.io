@@ -1,0 +1,9 @@
+{
+  "label": "交付隔离与多可用区",
+  "position": 4,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "automation/ci-cd/delivery/交付隔离与多可用区学习路线"
+  }
+}

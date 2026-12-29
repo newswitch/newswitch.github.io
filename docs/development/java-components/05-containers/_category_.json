@@ -1,1 +1,10 @@
-{"label":"05. 容器与开发环境","position":5,"collapsed":true,"link":null}
+{
+  "label": "05. 容器与开发环境",
+  "position": 5,
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "05. 容器与开发环境",
+    "slug": "/topics/development/java-components/05-containers"
+  }
+}

@@ -1,5 +1,9 @@
 {
   "label": "网络接口 CNI",
   "position": 1,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "networking/kubernetes/interfaces/容器网络接口-CNI"
+  }
 }

@@ -1,5 +1,10 @@
 {
   "label": "GPU 切分与共享",
   "position": 3,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "GPU 切分与共享",
+    "slug": "/topics/gpu/cluster/sharing"
+  }
 }

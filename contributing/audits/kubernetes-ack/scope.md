@@ -39,7 +39,7 @@
 
 [Agones 正式版文档](https://agones.dev/site/docs/)当前为 1.63.0。根页下有 13 个一级栏目，侧栏共 91 个带标题的子入口（含栏目自身，不含文档根页、开发版和历史版本切换）。按导航登记，不把入口数当作知识点数。第三方资料只追踪索引中的技术线索，需按当前版本核实，不当成官方承诺。
 
-复用 Kubernetes 的 Pod、调度、CRD、聚合 API 和控制器文章。从[一台空闲服怎样分给一局](../../../docs/cloud-native/kubernetes/extensions/ecosystem/03-Agones游戏服务器与对局分配.md)开始，单独验收 Agones 的对象、分配协议、SDK、端口和容量。先看运行机制，再核实安装升级、故障定位、高可用、中断控制、多集群和 SDK 差异。ACK 只是可对照的云环境，不是学习或运行 Agones 的前提。
+复用 Kubernetes 的 Pod、调度、CRD、聚合 API 和控制器文章。从[一台空闲服怎样分给一局](../../../docs/cloud-native/kubernetes/ecosystem/agones/03-Agones游戏服务器与对局分配.md)开始，单独验收 Agones 的对象、分配协议、SDK、端口和容量。先看运行机制，再核实安装升级、故障定位、高可用、中断控制、多集群和 SDK 差异。ACK 只是可对照的云环境，不是学习或运行 Agones 的前提。
 
 ## 二、逐项核对：第一组有明确边界的目录
 

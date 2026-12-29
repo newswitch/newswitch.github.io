@@ -8,9 +8,9 @@ import remarkParse from 'remark-parse';
 import {compile} from '@mdx-js/mdx';
 
 const specifications = [
-  {file: 'docs/linux/system-internals/12-observability/04-perf-PMU采样与火焰图原理.md', answers: 10},
-  {file: 'docs/linux/system-internals/07-network-stack/02-routing-transport/05-路由策略路由与邻居子系统.md', answers: 10},
-  {file: 'docs/linux/commands/10-deep-diagnostics/06-perf-record-report命令详解.md'},
+  {file: 'docs/operating-systems/linux/system-internals/12-observability/04-perf-PMU采样与火焰图原理.md', answers: 10},
+  {file: 'docs/operating-systems/linux/system-internals/07-network-stack/05-路由策略路由与邻居子系统.md', answers: 10},
+  {file: 'docs/operating-systems/linux/commands/10-deep-diagnostics/06-perf-record-report命令详解.md'},
 ];
 const parser = unified().use(remarkParse);
 const plain = node => node.value ?? node.children?.map(plain).join('') ?? '';
@@ -24,7 +24,10 @@ for (const specification of specifications) {
   const source = fs.readFileSync(specification.file, 'utf8').replaceAll('\r\n', '\n');
   await compile(body(source));
   const nodes = parser.parse(body(source)).children;
-  const previous = execFileSync('git', ['show', `018adb5:${specification.file}`], {encoding: 'utf8'}).replaceAll('\r\n', '\n');
+  // Compare with the original chapter paths, before the OS regrouping.
+  const historical = specification.file.replace('docs/operating-systems/', 'docs/')
+    .replace('/07-network-stack/05-', '/07-network-stack/02-routing-transport/05-');
+  const previous = execFileSync('git', ['show', `018adb5:${historical}`], {encoding: 'utf8'}).replaceAll('\r\n', '\n');
   const currentSections = sections(nodes);
   let last = -1;
   for (const section of sections(parser.parse(body(previous)).children)) {

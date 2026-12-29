@@ -1,0 +1,34 @@
+.source {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.85rem;
+  color: var(--ifm-color-emphasis-700);
+  font-size: 0.82rem;
+}
+
+.source code {
+  min-width: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: inherit;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: all;
+}
+
+.source button {
+  color: var(--ifm-link-color);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  padding: 0.15rem 0;
+}
+
+.source button:hover,
+.source button:focus-visible {
+  text-decoration: underline;
+}

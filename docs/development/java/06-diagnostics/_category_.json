@@ -1,5 +1,10 @@
 {
   "label": "06. 诊断、性能与故障排查",
   "position": 6,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "06. 诊断、性能与故障排查",
+    "slug": "/topics/development/java/06-diagnostics"
+  }
 }

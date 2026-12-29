@@ -1,1 +1,10 @@
-{"label":"09. 测试工具","position":9,"collapsed":true,"link":null}
+{
+  "label": "09. 测试工具",
+  "position": 9,
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "09. 测试工具",
+    "slug": "/topics/development/java-components/09-testing"
+  }
+}

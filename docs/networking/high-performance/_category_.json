@@ -2,5 +2,8 @@
   "label": "Linux 高性能网络",
   "position": 9,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "doc",
+    "id": "networking/high-performance/Linux高性能网络学习路线"
+  }
 }

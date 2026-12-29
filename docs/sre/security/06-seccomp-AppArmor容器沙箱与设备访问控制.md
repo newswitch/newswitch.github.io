@@ -46,7 +46,7 @@ seccomp 过滤系统调用及原始参数值，AppArmor/SELinux 约束文件、C
 
 遇到 Permission Denied 时不能直接改成 Unconfined；先关联 Audit Log、Syscall、进程和实际功能。
 
-`--security-opt seccomp=unconfined` 不等于 `--privileged`，`Seccomp: 2` 也只能证明过滤器存在，不能直接证明本次错误由它造成。系统调用过滤原理、Docker 与 Kubernetes 配置对应关系，以及带输出解释的诊断方法，见 [seccomp 原理与容器配置](../../linux/system-internals/11-security/06-seccomp-BPF与系统调用边界.md)。
+`--security-opt seccomp=unconfined` 不等于 `--privileged`，`Seccomp: 2` 也只能证明过滤器存在，不能直接证明本次错误由它造成。系统调用过滤原理、Docker 与 Kubernetes 配置对应关系，以及带输出解释的诊断方法，见 [seccomp 原理与容器配置](../../operating-systems/linux/system-internals/11-security/06-seccomp-BPF与系统调用边界.md)。
 
 ## 5. GPU 与 RDMA Device
 

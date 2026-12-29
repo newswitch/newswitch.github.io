@@ -11,8 +11,8 @@ import {transformSync} from '@babel/core';
 import yaml from 'js-yaml';
 
 const specifications = [
-  {file: 'docs/automation/temporal/08-测试时间跳跃与故障注入.md', examples: 'examples/automation/temporal-testing'},
-  {file: 'docs/automation/backstage/07-插件架构与集成开发.md', examples: 'examples/automation/backstage-ops-status'},
+  {file: 'docs/automation/workflows/temporal/08-测试时间跳跃与故障注入.md', examples: 'examples/automation/temporal-testing'},
+  {file: 'docs/automation/platform/backstage/07-插件架构与集成开发.md', examples: 'examples/automation/backstage-ops-status'},
 ];
 const parser = unified().use(remarkParse);
 const plain = node => node.value ?? node.children?.map(plain).join('') ?? '';
@@ -31,7 +31,8 @@ for (const specification of specifications) {
   const source = read(specification.file);
   await compile(body(source));
   const nodes = parser.parse(body(source)).children;
-  const baseline = execFileSync('git', ['show', `5e9152e:${specification.file}`], {encoding: 'utf8'}).replaceAll('\r\n', '\n');
+  const historical = specification.file.replace(/^docs\/automation\/(workflows|platform)\//, 'docs/automation/');
+  const baseline = execFileSync('git', ['show', `5e9152e:${historical}`], {encoding: 'utf8'}).replaceAll('\r\n', '\n');
   let last = -1;
   for (const heading of headings(parser.parse(body(baseline)).children)) {
     const index = headings(nodes).indexOf(heading);

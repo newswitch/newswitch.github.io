@@ -18,7 +18,7 @@ tags: [Falco, 运行时安全, Kubernetes]
 | 2 | [规则、上下文与误报](./02-规则条件上下文例外与误报治理.md) | 行为命中为什么不等于攻击已被证实 |
 | 3 | [部署、输出与性能排查](./03-Kubernetes部署输出链路性能与丢事件排查.md) | DaemonSet 覆盖、权限、规则版本和告警投递如何验证 |
 
-先阅读 [seccomp、AppArmor 与容器沙箱](../06-seccomp-AppArmor容器沙箱与设备访问控制.md)，再理解检测与预防的关系。镜像侧可连接 [Harbor 制品供应链安全](../../../automation/harbor/05-扫描SBOM签名与不可变制品.md)，不要把两类工具当成互相替代。
+先阅读 [seccomp、AppArmor 与容器沙箱](../06-seccomp-AppArmor容器沙箱与设备访问控制.md)，再理解检测与预防的关系。镜像侧可连接 [Harbor 制品供应链安全](../../../automation/repositories/harbor/05-扫描SBOM签名与不可变制品.md)，不要把两类工具当成互相替代。
 
 ## 2. 三个不要混淆的概念
 

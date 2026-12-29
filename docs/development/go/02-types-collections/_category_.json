@@ -2,5 +2,9 @@
   "label": "02. 类型与容器",
   "position": 2,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "02. 类型与容器",
+    "slug": "/topics/development/go/02-types-collections"
+  }
 }

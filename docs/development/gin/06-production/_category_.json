@@ -2,5 +2,9 @@
   "label": "06. 生产运行与排障",
   "position": 6,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "06. 生产运行与排障",
+    "slug": "/topics/development/gin/06-production"
+  }
 }

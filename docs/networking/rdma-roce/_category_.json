@@ -2,5 +2,8 @@
   "label": "RDMA、RoCE 与 InfiniBand",
   "position": 10,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "doc",
+    "id": "networking/rdma-roce/RDMA学习路线"
+  }
 }

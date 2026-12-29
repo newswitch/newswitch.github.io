@@ -8,6 +8,8 @@ tags: [GPU, NPU, HBM, NUMA, PCIe, NVLink, CUDA, CANN]
 
 # 计算与加速器学习路线
 
+有性能问题先读 [GPU 性能分析](./performance/00-GPU性能分析学习路线.md)，对照 [NUMA 与 PCIe 亲和性实验](./performance/02-NUMA-PCIe与中断亲和性实验.md)。想把设备放回整套集群，沿[模型发布与请求链路](../projects/ai-cluster-internals/00-统一学习路线.md)继续。
+
 ## 1. 推荐顺序 {/* #推荐顺序 */}
 
 1. [GPU 基础知识：从计算核心到显存](./fundamentals/01-GPU基础知识：从计算核心到显存.md)

@@ -1,5 +1,10 @@
 {
   "label": "驱动与容器运行时",
   "position": 7,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "驱动与容器运行时",
+    "slug": "/topics/gpu/driver-runtime"
+  }
 }

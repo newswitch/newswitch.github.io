@@ -1,5 +1,9 @@
 {
   "label": "GPU 性能分析与优化",
   "position": 10,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "gpu/performance/GPU性能分析学习路线"
+  }
 }

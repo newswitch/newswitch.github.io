@@ -156,7 +156,7 @@ journalctl -u kubelet --since '2026-07-18 02:14:00 UTC' \
 | --- | --- | --- |
 | 哪几个线程能在哪些 CPU 运行 | 目标线程的 `Cpus_allowed_list` 与 CPU 拓扑 | 所有线程一直在同一域执行 |
 | 内存允许从哪里分配 | `Mems_allowed_list`、cgroup 的有效内存域 | 现有物理页的分布 |
-| 页实际在哪里 | [numa_maps 与进程统计](../../../linux/system-internals/04-memory-management/07-NUMA内存局部性.md) | 每次读写的远端比例 |
+| 页实际在哪里 | [numa_maps 与进程统计](../../../operating-systems/linux/system-internals/04-memory-management/07-NUMA内存局部性.md) | 每次读写的远端比例 |
 | 拿到了哪张卡 | [设备分配记录](../ai-native/12-设备插件.md)、UUID、PCI 地址与 NUMA 对照 | 哪两张卡之间带宽最高 |
 
 ## 6. 自检与答案

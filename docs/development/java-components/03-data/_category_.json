@@ -1,1 +1,10 @@
-{"label":"03. 数据访问","position":3,"collapsed":true,"link":null}
+{
+  "label": "03. 数据访问",
+  "position": 3,
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "03. 数据访问",
+    "slug": "/topics/development/java-components/03-data"
+  }
+}

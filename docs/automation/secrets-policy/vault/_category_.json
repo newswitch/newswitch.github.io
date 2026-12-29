@@ -1,0 +1,9 @@
+{
+  "label": "HashiCorp Vault",
+  "position": 1,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "automation/secrets-policy/vault/Vault从零到精通学习路线"
+  }
+}

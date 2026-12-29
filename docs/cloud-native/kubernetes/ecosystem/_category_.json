@@ -1,0 +1,9 @@
+{
+  "label": "Kubernetes 生态",
+  "position": 11,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/kubernetes/ecosystem/生态与工作负载选型"
+  }
+}

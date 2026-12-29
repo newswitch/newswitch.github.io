@@ -1,5 +1,10 @@
 {
   "label": "03. 线程、并发与任务执行",
   "position": 3,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "03. 线程、并发与任务执行",
+    "slug": "/topics/development/java/03-concurrency"
+  }
 }

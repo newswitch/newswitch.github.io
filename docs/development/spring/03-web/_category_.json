@@ -2,5 +2,9 @@
   "label": "03. MVC、异步通信与 WebFlux",
   "position": 3,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "03. MVC、异步通信与 WebFlux",
+    "slug": "/topics/development/spring/03-web"
+  }
 }

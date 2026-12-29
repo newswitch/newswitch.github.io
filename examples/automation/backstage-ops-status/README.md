@@ -1,6 +1,6 @@
 # Backstage ops-status 插件核心文件
 
-对应 `docs/automation/backstage/07-插件架构与集成开发.md`。以 Backstage `v1.56.5` 的新 Backend/Frontend System 为 API 基线。这不是完整独立应用，不能在博客根目录运行 `yarn start` 来启动 Backstage。
+对应 `docs/automation/platform/backstage/07-插件架构与集成开发.md`。以 Backstage `v1.56.5` 的新 Backend/Frontend System 为 API 基线。这不是完整独立应用，不能在博客根目录运行 `yarn start` 来启动 Backstage。
 
 在已按该 release 对齐依赖和 lockfile 的隔离 Backstage workspace 中生成三个包，再合并这些文件：
 

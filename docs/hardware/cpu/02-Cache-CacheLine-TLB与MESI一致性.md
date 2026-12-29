@@ -129,5 +129,5 @@ perf c2c report
 
 延伸阅读：
 
-- [虚拟地址、页表、TLB 与缺页异常](../../linux/system-internals/04-memory-management/01-虚拟地址页表TLB与缺页异常.md)
-- [原子操作、内存屏障与可见性](../../linux/system-internals/08-interrupts-concurrency/04-原子操作内存屏障与可见性.md)
+- [虚拟地址、页表、TLB 与缺页异常](../../operating-systems/linux/system-internals/04-memory-management/01-虚拟地址页表TLB与缺页异常.md)
+- [原子操作、内存屏障与可见性](../../operating-systems/linux/system-internals/08-interrupts-concurrency/04-原子操作内存屏障与可见性.md)

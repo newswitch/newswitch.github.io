@@ -19,7 +19,7 @@ tags: [ACK, Kubernetes, 架构, 迁移]
 | [灵骏集群](https://help.aliyun.com/zh/ack/ack-lingjun-managed-clusters/) | [训练网络与 RDMA](../../../../networking/ai-fabric/production/01-Kubernetes-AI多网络架构.md) | 申请到了设备，如何证明集合通信真的走了目标端口 |
 | [云原生 AI 套件](https://help.aliyun.com/zh/ack/cloud-native-ai-suite/) | [成组调度](../../../kubernetes/scheduling/14-从Workload到组合PodGroup.md)和[数据缓存](../../../../storage/training-data-plane/05-JuiceFS-Alluxio-Fluid与分布式数据缓存.md) | 空闲卡够了为何仍然排队，开跑后哪一个进程在等数据 |
 | [ACK One](https://help.aliyun.com/zh/ack/distributed-cloud-container-platform-for-kubernetes/) | [Karmada 跨集群放置](../../../kubernetes/multi-cluster/03-Karmada.md) | 副本分发、就绪、流量权重、数据接替分别由谁保证 |
-| [Argo 工作流集群](https://help.aliyun.com/zh/ack/ack-argo-workflow-cluster/product-overview/) | [工作流并行容量](../../../../automation/argo-workflows/07-资源调度GPU与并行容量.md)与[归档排障](../../../../automation/argo-workflows/08-Archive指标日志与故障排查.md) | 并发受谁限制，任务回收后去哪里查日志 |
+| [Argo 工作流集群](https://help.aliyun.com/zh/ack/ack-argo-workflow-cluster/product-overview/) | [工作流并行容量](../../../../automation/workflows/argo-workflows/07-资源调度GPU与并行容量.md)与[归档排障](../../../../automation/workflows/argo-workflows/08-Archive指标日志与故障排查.md) | 并发受谁限制，任务回收后去哪里查日志 |
 | [ACK Serverless](https://help.aliyun.com/zh/ack/serverless-kubernetes/) | [虚拟节点与外部实例](../../../serverless-edge/serverless/07-Virtual-Kubelet与虚拟节点.md) | 绑定到节点后，谁创建实例、分配地址和回报就绪状态 |
 
 ## 1. 按能力找文章
@@ -41,7 +41,7 @@ tags: [ACK, Kubernetes, 架构, 迁移]
 | 调度与混部 | [队列](../../../kubernetes/extensions/03-scheduling/15-ElasticQuota与Koordinator和ACK任务队列.md)与[节点回收](../../../kubernetes/extensions/03-scheduling/16-Koordinator混部与资源回收.md) | 谁准入、谁选节点、谁处理运行时干扰 |
 | GPU | [设备注册](../../../kubernetes/ai-native/12-设备插件.md)、[显存计量](../../../../gpu/cluster/sharing/12-ACK共享GPU与cGPU显存计量和选卡.md)与[HAMi](../../../kubernetes/ai-native/11-HAMi.md) | 申请单位、隔离边界和设备故障影响 |
 | 可观测与诊断 | [指标关联](../../../../sre/observability/kubernetes/10-Kubernetes监控指标分层与接入清单.md)与[日志](../../../../projects/ai-cluster-internals/15-从容器日志到SLS与ELK.md) | 告警能否定位到同一实例与请求 |
-| Knative、批量编排 | [Serving](../../../serverless-edge/serverless/03-Knative-Serving.md)、[CronJob](../../../kubernetes/controllers/07-CronJob.md) 与 [Argo Workflows](../../../../automation/argo-workflows/00-ArgoWorkflows从零到精通学习路线.md) | 控制器、队列、重试和幂等条件 |
+| Knative、批量编排 | [Serving](../../../serverless-edge/serverless/03-Knative-Serving.md)、[CronJob](../../../kubernetes/controllers/07-CronJob.md) 与 [Argo Workflows](../../../../automation/workflows/argo-workflows/00-ArgoWorkflows从零到精通学习路线.md) | 控制器、队列、重试和幂等条件 |
 | 服务网格、沙箱 | [跨空间调用](../../../service-mesh/istio/04-production/15-跨命名空间请求逐跳排障.md)、[服务身份](../../../kubernetes/security/identity/04-SPIFFE.md)与[容器隔离](../../../../sre/security/06-seccomp-AppArmor容器沙箱与设备访问控制.md) | 信任域、运行时能力和设备访问 |
 
 ### 1.1 迁完集群，原来自动发生的事还会发生吗
@@ -203,7 +203,7 @@ glxinfo -B
 
 把 [ACK 工作流组件](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/component-installation) 换成社区版，不应仅比较界面。先确认 API、负责目标命名空间的控制器、CLI 连接方式和日志指标后端。只有 CRD 时，服务器可能接受 Workflow 却没人创建 Pod；不再有厂商增强的指标入口，也不代表工作流停止。
 
-沿用[三分片报表](../../../../automation/argo-workflows/03-Template-Steps-DAG与数据依赖.md)，假设文件名为 `report.yaml`，目标为 `batch`：
+沿用[三分片报表](../../../../automation/workflows/argo-workflows/03-Template-Steps-DAG与数据依赖.md)，假设文件名为 `report.yaml`，目标为 `batch`：
 
 ```bash
 kubectl api-resources --api-group=argoproj.io
@@ -235,7 +235,7 @@ kubectl auth can-i patch workflowtaskresults.argoproj.io -n batch \
 
 若分别返回 `yes`、`no`，说明该身份创建和更新结果的权限不同。再找对应的执行器拒绝日志，按[执行器最小权限](https://argo-workflows.readthedocs.io/en/latest/workflow-rbac/)核对 Role 和 RoleBinding。若报错说当前调用人不能模拟身份，则尚未得到目标账号的授权结论。不要把全局管理员权限给默认账号。
 
-对照 [创建与查看任务](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/create-a-workflow)、[指定命名空间的授权](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/submit-a-workflow-to-a-specific-namespace) 和[归档与日志](../../../../automation/argo-workflows/08-Archive指标日志与故障排查.md)。
+对照 [创建与查看任务](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/create-a-workflow)、[指定命名空间的授权](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/submit-a-workflow-to-a-specific-namespace) 和[归档与日志](../../../../automation/workflows/argo-workflows/08-Archive指标日志与故障排查.md)。
 
 ### 4.3 控制台有日志，自建集群为什么只能看到最近几行
 
@@ -944,7 +944,7 @@ API 发现只能确认集群提供哪些资源，不能证明控制器正在工�
 | 原应用依赖 | 可替代方案 | 必须保留的行为 |
 |---|---|---|
 | 应用凭身份调用取值 SDK | 新身份联邦、外部服务与对应客户端 | 主体限制、端点信任、版本选择、缓存刷新及拒绝访问后的行为 |
-| 独立控制器持续维护原生 Secret | [ESO 等独立同步控制器](../../../../automation/sops-external-secrets/08-ExternalSecret映射模板与刷新.md) | 即使业务副本数为零也能刷新，重建时键名和内容格式一致 |
+| 独立控制器持续维护原生 Secret | [ESO 等独立同步控制器](../../../../automation/secrets-policy/sops-external-secrets/08-ExternalSecret映射模板与刷新.md) | 即使业务副本数为零也能刷新，重建时键名和内容格式一致 |
 | Pod 只打开固定路径的文件 | [Secrets Store CSI Driver 与新提供者](../../../../storage/kubernetes/volumes/12-外部凭据CSI挂载与Secret同步.md) | 每类节点能挂载、文件名和读权限兼容、轮换后进程重新打开 |
 | 集群控制面保护存储副本 | [自建 API Server 加密提供者](../../../../storage/kubernetes/volumes/02-配置与密文管理.md) | 新写、历史读取、存量迁移和备份恢复；不是取值 SDK 的替代品 |
 
@@ -953,7 +953,7 @@ API 发现只能确认集群提供哪些资源，不能证明控制器正在工�
 ### 18.3 如何证明没有继续依赖旧集群
 
 1. **首次取值。** 在不依赖旧集群缓存的目标节点上核对实际取值主体、远端审计和目标对象版本。旧 Pod 还在服务不能替代这一项。
-2. **第二次更新。** 用非生产示例对象推演 V41 到 V42：原路径停止更新后，目标侧能独立刷新，应用代次前进，[新物理连接确实通过验证](../../../../automation/sops-external-secrets/09-Kubernetes工作负载轮换与一致性.md)。只迁移一份静态值无法满足这一项。
+2. **第二次更新。** 用非生产示例对象推演 V41 到 V42：原路径停止更新后，目标侧能独立刷新，应用代次前进，[新物理连接确实通过验证](../../../../automation/secrets-policy/sops-external-secrets/09-Kubernetes工作负载轮换与一致性.md)。只迁移一份静态值无法满足这一项。
 3. **授权收回。** 分开记录身份换取、远端拒绝、已交付副本、现有会话和新会话的状态。缓存过期前没有请求，不等于授权仍有效；旧应用仍能读文件，也不能证明远端撤销失败。
 4. **回退。** 如果原集群不再能获取当前凭据，切流回去也可能只剩少量老会话。先确认原侧仍能取得允许使用的版本并新建连接，再评估能否回退。不要恢复已判定泄露的旧密码。
 

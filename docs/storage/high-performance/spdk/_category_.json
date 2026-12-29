@@ -2,5 +2,8 @@
   "label": "SPDK",
   "position": 2,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "doc",
+    "id": "storage/high-performance/spdk/SPDK从零到生产学习路线"
+  }
 }

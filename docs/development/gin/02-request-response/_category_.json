@@ -2,5 +2,9 @@
   "label": "02. 请求与响应",
   "position": 2,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "02. 请求与响应",
+    "slug": "/topics/development/gin/02-request-response"
+  }
 }

@@ -1,6 +1,6 @@
 # Temporal 测试示例
 
-对应 `docs/automation/temporal/08-测试时间跳跃与故障注入.md`。
+对应 `docs/automation/workflows/temporal/08-测试时间跳跃与故障注入.md`。
 
 Python 3.11+，固定 `temporalio==1.36.1`。使用标准库 unittest，不依赖 pytest。
 

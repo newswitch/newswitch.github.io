@@ -1,5 +1,10 @@
 {
   "label": "05. 构建、依赖与测试",
   "position": 5,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "05. 构建、依赖与测试",
+    "slug": "/topics/development/java/05-build-testing"
+  }
 }

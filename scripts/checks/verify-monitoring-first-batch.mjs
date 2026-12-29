@@ -12,7 +12,7 @@ import {compile} from '@mdx-js/mdx';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const files = [
   'docs/sre/observability/01-主流组件监控指标地图.md',
-  'docs/linux/system-internals/13-performance-reliability/10-Linux主机核心监控指标与告警.md',
+  'docs/operating-systems/linux/system-internals/13-performance-reliability/10-Linux主机核心监控指标与告警.md',
   'docs/sre/observability/kubernetes/10-Kubernetes监控指标分层与接入清单.md',
   'docs/sre/observability/kubernetes/11-Kubernetes控制面核心指标与告警.md',
   'docs/sre/observability/kubernetes/12-Kubernetes节点工作负载与存储指标.md',

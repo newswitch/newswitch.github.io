@@ -33,7 +33,7 @@ tags: [GPU, NPU, 裸金属容器, 虚拟机, MIG, 共享内存, 资源隔离]
 
 容器隔离文件系统视图、进程和其他命名空间，并可结合 cgroup 与安全策略；它不会仅因使用了镜像就复制出另一个内核。虚拟机有 Guest 内核，但设备是否独占、是否可热迁移及怎样恢复，仍由所用直通或虚拟化方案决定。
 
-更完整的内核/设备原理见 [内核模块与驱动绑定](../../linux/system-internals/09-devices-drivers/04-内核模块符号依赖与驱动绑定.md)。
+更完整的内核/设备原理见 [内核模块与驱动绑定](../../operating-systems/linux/system-internals/09-devices-drivers/04-内核模块符号依赖与驱动绑定.md)。
 
 ## 3. 设备可见、独占、限额与隔离是四件事
 
@@ -107,7 +107,7 @@ findmnt /dev/shm
 
 `df` 显示文件系统视图，不直接等于进程可分配的全部物理内存。共享页被多个进程映射时，也不能简单累加每个进程 RSS 来认定实际物理消耗。
 
-Kubernetes 常通过挂载内存型 `emptyDir` 提供 Pod 共享空间；其实际使用会参与内存约束，不是无成本的额外 RAM。`--ipc=host` 则改变隔离范围，不是扩大共享内存的通用替代方案。底层语义见 [Page Cache、mmap 与共享内存](../../linux/system-internals/04-memory-management/04-Page-Cache-mmap与共享内存.md)。
+Kubernetes 常通过挂载内存型 `emptyDir` 提供 Pod 共享空间；其实际使用会参与内存约束，不是无成本的额外 RAM。`--ipc=host` 则改变隔离范围，不是扩大共享内存的通用替代方案。底层语义见 [Page Cache、mmap 与共享内存](../../operating-systems/linux/system-internals/04-memory-management/04-Page-Cache-mmap与共享内存.md)。
 
 ## 6. 为什么相同镜像在不同形态里表现不同
 

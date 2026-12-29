@@ -11,6 +11,8 @@ npm run check:site
 
 `npm run check` 包含统一格式、相对 Markdown 文章链接、目录与分类入口检查，以及维护脚本语法检查。`npm run check:site` 必须在本次成功构建后运行：逐层核对网站侧边栏与物理文件夹，验证正文覆盖、生成页面和本地搜索索引。
 
+网站目录检查会按本地文件夹比对分类、各篇文章及其数字顺序。分类入口不抵扣文件数；构建后的文章页尾必须提供真实的仓库相对路径。
+
 检查不会替代事实核验：外部 URL、段落锚点、硬件规格、集群行为和示例输出仍需按修改范围专项验证。`validate:docs` 不是全网链接探测器。
 
 维护 [Kubernetes、ACK 与 Agones 长期核对表](./audits/kubernetes-ack/README.md)时，另执行 `node scripts/checks/verify-kubernetes-ack-map.mjs` 检查稳定编号、官方来源域、站内文章路径和[三站目录清单](./audits/kubernetes-ack/scope.md)中的对应关系。新增或变更技术主题时，同步更新验收问题和待深化项。

@@ -2,5 +2,9 @@
   "label": "05. 安全与身份",
   "position": 5,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "05. 安全与身份",
+    "slug": "/topics/development/spring-boot/05-security"
+  }
 }

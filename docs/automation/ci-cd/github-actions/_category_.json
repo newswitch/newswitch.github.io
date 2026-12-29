@@ -1,0 +1,9 @@
+{
+  "label": "GitHub Actions",
+  "position": 3,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "automation/ci-cd/github-actions/GitHubActions从零到精通学习路线"
+  }
+}

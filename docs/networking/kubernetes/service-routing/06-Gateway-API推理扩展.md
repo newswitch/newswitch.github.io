@@ -296,7 +296,7 @@ GA 约束的是 API Schema。Gateway Controller、EPP、调度插件、Chart、�
 
 ## 12. 延伸阅读
 
-- [Gateway API Inference Extension：智能负载均衡原理与使用](../../../cloud-native/kubernetes/extensions/ecosystem/01-Gateway-API-Inference-Extension.md)
+- [Gateway API Inference Extension：智能负载均衡原理与使用](../../../cloud-native/kubernetes/ecosystem/01-Gateway-API-Inference-Extension.md)
 - [Gateway API Inference Extension API Overview](https://gateway-api-inference-extension.sigs.k8s.io/concepts/api-overview/)
 - [InferencePool](https://gateway-api-inference-extension.sigs.k8s.io/api-types/inferencepool/)
 - [InferencePoolImport](https://gateway-api-inference-extension.sigs.k8s.io/api-types/inferencepoolimport/)

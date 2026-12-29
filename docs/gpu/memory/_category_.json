@@ -1,5 +1,9 @@
 {
   "label": "显存与 HBM",
   "position": 3,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "gpu/memory/HBM显存原理：容量、带宽与访问效率"
+  }
 }

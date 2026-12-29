@@ -2,5 +2,8 @@
   "label": "TaskDock · 事项坞",
   "position": 1,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "doc",
+    "id": "personal-projects/taskdock/TaskDock事项坞"
+  }
 }

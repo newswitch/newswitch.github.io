@@ -326,7 +326,7 @@ kubectl -n demo get events --field-selector involvedObject.name=orders-0 --sort-
 
 上例假设实例名是 `orders-0`。若同名 Pod 重建过，按 UID 和时间区分事件。挂载失败先核对命名空间、对象名与必需键；挂载成功后看应用上报的非敏感加载代次、最近成功时间和新连接结果。不要为看时间戳而把整个 Secret、进程环境或配置文件输出到日志。
 
-监听目录、重新打开与失败保留逻辑见 [ConfigMap 热更新](./05-ConfigMap热更新.md)。外部 CSI 卷由驱动和提供者实现，不要把这里的内部链接布局当成它们的接口；见 [外部凭据 CSI 挂载](./12-外部凭据CSI挂载与Secret同步.md) 和 [连接池切换与验证](../../../automation/sops-external-secrets/09-Kubernetes工作负载轮换与一致性.md)。
+监听目录、重新打开与失败保留逻辑见 [ConfigMap 热更新](./05-ConfigMap热更新.md)。外部 CSI 卷由驱动和提供者实现，不要把这里的内部链接布局当成它们的接口；见 [外部凭据 CSI 挂载](./12-外部凭据CSI挂载与Secret同步.md) 和 [连接池切换与验证](../../../automation/secrets-policy/sops-external-secrets/09-Kubernetes工作负载轮换与一致性.md)。
 
 ## 7. 限制与约束 {/* #限制与约束 */}
 

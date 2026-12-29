@@ -1,5 +1,9 @@
 {
   "label": "Kubernetes 网络",
   "position": 7,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "networking/kubernetes/Kubernetes网络学习路线"
+  }
 }

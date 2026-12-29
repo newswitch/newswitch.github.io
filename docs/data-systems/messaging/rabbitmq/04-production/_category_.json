@@ -1,5 +1,10 @@
 {
   "label": "04. 容量、监控与生产运维",
   "position": 4,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "04. 容量、监控与生产运维",
+    "slug": "/topics/data-systems/messaging/rabbitmq/04-production"
+  }
 }

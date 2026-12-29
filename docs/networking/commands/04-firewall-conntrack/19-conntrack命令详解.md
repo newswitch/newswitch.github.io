@@ -338,7 +338,7 @@ sudo conntrack -S | awk '
 END { for (k in total) print k, total[k] }'
 ```
 
-在窗口结束时重复同一组查询，按字段名相减。无输出不等于零，先查权限和实际格式。节点重启、计数回绕、采样命名空间改变时不跨边界做减法。`insert_failed` 单独增加，不足以判定容量耗尽；`early_drop` 记录提前回收，不是失败请求数。对照[表满时内核怎样分配和淘汰条目](../../../linux/system-internals/07-network-stack/03-netfilter-queues/09-Netfilter-Conntrack与NAT.md)。
+在窗口结束时重复同一组查询，按字段名相减。无输出不等于零，先查权限和实际格式。节点重启、计数回绕、采样命名空间改变时不跨边界做减法。`insert_failed` 单独增加，不足以判定容量耗尽；`early_drop` 记录提前回收，不是失败请求数。对照[表满时内核怎样分配和淘汰条目](../../../operating-systems/linux/system-internals/07-network-stack/09-Netfilter-Conntrack与NAT.md)。
 
 ## 13. 协议 timeout
 

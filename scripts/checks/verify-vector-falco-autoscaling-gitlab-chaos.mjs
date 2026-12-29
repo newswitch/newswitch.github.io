@@ -13,7 +13,7 @@ const read = relative => fs.readFileSync(path.join(root, relative), 'utf8').repl
 const groups = [
   'docs/sre/observability/vector',
   'docs/sre/security/falco',
-  'docs/automation/gitlab-self-managed',
+  'docs/automation/repositories/gitlab-self-managed',
   'docs/sre/reliability/chaos-engineering',
 ];
 const files = groups.flatMap(directory => fs.readdirSync(path.join(root, directory))

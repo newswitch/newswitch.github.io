@@ -1,0 +1,9 @@
+{
+  "label": "Rundeck",
+  "position": 2,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "automation/workflows/rundeck/Rundeck从零到精通学习路线"
+  }
+}

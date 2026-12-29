@@ -60,7 +60,7 @@ flowchart TB
 | `HostToContainer` | 接收宿主机相应路径上的新增挂载，不把本容器挂载反向传播回去 |
 | `Bidirectional` | 还可把容器内新增挂载传播回宿主机，再影响其他使用者 |
 
-Bidirectional 会扩大对宿主机的影响范围，需要特权及严格的清理设计，不应当成“共享目录看不见”的快捷开关。卷类型与传播支持也有边界，见 [Kubernetes 挂载传播](https://kubernetes.io/docs/concepts/storage/volumes/#mount-propagation)。Linux 原理可继续阅读[挂载命名空间与传播](../../../linux/system-internals/05-filesystem-vfs/08-挂载-Mount-Namespace与传播.md)。
+Bidirectional 会扩大对宿主机的影响范围，需要特权及严格的清理设计，不应当成“共享目录看不见”的快捷开关。卷类型与传播支持也有边界，见 [Kubernetes 挂载传播](https://kubernetes.io/docs/concepts/storage/volumes/#mount-propagation)。Linux 原理可继续阅读[挂载命名空间与传播](../../../operating-systems/linux/system-internals/05-filesystem-vfs/08-挂载-Mount-Namespace与传播.md)。
 
 ## 4. 为什么initContainer挂载后退出不可靠
 

@@ -1,5 +1,9 @@
 {
   "label": "Kubernetes 存储",
   "position": 8,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "storage/kubernetes/Kubernetes存储学习路线"
+  }
 }

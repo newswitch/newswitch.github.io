@@ -186,4 +186,4 @@ cat /sys/bus/pci/devices/0000:65:00.0/numa_node
 
 答案：不能。问题范围包括设备、连接器、Riser、背板、Retimer、Root Port、固件和板级信号完整性。应通过交换部件和拓扑对照继续定位。
 
-延伸阅读：[PCIe 枚举、BAR、拓扑与资源分配](../../linux/system-internals/09-devices-drivers/03-PCIe枚举-BAR拓扑与资源分配.md)。
+延伸阅读：[PCIe 枚举、BAR、拓扑与资源分配](../../operating-systems/linux/system-internals/09-devices-drivers/03-PCIe枚举-BAR拓扑与资源分配.md)。

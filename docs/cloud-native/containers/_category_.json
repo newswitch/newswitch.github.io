@@ -1,5 +1,10 @@
 {
   "label": "容器与运行时",
   "position": 2,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "容器与运行时",
+    "slug": "/topics/cloud-native/containers"
+  }
 }

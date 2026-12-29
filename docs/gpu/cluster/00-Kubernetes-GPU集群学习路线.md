@@ -10,6 +10,8 @@ categories: 云原生
 
 # Kubernetes GPU 集群学习路线
 
+本章聚焦一张卡如何被发现、分配、共享和恢复。整套集群的设计取舍见[生产级 GPU 集群](../../projects/production-gpu-cluster/01-生产级%20Kubernetes%20GPU%20集群架构设计.md)；追踪实际请求见[AI 算力集群架构与运行原理](../../projects/ai-cluster-internals/00-统一学习路线.md)。
+
 第一次读建议从[设备插件的两张流程图](../../cloud-native/kubernetes/ai-native/12-设备插件.md)开始。对照同一个问题：一个要求两张卡的容器，从提交到跑完第一次计算，哪个组件第一次知道节点名、设备 ID 和实际使用人？
 
 | 从哪里开始 | 读哪一段 | 要能解释的差异 |

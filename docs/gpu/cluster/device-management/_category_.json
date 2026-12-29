@@ -2,5 +2,9 @@
   "label": "设备发现与运行时",
   "position": 1,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "设备发现与运行时",
+    "slug": "/topics/gpu/cluster/device-management"
+  }
 }

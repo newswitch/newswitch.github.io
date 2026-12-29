@@ -2,5 +2,9 @@
   "label": "03. 标准库与 I/O",
   "position": 3,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "03. 标准库与 I/O",
+    "slug": "/topics/development/go/03-library-io"
+  }
 }

@@ -157,5 +157,5 @@ numastat -p <pid>
 
 延伸阅读：
 
-- [虚拟地址、页表、TLB 与缺页异常](../../linux/system-internals/04-memory-management/01-虚拟地址页表TLB与缺页异常.md)
+- [虚拟地址、页表、TLB 与缺页异常](../../operating-systems/linux/system-internals/04-memory-management/01-虚拟地址页表TLB与缺页异常.md)
 - [Cache、Cache Line、TLB 与 MESI](../cpu/02-Cache-CacheLine-TLB与MESI一致性.md)

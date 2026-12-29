@@ -12,7 +12,7 @@ FTP 使用控制与数据连接，FTPS 在相应 FTP 通道加 TLS，SFTP 是 SS
 
 ## 1. 阅读顺序
 
-[协议和连接](./01-控制数据连接主动被动TLS与NAT.md) → [部署与排障](./02-vsftpd部署权限证书日志与故障排查.md)。SSH/SFTP 另复用 [远程文件操作](../../../automation/python/02-cli-api-remote/08-SSH-SFTP-WinRM与远程执行.md)。
+[协议和连接](./01-控制数据连接主动被动TLS与NAT.md) → [部署与排障](./02-vsftpd部署权限证书日志与故障排查.md)。SSH/SFTP 另复用 [远程文件操作](../../../automation/scripting/python/02-cli-api-remote/08-SSH-SFTP-WinRM与远程执行.md)。
 
 本组用正式 vsftpd 文档和协议解释，实际包安全修复与 TLS 支持按发行版核对；不部署、不创建用户、不开放端口或传输文件。[vsftpd](https://security.appspot.com/vsftpd.html)、[FTP RFC](https://www.rfc-editor.org/rfc/rfc959)、[FTPS RFC](https://www.rfc-editor.org/rfc/rfc4217)。
 

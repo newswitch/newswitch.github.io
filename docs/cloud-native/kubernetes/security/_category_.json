@@ -1,5 +1,9 @@
 {
   "label": "身份与安全",
   "position": 6,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/kubernetes/security/集群身份与安全路线"
+  }
 }

@@ -2,5 +2,8 @@
   "label": "Part IX · AI 场景",
   "position": 9,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "doc",
+    "id": "storage/ceph/ai-workloads/AI集群中的Ceph接口选型"
+  }
 }

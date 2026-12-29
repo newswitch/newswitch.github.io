@@ -18,7 +18,7 @@ for (let i = 2; i < process.argv.length; i++) {
   } else throw new Error(`Unknown option: ${arg}`);
 }
 const bases = [
-  'docs/linux/commands/11-scheduling-logrotation',
+  'docs/operating-systems/linux/commands/11-scheduling-logrotation',
   'docs/data-systems/databases/shardingsphere',
 ];
 const backupBase = 'docs/data-systems/databases/mysql/07-backup-security';

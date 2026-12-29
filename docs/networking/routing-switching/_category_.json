@@ -1,5 +1,10 @@
 {
   "label": "路由与交换",
   "position": 2,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "路由与交换",
+    "slug": "/topics/networking/routing-switching"
+  }
 }

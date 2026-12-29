@@ -1,0 +1,9 @@
+{
+  "label": "Agones 游戏服务器",
+  "position": 3,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/kubernetes/ecosystem/agones/Agones学习路线"
+  }
+}

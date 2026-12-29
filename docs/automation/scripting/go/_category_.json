@@ -1,0 +1,9 @@
+{
+  "label": "Go 自动化",
+  "position": 3,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "automation/scripting/go/Go自动化从零到精通学习路线"
+  }
+}

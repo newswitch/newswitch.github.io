@@ -1,5 +1,10 @@
 {
   "label": "02. 标准库、集合与 I/O",
   "position": 2,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "02. 标准库、集合与 I/O",
+    "slug": "/topics/development/java/02-standard-library"
+  }
 }

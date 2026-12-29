@@ -2,5 +2,9 @@
   "label": "PCIe、NUMA 与数据搬运",
   "position": 4,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "PCIe、NUMA 与数据搬运",
+    "slug": "/topics/gpu/pcie-numa"
+  }
 }

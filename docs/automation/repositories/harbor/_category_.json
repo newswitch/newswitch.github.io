@@ -1,0 +1,9 @@
+{
+  "label": "Harbor",
+  "position": 2,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "automation/repositories/harbor/Harbor从零到精通学习路线"
+  }
+}

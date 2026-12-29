@@ -153,5 +153,5 @@ cat /proc/<pid>/numa_maps
 
 延伸阅读：
 
-- [NUMA 内存局部性](../../linux/system-internals/04-memory-management/07-NUMA内存局部性.md)
+- [NUMA 内存局部性](../../operating-systems/linux/system-internals/04-memory-management/07-NUMA内存局部性.md)
 - [GPU 服务器硬件拓扑与 NUMA](../../gpu/pcie-numa/04-GPU服务器硬件拓扑与NUMA.md)

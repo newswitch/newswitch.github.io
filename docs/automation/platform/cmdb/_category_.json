@@ -1,0 +1,9 @@
+{
+  "label": "CMDB 资源与配置数据",
+  "position": 1,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "automation/platform/cmdb/CMDB学习路线"
+  }
+}

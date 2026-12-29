@@ -1,5 +1,10 @@
 {
   "label": "Serverless 与边缘计算",
   "position": 8,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "Serverless 与边缘计算",
+    "slug": "/topics/cloud-native/serverless-edge"
+  }
 }

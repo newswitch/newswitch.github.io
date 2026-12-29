@@ -2,5 +2,8 @@
   "label": "故障案例与复盘",
   "position": 5,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "doc",
+    "id": "sre/incidents/故障案例索引"
+  }
 }

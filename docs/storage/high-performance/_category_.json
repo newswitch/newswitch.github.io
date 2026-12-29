@@ -2,5 +2,8 @@
   "label": "高性能存储",
   "position": 5,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "doc",
+    "id": "storage/high-performance/高性能存储学习路线"
+  }
 }

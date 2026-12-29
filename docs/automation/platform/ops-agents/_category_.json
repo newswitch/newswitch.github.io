@@ -1,0 +1,9 @@
+{
+  "label": "运维 Agent 与安全工具调用",
+  "position": 4,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "automation/platform/ops-agents/运维Agent技术学习路线"
+  }
+}

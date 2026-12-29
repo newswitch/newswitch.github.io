@@ -162,4 +162,4 @@ cat /proc/pressure/memory
 
 参考：[资源指标管道](https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/) · [Kubernetes PSI](https://kubernetes.io/docs/reference/instrumentation/understand-psi-metrics/) · [Linux 控制组计数](https://docs.kernel.org/admin-guide/cgroup-v2.html) · [PSI 语义](https://docs.kernel.org/accounting/psi.html)。
 
-[节点压力驱逐](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/) · [优先级与抢占](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/) · [中断语义](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/) · [Linux cgroup 内存与 OOM](../../../linux/system-internals/04-memory-management/08-cgroup内存与OOM.md)
+[节点压力驱逐](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/) · [优先级与抢占](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/) · [中断语义](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/) · [Linux cgroup 内存与 OOM](../../../operating-systems/linux/system-internals/04-memory-management/08-cgroup内存与OOM.md)

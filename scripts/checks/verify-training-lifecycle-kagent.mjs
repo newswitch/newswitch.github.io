@@ -9,7 +9,7 @@ import {docIdFromSource} from '../../src/data/domains.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const training = 'docs/ai-systems/training/job-lifecycle';
-const agent = 'docs/automation/kagent';
+const agent = 'docs/automation/platform/kagent';
 let built = false, bash;
 const args = process.argv.slice(2);
 for (let i=0;i<args.length;i++) {
@@ -89,7 +89,7 @@ const changed=[
   ['docs/ai-systems/training/00-分布式训练学习路线.md','串联计划维护、Checkpoint预算'],
   ['docs/gpu/bare-metal-fleet/07-GPU节点自动隔离修复重新入池与RMA判定.md','设备重新入池与应用正确续训是不同门禁'],
   ['docs/automation/00-自动化工程学习路线.md','人工审批和会话恢复'],
-  ['docs/automation/ops-agents/00-运维Agent技术学习路线.md','不将 kagent 的 Actor 快照当训练 Checkpoint'],
+  ['docs/automation/platform/ops-agents/00-运维Agent技术学习路线.md','不将 kagent 的 Actor 快照当训练 Checkpoint'],
   ['docs/cloud-native/kubernetes/ai-native/03-Kubernetes-AI基础设施架构.md','Session 与 Substrate 运行状态有明确分工'],
 ];
 const routes=built?JSON.parse(read('.docusaurus/globalData.json'))['docusaurus-plugin-content-docs']

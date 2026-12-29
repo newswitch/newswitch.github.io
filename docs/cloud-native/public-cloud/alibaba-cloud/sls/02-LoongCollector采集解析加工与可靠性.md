@@ -57,7 +57,7 @@ JSON 每行一条记录有利于稳定解析，但仍需确定嵌套对象、数
 
 文件改名后，应用可能仍写旧 inode；采集器也需要继续读取旧文件并识别新文件。过早删除或压缩、copytruncate 的竞态、Pod 快速重建都会影响完整性。
 
-因此应将 [logrotate 与 reopen](../../../../linux/commands/11-scheduling-logrotation/02-logrotate命令详解.md)、采集读取位置和下游接收时间放在同一时间线。扩大 Logstore 容量不能找回已在源端删除且从未发送的记录。
+因此应将 [logrotate 与 reopen](../../../../operating-systems/linux/commands/11-scheduling-logrotation/02-logrotate命令详解.md)、采集读取位置和下游接收时间放在同一时间线。扩大 Logstore 容量不能找回已在源端删除且从未发送的记录。
 
 ## 6. 采集解析与托管加工不同
 

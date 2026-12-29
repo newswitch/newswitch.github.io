@@ -1,5 +1,9 @@
 {
   "label": "容器运行时接口 CRI",
   "position": 1,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/containers/interfaces/容器运行时接口-CRI"
+  }
 }

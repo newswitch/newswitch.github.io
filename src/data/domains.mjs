@@ -1,7 +1,7 @@
 // Shared domain metadata. Article hierarchy is always generated from docs/.
 const definitions = [
   ['learning','MAP','学习导航','技术地图 · 学习顺序 · 知识串联','learning/00-AI-Infra技术模块学习地图.md','violet','learning'],
-  ['linux','SYSTEM','Linux 与操作系统','系统原理 · 内核 · systemd · 命令参考','linux/00-Linux学习地图.md','slate','linux'],
+  ['operating-systems','SYSTEM','操作系统','Linux · Windows · 内核 · 系统命令','operating-systems/00-操作系统学习路线.md','slate','linux'],
   ['hardware','HARDWARE','服务器硬件','CPU · DIMM · PCIe · BMC','hardware/00-服务器硬件学习路线.md','cyan','hardware'],
   ['gpu','COMPUTE','GPU、NPU 与加速计算','CUDA · CANN · HBM · NVLink','gpu/00-GPU与加速计算学习路线.md','lime','gpu'],
   ['networking','FABRIC','网络','TCP/IP · BGP · RDMA · RoCE','networking/00-网络学习路线.md','blue','network'],

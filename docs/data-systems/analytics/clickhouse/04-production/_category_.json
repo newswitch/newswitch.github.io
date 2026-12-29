@@ -1,5 +1,10 @@
 {
   "label": "04. 存储治理、性能与运维",
   "position": 4,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "04. 存储治理、性能与运维",
+    "slug": "/topics/data-systems/analytics/clickhouse/04-production"
+  }
 }

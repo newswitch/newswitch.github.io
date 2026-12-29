@@ -364,5 +364,5 @@ Closed-loop 客户端完成一个请求后才发下一个；服务变慢时发�
 - [Go：Profiling Go Programs](https://go.dev/blog/pprof)
 - [Python：The Python Profilers](https://docs.python.org/3/library/profile.html)
 - [Python：tracemalloc](https://docs.python.org/3/library/tracemalloc.html)
-- [Linux perf、PMU 采样与火焰图原理](../../linux/system-internals/12-observability/04-perf-PMU采样与火焰图原理.md)
-- [GDB 与 KGDB 内核调试](../../linux/system-internals/14-source-labs/05-GDB与KGDB内核调试.md)
+- [Linux perf、PMU 采样与火焰图原理](../../operating-systems/linux/system-internals/12-observability/04-perf-PMU采样与火焰图原理.md)
+- [GDB 与 KGDB 内核调试](../../operating-systems/linux/system-internals/14-source-labs/05-GDB与KGDB内核调试.md)

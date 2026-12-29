@@ -63,8 +63,8 @@ ncu --version
 
 ### 3.4 性能、二进制与通信 {/* #第四阶段性能二进制与通信 */}
 
-11. [`nsys`](../../sre/performance/03-Nsight-Systems端到端时间线分析.md)：先回答时间花在哪里、CPU 与 GPU 是否并行。
-12. [`ncu`](../../sre/performance/04-Nsight-Compute-CUDA-Kernel分析.md)：再回答单个 Kernel 为什么慢。
+11. [`nsys`](../performance/03-Nsight-Systems端到端时间线分析.md)：先回答时间花在哪里、CPU 与 GPU 是否并行。
+12. [`ncu`](../performance/04-Nsight-Compute-CUDA-Kernel分析.md)：再回答单个 Kernel 为什么慢。
 13. [`cuobjdump`](./13-cuobjdump命令详解.md)：从 Host Binary 提取 PTX、Cubin、ELF 和资源信息。
 14. [`nvdisasm`](./14-nvdisasm命令详解.md)：反汇编 Cubin，分析 SASS 控制流和指令。
 15. [`deviceQuery` 与 `bandwidthTest`](./15-CUDA-Samples命令详解.md)：建立 CUDA 可用性和主机—设备带宽基线。

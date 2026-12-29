@@ -1,1 +1,10 @@
-{"label": "02. Web 与接口", "position": 2, "collapsed": true, "link": null}
+{
+  "label": "02. Web 与接口",
+  "position": 2,
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "02. Web 与接口",
+    "slug": "/topics/development/java-components/02-web-api"
+  }
+}

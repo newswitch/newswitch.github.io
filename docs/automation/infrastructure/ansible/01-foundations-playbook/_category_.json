@@ -1,0 +1,10 @@
+{
+  "label": "01. 基础、Inventory 与 Playbook",
+  "position": 1,
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "01. 基础、Inventory 与 Playbook",
+    "slug": "/topics/automation/infrastructure/ansible/01-foundations-playbook"
+  }
+}

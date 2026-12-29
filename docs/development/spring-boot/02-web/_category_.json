@@ -2,5 +2,9 @@
   "label": "02. Web 服务",
   "position": 2,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "02. Web 服务",
+    "slug": "/topics/development/spring-boot/02-web"
+  }
 }

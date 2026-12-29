@@ -1,0 +1,10 @@
+{
+  "label": "密钥与策略管理",
+  "position": 6,
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "密钥与策略管理",
+    "slug": "/automation/secrets-policy"
+  }
+}

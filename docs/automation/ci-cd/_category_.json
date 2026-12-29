@@ -1,0 +1,10 @@
+{
+  "label": "持续集成与交付",
+  "position": 4,
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "持续集成与交付",
+    "slug": "/automation/ci-cd"
+  }
+}

@@ -32,7 +32,7 @@ KMS 的密钥管理与 Secrets Manager 是关联但不同的能力；“密钥�
 2. [身份、端点、Secret 与轮换](./02-身份端点凭据分发与轮换.md)：谁能读取/解密，应用如何更新。
 3. [状态、备份、恢复与排障](./03-状态备份恢复审计与故障排查.md)：密文在但读不出来时怎样判断。
 
-通用机制复用 [RAM/STS](../03-RAM角色STS与云身份最小权限.md)和 [SOPS/External Secrets](../../../../automation/sops-external-secrets/00-SOPS-ExternalSecrets从零到精通学习路线.md)，本系列补阿里云产品边界，不重新写一套全部密码学或合规认证课程。
+通用机制复用 [RAM/STS](../03-RAM角色STS与云身份最小权限.md)和 [SOPS/External Secrets](../../../../automation/secrets-policy/sops-external-secrets/00-SOPS-ExternalSecrets从零到精通学习路线.md)，本系列补阿里云产品边界，不重新写一套全部密码学或合规认证课程。
 
 ## 4. 使用边界
 

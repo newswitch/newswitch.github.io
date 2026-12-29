@@ -2,5 +2,9 @@
   "label": "01. 启动与配置",
   "position": 1,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "01. 启动与配置",
+    "slug": "/topics/development/spring-boot/01-startup-configuration"
+  }
 }

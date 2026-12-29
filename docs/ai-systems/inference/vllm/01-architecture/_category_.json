@@ -1,5 +1,10 @@
 {
   "label": "01. 架构与请求生命周期",
   "position": 1,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "01. 架构与请求生命周期",
+    "slug": "/topics/ai-systems/inference/vllm/01-architecture"
+  }
 }

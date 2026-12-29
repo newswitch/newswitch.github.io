@@ -1,5 +1,10 @@
 {
   "label": "01. 密码学与 TLS 协议",
   "position": 1,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "01. 密码学与 TLS 协议",
+    "slug": "/topics/networking/security/tls-pki/01-protocol"
+  }
 }

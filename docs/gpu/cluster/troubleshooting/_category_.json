@@ -2,5 +2,9 @@
   "label": "GPU 集群故障排查",
   "position": 7,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "GPU 集群故障排查",
+    "slug": "/topics/gpu/cluster/troubleshooting"
+  }
 }

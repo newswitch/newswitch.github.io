@@ -243,8 +243,8 @@ TTFT P99 下降 38%，TPOT P99 下降 21%，Padding 计算增加 3%，显存余�
 
 ## 12. 延伸阅读与验收
 
-- [Nsight Systems 端到端时间线分析](../../../../sre/performance/03-Nsight-Systems端到端时间线分析.md)
-- [Nsight Compute CUDA Kernel 分析](../../../../sre/performance/04-Nsight-Compute-CUDA-Kernel分析.md)
+- [Nsight Systems 端到端时间线分析](../../../../gpu/performance/03-Nsight-Systems端到端时间线分析.md)
+- [Nsight Compute CUDA Kernel 分析](../../../../gpu/performance/04-Nsight-Compute-CUDA-Kernel分析.md)
 
 验收题：
 

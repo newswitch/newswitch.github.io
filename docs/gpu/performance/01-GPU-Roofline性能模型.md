@@ -352,7 +352,7 @@ Collective time ≈ latency term + message bytes / effective link bandwidth
 
 应能计算/解释 AI 与 ridge point，区分内存/计算区和“未到屋顶”，使用实测可持续屋顶和 Nsight 报告，选择减少 bytes、提高复用或提高计算效率的实验，并把 Kernel 结论放回 Prefill/Decode/KV/NCCL 端到端路径。
 
-下一篇：[NUMA、PCIe 与中断亲和性实验](../labs/01-NUMA-PCIe与中断亲和性实验.md)。
+下一篇：[NUMA、PCIe 与中断亲和性实验](./02-NUMA-PCIe与中断亲和性实验.md)。
 
 ## 20. 参考资料 {/* #参考资料 */}
 

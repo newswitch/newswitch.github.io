@@ -1,5 +1,9 @@
 {
   "label": "部署与集群运维",
   "position": 7,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "cloud-native/kubernetes/operations/部署与集群运维路线"
+  }
 }

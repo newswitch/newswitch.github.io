@@ -2,5 +2,9 @@
   "label": "04. Spring 源码与运行机制",
   "position": 4,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "04. Spring 源码与运行机制",
+    "slug": "/topics/development/spring/04-internals"
+  }
 }

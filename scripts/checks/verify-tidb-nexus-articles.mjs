@@ -17,7 +17,7 @@ for (let i = 0; i < args.length; i++) {
   } else throw new Error('Usage: node scripts/checks/verify-tidb-nexus-articles.mjs [--python /path/to/python] [--built]');
 }
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8').replaceAll('\r\n', '\n');
-const sections = {'docs/data-systems/databases/tidb':9, 'docs/automation/nexus':8};
+const sections = {'docs/data-systems/databases/tidb':9, 'docs/automation/repositories/nexus':8};
 const xml = [], blocks = [];
 let pages = 0, answers = 0, diagrams = 0;
 for (const [base, count] of Object.entries(sections)) {

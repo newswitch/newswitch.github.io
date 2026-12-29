@@ -1,5 +1,10 @@
 {
   "label": "01. 架构、配置与源码",
   "position": 1,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "01. 架构、配置与源码",
+    "slug": "/topics/networking/load-balancing-proxy/nginx/01-core"
+  }
 }

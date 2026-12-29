@@ -1,5 +1,10 @@
 {
   "label": "负载均衡与代理",
   "position": 8,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "负载均衡与代理",
+    "slug": "/topics/networking/load-balancing-proxy"
+  }
 }

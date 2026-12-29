@@ -1,5 +1,9 @@
 {
   "label": "存储接口 CSI",
   "position": 1,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "storage/kubernetes/interfaces/容器存储接口-CSI"
+  }
 }

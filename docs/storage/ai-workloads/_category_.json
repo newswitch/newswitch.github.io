@@ -2,5 +2,9 @@
   "label": "AI 工作负载存储",
   "position": 9,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "AI 工作负载存储",
+    "slug": "/topics/storage/ai-workloads"
+  }
 }

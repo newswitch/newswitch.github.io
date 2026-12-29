@@ -2,5 +2,9 @@
   "label": "端到端链路",
   "position": 1,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "端到端链路",
+    "slug": "/topics/projects/ai-infra-end-to-end"
+  }
 }

@@ -315,7 +315,7 @@ execute_model() 返回值 == 最终 token
 
 延伸阅读：
 
-- [Nsight Systems 端到端时间线分析](../../../../sre/performance/03-Nsight-Systems端到端时间线分析.md)
+- [Nsight Systems 端到端时间线分析](../../../../gpu/performance/03-Nsight-Systems端到端时间线分析.md)
 - [TP、PP、DP、EP 与 MoE 推理并行策略](./10-TP-PP-DP-EP与MoE推理并行策略.md)
 
 ## 12. 学完后的验收题

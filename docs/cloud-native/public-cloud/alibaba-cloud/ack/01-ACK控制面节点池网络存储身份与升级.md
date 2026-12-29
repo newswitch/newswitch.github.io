@@ -356,7 +356,7 @@ kubectl describe node worker-b
 
 [ACK 内存就近访问加速](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/use-the-nearby-memory-access-acceleration-feature-on-multi-numa-instances)面向已绑核的应用，尝试把远端页迁向本地域。手册中的 `bestEffort` 是这项迁移策略，不是 Pod 的 BestEffort QoS，也不是 kubelet 的拓扑策略 `best-effort`。
 
-验收时保存同一实例的三个时间点：绑定完成、迁移结束、业务恢复稳定负载。检查事件详情中的迁移方向和失败进程，不能只看 `completed` 字样；然后对照[实际驻留页和 CPU 亲和性](../../../../linux/system-internals/04-memory-management/07-NUMA内存局部性.md)，最后比较相同请求规模下的延迟和吞吐。如果进程已重启或模型已换版，就不能把前后差异单独归因于页面迁移。
+验收时保存同一实例的三个时间点：绑定完成、迁移结束、业务恢复稳定负载。检查事件详情中的迁移方向和失败进程，不能只看 `completed` 字样；然后对照[实际驻留页和 CPU 亲和性](../../../../operating-systems/linux/system-internals/04-memory-management/07-NUMA内存局部性.md)，最后比较相同请求规模下的延迟和吞吐。如果进程已重启或模型已换版，就不能把前后差异单独归因于页面迁移。
 
 ### 2.15 节点修复成功，为什么业务仍不能接流
 
@@ -467,7 +467,7 @@ TCP connection tracking       131072
 
 这两行表示容量，不是当前占用。动态大小取决于内存和比例，不能把一台机器的数套到所有节点。若已采集 `cilium_datapath_conntrack_gc_entries`，固定节点、地址族、协议和同一轮回收，合并 `alived` 与 `deleted` 看回收前规模。比如 IPv4 TCP 存活 9 万条、删除 2 万条，回收前约 11 万条，不能说还有 11 万条活跃 TCP 会话。回收采样也可能错过两轮之间的峰值。
 
-Terway 文档注明从 1.14.0 起该监控接口默认关闭。没有时间序列先查 `prometheus-serve-addr` 和采集目标，不当作零。缩短回收周期会增加 Agent 的 CPU 开销，扩大映射要付出内存成本。若异常只出现在一台机器，先对齐该节点的丢弃、回收、资源压力和[内核连接跟踪](../../../../linux/system-internals/07-network-stack/03-netfilter-queues/09-Netfilter-Conntrack与NAT.md)，再与共享网关的指标对照。
+Terway 文档注明从 1.14.0 起该监控接口默认关闭。没有时间序列先查 `prometheus-serve-addr` 和采集目标，不当作零。缩短回收周期会增加 Agent 的 CPU 开销，扩大映射要付出内存成本。若异常只出现在一台机器，先对齐该节点的丢弃、回收、资源压力和[内核连接跟踪](../../../../operating-systems/linux/system-internals/07-network-stack/09-Netfilter-Conntrack与NAT.md)，再与共享网关的指标对照。
 
 ### 3.8 创建双栈集群前，先核对哪四处地址
 

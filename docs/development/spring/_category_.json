@@ -2,5 +2,8 @@
   "label": "Spring Framework",
   "position": 7,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "doc",
+    "id": "development/spring/Spring学习路线"
+  }
 }

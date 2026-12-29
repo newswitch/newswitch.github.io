@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const bases = ['docs/automation/cmdb', 'docs/automation/operations-platform'];
+const bases = ['docs/automation/platform/cmdb', 'docs/automation/platform/operations-platform'];
 const args = process.argv.slice(2);
 for (let i=0; i<args.length; i++) {
   if (args[i] === '--built') continue;
@@ -77,6 +77,6 @@ equal(go.trim(),fs.readFileSync(path.join(root,'examples/automation/operations-p
 const test = fs.readFileSync(path.join(root,'examples/automation/operations-platform-contracts/contract_test.go'),'utf8');
 equal((test.match(/\{"[a-z-]+",/g)??[]).length,9);
 const intro = fs.readFileSync(path.join(root,'docs/automation/00-自动化工程学习路线.md'),'utf8');
-for (const base of ['cmdb','operations-platform']) assert(intro.includes(`./${base}/00-`));
+for (const base of bases) assert(intro.includes(`.${base.slice('docs/automation'.length)}/00-`));
 console.log(JSON.stringify({...generic,fixtureChecks,
   boundary:'Static metadata/MDX/answers/JSON and optional Bash syntax, finite teaching fixtures, SQL text contracts and Go snippet equality only. Go tests must be run separately. No SQL execution, database concurrency, authentication, live lease/fencing, remote command, cloud API, deployment, restore or benchmark certification.'},null,2));

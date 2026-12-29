@@ -2,5 +2,9 @@
   "label": "Kubernetes 推理服务",
   "position": 11,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "Kubernetes 推理服务",
+    "slug": "/topics/ai-systems/inference/serving"
+  }
 }

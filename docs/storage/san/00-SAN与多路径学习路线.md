@@ -14,7 +14,7 @@ SAN 提供面向块设备的存储访问。FC 与 iSCSI 可以承载相应 SCSI 
 
 [协议和设备身份](./01-FC-iSCSI-HBA-IQN-WWPN与LUN路径.md) → [多路径和 ALUA](./02-DM-Multipath-WWID-ALUA与路径切换.md) → [容量、挂载与故障](./03-扩容超时持久保留与数据恢复边界.md)。
 
-先复用 [SCSI/SATA/NVMe](../../linux/system-internals/06-block-io/06-SCSI-SATA与NVMe.md) 和 Linux I/O，再学习网络与阵列控制器；NVMe-oF 不自动使用同一套 SCSI/DM 多路径机制。
+先复用 [SCSI/SATA/NVMe](../../operating-systems/linux/system-internals/06-block-io/06-SCSI-SATA与NVMe.md) 和 Linux I/O，再学习网络与阵列控制器；NVMe-oF 不自动使用同一套 SCSI/DM 多路径机制。
 
 ## 2. 阅读范围
 

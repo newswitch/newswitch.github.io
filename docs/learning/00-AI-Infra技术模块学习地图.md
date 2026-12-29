@@ -8,6 +8,13 @@ tags: [AI Infra, 学习路线, GPU, 网络, 存储, Kubernetes, vLLM, SRE]
 
 # AI Infra 技术模块学习地图
 
+| 想怎样学 | 从这里开始 |
+| --- | --- |
+| 先打基础 | [基础设施地图](./01-基础设施技术学习地图.md) · [数据库、中间件与网关](./02-数据库缓存消息搜索控制面与网关学习地图.md) |
+| 顺着内部实现学 | [原理推导](./03-理论推导阅读与掌握检查.md) · [源码阅读](./04-按设计特色阅读源码.md) |
+| 跟着系统运行学 | [AI 集群知识检查](./05-AI集群运维知识体系与掌握检查.md) · [从 Pod 到进程与请求](../cloud-native/kubernetes/01-从一个Pod开始读懂集群.md) |
+| 查一个现场问题 | [按故障现象查找](./06-按故障现象查找.md) · [命令与工具索引](./07-常用命令与工具索引.md) |
+
 AI 基础设施由 Linux、加速器、网络、存储、集群调度、训练推理、可观测性、性能工程和自动化等技术共同
 构成。每个模块都有独立的原理和工程方法，也会在真实系统的数据路径与控制路径中相互连接。
 
@@ -47,7 +54,7 @@ flowchart LR
 
 Linux 是计算、网络、存储和 Kubernetes 的共同运行底座。这里既要理解进程、权限、文件系统、网络栈和 cgroup，也要能准确使用命令获取证据、改变状态并判断退出结果。
 
-- [Linux 命令参考库：从命令行入门到生产故障排查](../linux/00-Linux命令参考库学习路线.md)
+- [Linux 命令参考库：从命令行入门到生产故障排查](../operating-systems/linux/commands/00-Linux命令参考库学习路线.md)
 - Linux 生产 SRE 核心命令库覆盖 Shell/帮助与安全自动化、归档同步校验、grep/sed/awk/jq、Namespace/cgroup/容器现场，以及 strace/perf/ftrace/eBPF 深度诊断；网络、存储、GPU、Kubernetes 和大数据产品命令分别结合对应技术栈学习。
 - 学习顺序采用“操作系统对象 → 命令完整参数 → 输出与退出码 → 安全实验 → 生产排障”，不把命令背成孤立单词。
 
@@ -80,7 +87,7 @@ Linux 是计算、网络、存储和 Kubernetes 的共同运行底座。这里�
 | --- | --- | --- |
 | P1 | [CUDA 执行模型与 Kernel 性能基础](../gpu/cuda/01-CUDA执行模型与Kernel性能基础.md) | 能解释 warp、occupancy、memory coalescing |
 | P1 | [GPU Roofline 性能模型](../gpu/performance/01-GPU-Roofline性能模型.md) | 能判断算力受限还是显存带宽受限 |
-| P1 | [NUMA、PCIe 与中断亲和性实验](../gpu/labs/01-NUMA-PCIe与中断亲和性实验.md) | 能完成 GPU/NIC/CPU/NVMe 拓扑实验 |
+| P1 | [NUMA、PCIe 与中断亲和性实验](../gpu/performance/02-NUMA-PCIe与中断亲和性实验.md) | 能完成 GPU/NIC/CPU/NVMe 拓扑实验 |
 
 ## 3. 网络模块 {/* #2-网络模块 */}
 
@@ -291,8 +298,8 @@ Transformer 推理基础
 | --- | --- |
 | [Linux perf、strace 与火焰图](../sre/performance/01-Linux-perf-strace与火焰图.md) | CPU、系统调用、锁竞争、上下文切换 |
 | [eBPF 与 bpftrace 网络和 I/O 分析](../sre/performance/02-eBPF与bpftrace网络和IO分析.md) | 内核路径、延迟分布和低开销观测 |
-| [Nsight Systems 端到端时间线分析](../sre/performance/03-Nsight-Systems端到端时间线分析.md) | CPU、CUDA、NCCL、I/O 的时间关联 |
-| [Nsight Compute CUDA Kernel 分析](../sre/performance/04-Nsight-Compute-CUDA-Kernel分析.md) | Occupancy、Memory Throughput、Warp Stall |
+| [Nsight Systems 端到端时间线分析](../gpu/performance/03-Nsight-Systems端到端时间线分析.md) | CPU、CUDA、NCCL、I/O 的时间关联 |
+| [Nsight Compute CUDA Kernel 分析](../gpu/performance/04-Nsight-Compute-CUDA-Kernel分析.md) | Occupancy、Memory Throughput、Warp Stall |
 | [PyTorch Profiler 训练与推理分析](../sre/performance/05-PyTorch-Profiler训练与推理分析.md) | Operator、CUDA Kernel、Memory Timeline |
 | [LLM 压测、容量曲线与成本模型](../sre/performance/06-LLM压测容量曲线与成本模型.md) | TTFT/TPOT/QPS/token/s/并发/单请求成本 |
 | [AI 编译器与 GPU Kernel 性能](../gpu/compiler-kernels/00-AI编译器与GPU-Kernel性能学习路线.md) | Dispatcher、torch.compile、Inductor、Triton、CUDA Graph 与 Kernel |
@@ -314,11 +321,11 @@ Transformer 推理基础
 | --- | --- |
 | [软件开发学习路线](../development/00-软件开发学习路线.md) | 程序执行、成本模型、模块边界、API、并发、生命周期、测试与 Profiling |
 | [自动化工程学习路线](../automation/00-自动化工程学习路线.md) | 语言工具、配置与 IaC、CI/CD、制品与 Secret、策略、门户、Runbook 和持久化工作流 |
-| [Python CLI 与可测试命令行工程](../automation/python/02-cli-api-remote/05-Python-CLI与可测试命令行工程.md) | 配置、退出码、依赖注入、超时、测试与安全 |
-| [Python 调用 Kubernetes 与 Prometheus API](../automation/python/02-cli-api-remote/09-Python调用Kubernetes与Prometheus-API.md) | 分页、List/Watch、ResourceVersion、PromQL 和证据关联 |
-| [Go 自动化从零到精通学习路线](../automation/go/00-Go自动化从零到精通学习路线.md) | 工具链、并发、可靠网络调用、任务队列、client-go 与生产 Agent |
-| [client-go Informer、Workqueue 与 Controller](../automation/go/08-client-go-Informer-Workqueue与Controller.md) | 缓存、队列、幂等 Reconcile、限速和故障恢复 |
-| [AI Infra 诊断工具综合项目](../automation/05-AI-Infra诊断工具综合项目.md) | Kubernetes、GPU、网络、存储和指标的只读证据工具 |
+| [Python CLI 与可测试命令行工程](../automation/scripting/python/02-cli-api-remote/05-Python-CLI与可测试命令行工程.md) | 配置、退出码、依赖注入、超时、测试与安全 |
+| [Python 调用 Kubernetes 与 Prometheus API](../automation/scripting/python/02-cli-api-remote/09-Python调用Kubernetes与Prometheus-API.md) | 分页、List/Watch、ResourceVersion、PromQL 和证据关联 |
+| [Go 自动化从零到精通学习路线](../automation/scripting/go/00-Go自动化从零到精通学习路线.md) | 工具链、并发、可靠网络调用、任务队列、client-go 与生产 Agent |
+| [client-go Informer、Workqueue 与 Controller](../automation/scripting/go/08-client-go-Informer-Workqueue与Controller.md) | 缓存、队列、幂等 Reconcile、限速和故障恢复 |
+| [AI Infra 诊断工具综合项目](../automation/scripting/05-AI-Infra诊断工具综合项目.md) | Kubernetes、GPU、网络、存储和指标的只读证据工具 |
 
 ### 9.2 MLOps 模块 {/* #mlops-模块 */}
 

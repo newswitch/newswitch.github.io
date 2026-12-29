@@ -1,5 +1,10 @@
 {
   "label": "网络故障排查",
   "position": 15,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "网络故障排查",
+    "slug": "/topics/networking/troubleshooting"
+  }
 }

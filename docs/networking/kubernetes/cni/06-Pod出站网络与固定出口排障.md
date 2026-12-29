@@ -174,8 +174,8 @@ done
 
 | 谁在分配 | 先看哪组证据 | 为什么不能靠另一层扩容 |
 | --- | --- | --- |
-| 应用所在网络命名空间 | [临时端口范围、保留端口和四元组](../../../linux/system-internals/07-network-stack/02-routing-transport/06-TCP连接生命周期.md)、连接池等待、建连错误 | 客户端没发出 SYN，加公网 IP 无用 |
-| 节点数据面 | [Linux 跟踪表](../../../linux/system-internals/07-network-stack/03-netfilter-queues/09-Netfilter-Conntrack与NAT.md)或 BPF 映射压力、丢弃增量 | 主机参数不控制云网关，Linux 表也不等于 BPF 表 |
+| 应用所在网络命名空间 | [临时端口范围、保留端口和四元组](../../../operating-systems/linux/system-internals/07-network-stack/06-TCP连接生命周期.md)、连接池等待、建连错误 | 客户端没发出 SYN，加公网 IP 无用 |
+| 节点数据面 | [Linux 跟踪表](../../../operating-systems/linux/system-internals/07-network-stack/09-Netfilter-Conntrack与NAT.md)或 BPF 映射压力、丢弃增量 | 主机参数不控制云网关，Linux 表也不等于 BPF 表 |
 | 出口网关 | 按出口看端口分配失败、新建丢弃、并发丢弃；按目标看连接集中度 | 扩 Pod 可能增加并发和重试，反而放大网关压力 |
 
 先查连接池是否每次请求都重建，能否复用连接、限制并行建连并给重试加退避和抖动。HTTP/2 可在一条连接上复用多个流，但受并发流上限和上游能力约束。若必须增加出口地址，先验证对端接受完整地址集合，再逐区核对实际发送路径。

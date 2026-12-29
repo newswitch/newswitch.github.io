@@ -2,5 +2,9 @@
   "label": "训练系统与通信",
   "position": 1,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "训练系统与通信",
+    "slug": "/topics/ai-systems/training/distributed"
+  }
 }

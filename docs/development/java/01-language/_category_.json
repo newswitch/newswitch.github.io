@@ -1,5 +1,10 @@
 {
   "label": "01. 语言、类型与面向对象",
   "position": 1,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "01. 语言、类型与面向对象",
+    "slug": "/topics/development/java/01-language"
+  }
 }

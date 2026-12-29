@@ -1,1 +1,10 @@
-{"label":"06. 调度与批处理","position":6,"collapsed":true,"link":null}
+{
+  "label": "06. 调度与批处理",
+  "position": 6,
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "06. 调度与批处理",
+    "slug": "/topics/development/java-components/06-jobs"
+  }
+}

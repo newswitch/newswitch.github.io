@@ -1,0 +1,9 @@
+{
+  "label": "Salt 配置管理",
+  "position": 2,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "automation/infrastructure/salt/Salt学习路线"
+  }
+}

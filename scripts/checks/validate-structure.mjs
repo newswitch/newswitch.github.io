@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {domains, docIdFromSource} from '../../src/data/domains.mjs';
+import {legacyRoutes} from '../generators/legacy-doc-routes.mjs';
 import {stripPathNumberPrefixes, DefaultNumberPrefixParser} from '@docusaurus/plugin-content-docs/lib/numberPrefix.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -40,13 +41,47 @@ function visit(relative = '') {
 visit();
 assert.deepEqual(dirs(docs).sort(), domains.map(item => item.directory).sort(), 'Every physical root must have a domain entry');
 assert.equal(new Set(domains.map(item => item.docId)).size, domains.length);
-for (const domain of domains) assert.equal(articles.get(domain.docId), domain.source, `Invalid domain entry: ${domain.directory}`);
+for (const domain of domains) {
+  assert.equal(articles.get(domain.docId), domain.source, `Invalid domain entry: ${domain.directory}`);
+  assert.equal(path.posix.dirname(domain.source), domain.directory, `Domain entry must live in ${domain.directory}`);
+}
+// A study guide is not a second sidebar. Require a path into every direct
+// subject, not an exhaustive list of all its articles on the same page.
+let covered = 0;
+for (const {directory, source} of domains) {
+  const body = read(path.join(docs, source)).replace(/^```[^\n]*\n[\s\S]*?^```\s*$/gm, '');
+  const targets = new Set();
+  for (const link of body.matchAll(/\]\(<?(\.\.?\/[^)<>?#\n]+\.mdx?)(?:[?#][^)>]*)?>?\)/g)) {
+    const file = path.posix.join(path.posix.dirname(source), decodeURI(link[1]));
+    if (articles.get(docIdFromSource(file)) === file) targets.add(file);
+  }
+  for (const child of dirs(path.join(docs, directory))) {
+    const prefix = directory + '/' + child + '/';
+    assert([...targets].some(file => file.startsWith(prefix)), `Missing study link: docs/${source} -> ${prefix}`);
+    covered++;
+  }
+}
+const redirects = legacyRoutes();
+for (const [from, to] of redirects) {
+  assert(!articles.has(from.slice(5)), `Redirect would shadow a document: ${from}`);
+  assert(articles.has(to.slice(5)), `Missing legacy destination: ${to}`);
+}
+console.log(`PASS ${covered} subject entries, ${redirects.size} legacy article routes`);
+const siblingPositions = new Map();
 const slugs = new Set();
 for (const category of categories) {
+  assert(category.relative.split('/').length <= 4, `Review nesting beyond four levels: ${category.relative}`);
+  assert(Number.isFinite(category.position), `Missing category position: ${category.relative}`);
+  const order = path.posix.dirname(category.relative) + ':' + category.position;
+  assert(!siblingPositions.has(order), `Repeated category order: ${siblingPositions.get(order)}, ${category.relative}`);
+  siblingPositions.set(order, category.relative);
   if (category.link?.type === 'doc') {
     const id = category.link.id;
     const localId = path.posix.join(docIdFromSource(category.relative), id);
-    assert(articles.has(id) || articles.has(localId), `Missing linked document: ${category.relative} -> ${id}`);
+    const file = articles.get(localId) ?? articles.get(id);
+    assert(file, `Missing linked document: ${category.relative} -> ${id}`);
+    assert.equal(path.posix.dirname(file), category.relative,
+      `Category must link to a direct child: ${category.relative} -> ${file}`);
   }
   if (category.link?.slug) {
     assert(!slugs.has(category.link.slug), `Duplicate generated category slug: ${category.link.slug}`);

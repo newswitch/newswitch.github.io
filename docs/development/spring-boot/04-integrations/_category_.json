@@ -2,5 +2,9 @@
   "label": "04. 中间件与外部服务",
   "position": 4,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "04. 中间件与外部服务",
+    "slug": "/topics/development/spring-boot/04-integrations"
+  }
 }

@@ -1,6 +1,6 @@
 # Nexus 3.99.2 隔离学习样例
 
-对应 `docs/automation/nexus/`，不在网站构建时启动。官方镜像包含当前 Java 运行时；主机要先满足所用架构和系统要求。
+对应 `docs/automation/repositories/nexus/`，不在网站构建时启动。官方镜像包含当前 Java 运行时；主机要先满足所用架构和系统要求。
 
 ## Compose
 

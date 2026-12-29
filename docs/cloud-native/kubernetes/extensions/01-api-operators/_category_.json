@@ -1,5 +1,10 @@
 {
   "label": "01. API 扩展、控制器与 Operator",
   "position": 1,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "01. API 扩展、控制器与 Operator",
+    "slug": "/topics/cloud-native/kubernetes/extensions/01-api-operators"
+  }
 }

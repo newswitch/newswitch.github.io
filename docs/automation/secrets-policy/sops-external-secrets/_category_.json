@@ -1,0 +1,9 @@
+{
+  "label": "SOPS / External Secrets",
+  "position": 2,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "automation/secrets-policy/sops-external-secrets/SOPS-ExternalSecrets从零到精通学习路线"
+  }
+}

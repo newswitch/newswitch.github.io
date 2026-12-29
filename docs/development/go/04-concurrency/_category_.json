@@ -2,5 +2,9 @@
   "label": "04. 并发与取消",
   "position": 4,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "generated-index",
+    "title": "04. 并发与取消",
+    "slug": "/topics/development/go/04-concurrency"
+  }
 }

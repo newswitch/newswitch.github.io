@@ -1,5 +1,10 @@
 {
   "label": "06. 推理服务、网关与切流",
   "position": 6,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "06. 推理服务、网关与切流",
+    "slug": "/topics/projects/heterogeneous-cluster/06-inference"
+  }
 }

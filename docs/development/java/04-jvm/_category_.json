@@ -1,5 +1,10 @@
 {
   "label": "04. JVM、内存与执行机制",
   "position": 4,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "04. JVM、内存与执行机制",
+    "slug": "/topics/development/java/04-jvm"
+  }
 }

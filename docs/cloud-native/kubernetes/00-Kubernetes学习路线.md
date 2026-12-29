@@ -1,14 +1,18 @@
 ---
 title: "K8s 学习路线"
-sidebar_label: "00. K8s 学习路线"
+sidebar_label: "00. Kubernetes 完整知识索引"
 sidebar_position: 0
-description: "按 Part I～III 组织的 Kubernetes 学习路线。"
+description: "按架构、对象、运维和扩展查阅 Kubernetes 全部专题；初学者可先读一次发布的六个阶段。"
 tags: [Kubernetes, 学习路线]
 date: 2026-07-24
 categories: 云原生
 ---
 
 # K8s 学习路线
+
+**第一次读**：[跟着一次发布走六步](./01-从一个Pod开始读懂集群.md)。本页保留完整目录，适合按对象查阅。
+
+**专题直达**：[网络与服务发现](../../networking/kubernetes/00-Kubernetes网络学习路线.md) · [存储与数据管理](../../storage/kubernetes/00-Kubernetes存储学习路线.md) · [身份与安全](./security/00-集群身份与安全路线.md) · [集群运维](./operations/00-部署与集群运维路线.md) · [生态与 Agones](./ecosystem/00-生态与工作负载选型.md) · [异构设备与调度](../../gpu/cluster/00-Kubernetes-GPU集群学习路线.md)
 
 如果从 [Kubernetes 官方文档](https://kubernetes.io/docs/home/)过来，可以按下面五种目的选入口。这里沿技术问题组织内容，示例独立编写。官方任务中的命令和字段先对照目标集群版本，再判断是否依赖插件、特性门控和权限。
 
@@ -52,22 +56,22 @@ categories: 云原生
 | 域名能访问，指定 IPv6 却超时 | [核对 A/AAAA](../../networking/kubernetes/service-routing/09-Pod域名解析与CoreDNS排障.md) → [固定两族 VIP 和 Pod 目标](../../networking/kubernetes/service-routing/12-IPv4与IPv6双栈请求路径与分层排障.md) → [区分出口来源](../../networking/kubernetes/cni/06-Pod出站网络与固定出口排障.md) | 是客户端回退掩盖故障，还是同一副本的回包丢在另一条路径？ |
 | 证书已经续签，客户端还是看到旧证书 | [定位申请阶段](../../networking/security/tls-pki/03-architecture-automation/14-ACME-cert-manager与Vault-PKI证书自动化.md) → [分清入口与回源](../../networking/security/tls-pki/03-architecture-automation/15-Kubernetes-Secret-Ingress-Gateway与证书轮换.md) → [验证双方信任](../../networking/security/tls-pki/03-architecture-automation/13-mTLS客户端证书服务身份与SPIFFE.md) | 证书存在哪里，谁在终止 TLS，哪一步能证明新连接已使用新证书？ |
 | 创建 Pod 报 Webhook 证书错误 | [确认服务身份](./security/cluster/05-管理集群中的TLS.md) → [检查服务端证书和 caBundle](./extensions/01-api-operators/08-Admission-Webhook扩展.md) | 哪一段握手失败，为什么 Webhook 没收到业务请求？ |
-| 改了数据库密码，旧副本正常，新副本认证失败 | [分清环境变量和投射卷](../../storage/kubernetes/volumes/04-Secret.md) → [核对外部挂载版本](../../storage/kubernetes/volumes/12-外部凭据CSI挂载与Secret同步.md)或[检查同步策略](../../automation/sops-external-secrets/08-ExternalSecret映射模板与刷新.md) → [验证新建物理连接](../../automation/sops-external-secrets/09-Kubernetes工作负载轮换与一致性.md) | 旧连接还活着、进程已加载新值、数据库接受新身份，分别用什么证明？ |
+| 改了数据库密码，旧副本正常，新副本认证失败 | [分清环境变量和投射卷](../../storage/kubernetes/volumes/04-Secret.md) → [核对外部挂载版本](../../storage/kubernetes/volumes/12-外部凭据CSI挂载与Secret同步.md)或[检查同步策略](../../automation/secrets-policy/sops-external-secrets/08-ExternalSecret映射模板与刷新.md) → [验证新建物理连接](../../automation/secrets-policy/sops-external-secrets/09-Kubernetes工作负载轮换与一致性.md) | 旧连接还活着、进程已加载新值、数据库接受新身份，分别用什么证明？ |
 | 同一个镜像，换节点池之后启动失败 | [看处理器和调度约束](./scheduling/13-RuntimeClass与Pod额外开销.md) → [查沙箱创建记录](../containers/interfaces/02-容器运行时接口-CRI.md) → [对照卷和身份映射](./security/cluster/17-用户命名空间与容器身份映射.md) → [检查设备路径](../../sre/security/06-seccomp-AppArmor容器沙箱与设备访问控制.md) | 是没有合适节点、没有沙箱，还是沙箱内的进程无法访问模型或 GPU？ |
-| 镜像能拉取，为什么上线却被拒绝 | [查平台清单](../containers/images/04-OCI索引Digest与离线镜像信任链.md) → [核对扫描和签名](../../automation/harbor/05-扫描SBOM签名与不可变制品.md) → [区分准入拒绝与节点拉取失败](./security/cluster/16-镜像签名验证与供应链准入.md) | 仓库许可、签发身份和节点下载分别由谁检查？ |
+| 镜像能拉取，为什么上线却被拒绝 | [查平台清单](../containers/images/04-OCI索引Digest与离线镜像信任链.md) → [核对扫描和签名](../../automation/repositories/harbor/05-扫描SBOM签名与不可变制品.md) → [区分准入拒绝与节点拉取失败](./security/cluster/16-镜像签名验证与供应链准入.md) | 仓库许可、签发身份和节点下载分别由谁检查？ |
 | Deployment 发布成功，新副本却没起来 | [查 ReplicaSet 事件与命名空间策略](./security/cluster/13-Pod安全准入与CEL校验.md) → [核对进程与卷权限](./security/cluster/15-安全上下文与容器进程权限.md) → [迁移额外校验](../public-cloud/alibaba-cloud/ack/02-从ACK手册到自建集群.md) | 没产生 Pod、节点拒绝启动和进程无法写缓存，各自能看到什么？ |
 | 本地能读，CI 却报 401 或 403 | [选中的配置](./operations/access/04-kubeconfig与跨集群访问.md) → [凭据获取与更新](./security/cluster/10-kubeconfig和token认证.md) → [实际身份与权限](./commands/06-kubectl权限指标等待与原始API.md) → [拒绝发生在哪里](./operations/cluster/08-Kubernetes常见故障分层定位与只读取证.md) | 同名上下文是否代表同一主体？是谁拒绝了哪条请求？ |
 | kubectl 很慢，偶尔出现 429 | [区分客户端限速](./operations/access/02-kubectl命令行工具.md) → [核对实际匹配和排队](./architecture/06-APF请求排队与并发隔离.md) → [看席位、拒绝和执行耗时](../../sre/observability/kubernetes/11-Kubernetes控制面核心指标与告警.md) → [复盘重连风暴](../../sre/incidents/11-API-Server间歇性卡顿-从秒级探针到LIST-WATCH重连风暴.md) | 时间花在请求发出前、队列里，还是在服务端执行？ |
 | 节点能访问，业务 Pod 却超时 | [追踪出站地址和回包](../../networking/kubernetes/cni/06-Pod出站网络与固定出口排障.md) → [核对转换前后的连接](../../networking/commands/04-firewall-conntrack/19-conntrack命令详解.md) → [对照云上网络模式](../public-cloud/alibaba-cloud/ack/01-ACK控制面节点池网络存储身份与升级.md) | 对端看见谁？扩容后是选错出口还是没有可用端口？ |
 | 云上正常、IDC 超时 | [混合云节点与业务连通](../public-cloud/alibaba-cloud/ack/04-混合云节点注册与业务连通.md) | 如何把节点注册、日志回连、Pod 回程和断网自治分开验证？ |
-| Pod 被驱逐，删日志后盘仍然满 | [追查写入和计量](../../storage/kubernetes/volumes/13-节点临时存储计量与磁盘空间追查.md) → [核对打开引用](../../linux/system-internals/05-filesystem-vfs/10-删除文件锁与空间异常.md) → [复查驱逐信号](./pods-workloads/11-节点压力驱逐与OOM辨别.md) | 谁在写哪块盘？是卷、容器、Pod 超限还是整机压力？ |
+| Pod 被驱逐，删日志后盘仍然满 | [追查写入和计量](../../storage/kubernetes/volumes/13-节点临时存储计量与磁盘空间追查.md) → [核对打开引用](../../operating-systems/linux/system-internals/05-filesystem-vfs/10-删除文件锁与空间异常.md) → [复查驱逐信号](./pods-workloads/11-节点压力驱逐与OOM辨别.md) | 谁在写哪块盘？是卷、容器、Pod 超限还是整机压力？ |
 | 节点 Ready，批量启动仍很慢 | [读懂两段拉取计时](../containers/images/05-从镜像拉取到容器启动与节点缓存.md) → [检查回收与磁盘压力](./pods-workloads/11-节点压力驱逐与OOM辨别.md) → [确认新增副本接流量](./operations/cluster/09-节点池与自动扩缩容.md) | 时间花在排队、解包还是镜像以外的初始化？ |
 | 训练 Pod 已补齐，进度却退了 | [两节点中断案例](../../ai-systems/training/job-lifecycle/00-训练任务维护与恢复学习路线.md) → [检查成组补位](./scheduling/14-从Workload到组合PodGroup.md) → [核对恢复日志](../../ai-systems/training/job-lifecycle/04-恢复验收拓扑基线与性能归因.md) | 谁负责重启，谁负责找回模型和数据位置？ |
 | Pod 有第二张网卡，训练却很慢 | [对照网络与设备](../../networking/ai-fabric/production/01-Kubernetes-AI多网络架构.md) → [读取 NCCL 日志](../../networking/ai-fabric/production/07-训练网络全链路故障排查.md) → [核对端口流量](../../networking/ai-fabric/production/05-AI网络可观测性指标体系.md) | 引导连接走主网，就说明梯度也走主网吗？ |
 | 节点 Ready 但 GPU 任务不能运行 | [核对设备注册](./ai-native/12-设备插件.md) → [判断调度与准入](../../gpu/cluster/troubleshooting/01-GPU%20Pod%20一直%20Pending%20的排查流程.md) → [追踪 Claim](../../gpu/cluster/dra/02-DRA%20集群安装与设备分配实践（v1.34+）.md)或[检查容器交付](../../gpu/cluster/device-management/03-Pod如何使用上GPU：Device%20Plugin与Container%20Toolkit.md) | 谁分配了具体设备？有分配记录就能证明正在计算吗？ |
 | 普通请求成功，只有跨空间灰度请求返回 503 | [确认入口绑定](../../networking/kubernetes/service-routing/05-Gateway-API.md) → [确认实际分流](../service-mesh/istio/02-traffic/05-VirtualService-DestinationRule-Gateway-API-ServiceEntry与作用域.md) → [对照调用日志和端点](../service-mesh/istio/04-production/15-跨命名空间请求逐跳排障.md) | 首个错误来自哪里？为什么两个 Pod 就绪，代理却找不到 v2？ |
 | 入口有地址，首条请求超时，重试却成功 | [区分 Service](../serverless-edge/serverless/02-Knative.md) → [确认版本](../serverless-edge/serverless/03-Knative-Serving.md) → [对齐请求和端点](../serverless-edge/serverless/08-从零副本到首个响应.md) | 第一条请求由谁接收？应用真的执行过它吗？ |
-| 已经 Scheduled，为什么 kubelet 仍然拒绝 | [看拓扑提示和完整核](./scheduling/16-从节点绑定到NUMA拓扑准入.md) → [核对每域内存与大页](./scheduling/17-HugePages资源申请与节点内存分配.md) → [验证驻留页](../../linux/system-internals/04-memory-management/07-NUMA内存局部性.md) | 失败的是整机容量、单域对齐还是完整物理核约束？ |
+| 已经 Scheduled，为什么 kubelet 仍然拒绝 | [看拓扑提示和完整核](./scheduling/16-从节点绑定到NUMA拓扑准入.md) → [核对每域内存与大页](./scheduling/17-HugePages资源申请与节点内存分配.md) → [验证驻留页](../../operating-systems/linux/system-internals/04-memory-management/07-NUMA内存局部性.md) | 失败的是整机容量、单域对齐还是完整物理核约束？ |
 | 节点空闲内存很多，为什么还报资源不足 | [检查默认请求与配额](./scheduling/10-LimitRange默认值与ResourceQuota准入.md) → [计算节点预留与有效请求](./scheduling/15-从节点预留到Pod可调度容量.md) → [核对新节点容量](./operations/cluster/09-节点池与自动扩缩容.md) | 被拒绝的是创建还是调度？预留和常驻 Pod 是否重复扣除？ |
 | 副本目标翻倍，为什么节点来了还不接流 | [区分 Pending](./scheduling/12-调度门控与Pending分层.md) → [计算装箱](./operations/cluster/09-节点池与自动扩缩容.md) → [供给与初始化](./operations/cluster/14-从节点组到动态供给.md) | 空池模板符合需求吗？新节点的设备和业务何时可用？ |
 | 控制台提示异常，Pod 已经重启 | [按状态定位](./troubleshooting/03-调试Kubernetes.md) → [事件归属](./commands/02-kubectl资源查询与事件诊断.md) → [上次退出和日志](./commands/04-kubectl-Pod调试与现场取证.md) | 发生在同一个 UID 吗？哪些证据需要从历史后端恢复？ |
@@ -322,17 +326,17 @@ kubectl describe rs cart-b -n shop
 | [GPU 与 AI 调度](./extensions/03-scheduling/14-GPU与AI调度.md) | GPU / AI |
 | [队列与配额](./extensions/03-scheduling/15-ElasticQuota与Koordinator和ACK任务队列.md) | ElasticQuota 与任务准入 |
 | [Koordinator 混部](./extensions/03-scheduling/16-Koordinator混部与资源回收.md) | 批资源、干扰、CPU 抑制和驱逐 |
-| [Agones 游戏服务器与对局分配](./extensions/ecosystem/03-Agones游戏服务器与对局分配.md) | 从最后一台空闲服理解分配、动态端口、容量与旧局排空 |
-| [Agones 安装升级与分配验收](./extensions/ecosystem/04-Agones安装升级与分配验收.md) | 从集群版本与证书，逐层验收到分配结果和玩家 UDP 回包 |
-| [游戏主循环、SDK 与健康检查](./extensions/ecosystem/05-游戏主循环SDK与健康检查.md) | 用游戏进度判断心跳是否可信，区分卡顿、辅助容器重启与进程退出 |
-| [匹配服务与可靠分配](./extensions/ecosystem/06-匹配服务与可靠分配.md) | 区分争抢、重复申请和结果未知 |
-| [玩家连接与分区选服](./extensions/ecosystem/07-玩家连接路径与分区选服.md) | 沿地址、端口与首包找到接入断点 |
-| [房间、席位与弹性容量](./extensions/ecosystem/08-房间席位与弹性容量.md) | 比较进程缓冲、房间碎片与节点容量 |
-| [发布、复用与中断保护](./extensions/ecosystem/09-滚动发布复用与中断保护.md) | 按对局时间线判断何时能关服 |
-| [分配高可用与跨集群](./extensions/ecosystem/10-分配高可用与跨集群选服.md) | 区分选主、网格入口、旧局重连 |
-| [分配与连接故障定位](./extensions/ecosystem/11-分配失败与连接故障定位.md) | 对照匹配结果、库存和玩家入场证据 |
-| [平台差异与多语言接入](./extensions/ecosystem/12-平台差异与多语言接入.md) | 对照五种环境与九种 SDK 接入边界 |
-| [控制器扩展与版本演进](./extensions/ecosystem/13-控制器扩展与版本演进.md) | 从标签调谐读到授权与提案落地 |
+| [Agones 游戏服务器与对局分配](./ecosystem/agones/03-Agones游戏服务器与对局分配.md) | 从最后一台空闲服理解分配、动态端口、容量与旧局排空 |
+| [Agones 安装升级与分配验收](./ecosystem/agones/04-Agones安装升级与分配验收.md) | 从集群版本与证书，逐层验收到分配结果和玩家 UDP 回包 |
+| [游戏主循环、SDK 与健康检查](./ecosystem/agones/05-游戏主循环SDK与健康检查.md) | 用游戏进度判断心跳是否可信，区分卡顿、辅助容器重启与进程退出 |
+| [匹配服务与可靠分配](./ecosystem/agones/06-匹配服务与可靠分配.md) | 区分争抢、重复申请和结果未知 |
+| [玩家连接与分区选服](./ecosystem/agones/07-玩家连接路径与分区选服.md) | 沿地址、端口与首包找到接入断点 |
+| [房间、席位与弹性容量](./ecosystem/agones/08-房间席位与弹性容量.md) | 比较进程缓冲、房间碎片与节点容量 |
+| [发布、复用与中断保护](./ecosystem/agones/09-滚动发布复用与中断保护.md) | 按对局时间线判断何时能关服 |
+| [分配高可用与跨集群](./ecosystem/agones/10-分配高可用与跨集群选服.md) | 区分选主、网格入口、旧局重连 |
+| [分配与连接故障定位](./ecosystem/agones/11-分配失败与连接故障定位.md) | 对照匹配结果、库存和玩家入场证据 |
+| [平台差异与多语言接入](./ecosystem/agones/12-平台差异与多语言接入.md) | 对照五种环境与九种 SDK 接入边界 |
+| [控制器扩展与版本演进](./ecosystem/agones/13-控制器扩展与版本演进.md) | 从标签调谐读到授权与提案落地 |
 
 ### 2.4 多集群管理 {/* #多集群管理已完成 */}
 

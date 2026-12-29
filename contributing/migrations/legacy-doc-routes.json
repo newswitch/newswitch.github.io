@@ -1,0 +1,962 @@
+{
+  "automation": {
+    "automation/scripting": [
+      "AI-Infra诊断工具综合项目"
+    ],
+    "automation/workflows": [
+      "规则引擎策略引擎与工作流"
+    ]
+  },
+  "automation/ansible": {
+    "automation/infrastructure/ansible": [
+      "Ansible从零到精通学习路线"
+    ]
+  },
+  "automation/ansible/foundations-playbook": {
+    "automation/infrastructure/ansible/foundations-playbook": [
+      "架构安装与安全实验环境",
+      "Inventory主机模式连接与变量",
+      "AdHoc模块与返回结果",
+      "Playbook-Task-Handler与执行模型",
+      "变量Facts条件循环与错误控制",
+      "Jinja2模板Filter与配置发布"
+    ]
+  },
+  "automation/ansible/reuse-security": {
+    "automation/infrastructure/ansible/reuse-security": [
+      "Role-Collection与Galaxy",
+      "Vault-Become与Secret治理"
+    ]
+  },
+  "automation/ansible/production-scale": {
+    "automation/infrastructure/ansible/production-scale": [
+      "幂等Check-Diff滚动发布与回滚",
+      "动态Inventory云Kubernetes与网络",
+      "ansible-cfg并发与大规模性能",
+      "可观测审计与故障排查"
+    ]
+  },
+  "automation/ansible/quality-platform": {
+    "automation/infrastructure/ansible/quality-platform": [
+      "ansible-lint-Molecule与CI",
+      "AWX-AAP作业模板RBAC与执行环境",
+      "Linux基线批量治理综合项目"
+    ]
+  },
+  "automation/ansible/commands": {
+    "automation/infrastructure/ansible/commands": [
+      "Ansible命令参考导读",
+      "ansible命令详解",
+      "ansible-playbook命令详解",
+      "ansible-inventory命令详解",
+      "ansible-config命令详解",
+      "ansible-doc命令详解",
+      "ansible-galaxy命令详解",
+      "ansible-vault命令详解",
+      "ansible-pull命令详解",
+      "ansible-console命令详解"
+    ]
+  },
+  "automation/argo-workflows": {
+    "automation/workflows/argo-workflows": [
+      "ArgoWorkflows从零到精通学习路线",
+      "架构CRD与执行路径",
+      "部署RBAC-SSO与多租户",
+      "Template-Steps-DAG与数据依赖",
+      "参数输出Artifact与制品仓库",
+      "重试超时同步退出与幂等",
+      "WorkflowTemplate-Cron与复用治理",
+      "资源调度GPU与并行容量",
+      "Archive指标日志与故障排查",
+      "事件CI-ArgoCD与系统边界",
+      "AI-Infra批处理综合项目"
+    ]
+  },
+  "automation/backstage": {
+    "automation/platform/backstage": [
+      "Backstage从零到精通学习路线",
+      "定位架构与请求路径",
+      "部署配置数据库与高可用",
+      "SoftwareCatalog实体模型",
+      "Location-Provider-Processor与目录治理",
+      "SoftwareTemplates与Scaffolder",
+      "TechDocs文档即代码",
+      "插件架构与集成开发",
+      "认证权限RBAC与多租户",
+      "Kubernetes-CI-Harbor与可观测集成",
+      "搜索运营升级与故障排查",
+      "AI-Infra开发者门户综合项目"
+    ]
+  },
+  "automation/cmdb": {
+    "automation/platform/cmdb": [
+      "CMDB学习路线",
+      "CMDB定位边界与数据流",
+      "配置项关系与稳定身份",
+      "多源发现标准化与字段归并",
+      "全量增量同步检查点与删除对账",
+      "生命周期变更历史与事件交付",
+      "查询API并发控制权限与审计",
+      "部署存储备份容量与恢复",
+      "数据质量指标与故障排查"
+    ]
+  },
+  "automation/delivery": {
+    "automation/ci-cd/delivery": [
+      "交付隔离与多可用区学习路线",
+      "四环境身份网络数据与配置隔离",
+      "不可变制品配置迁移与发布回退",
+      "多AZ容量数据复制与故障切换"
+    ]
+  },
+  "automation/github-actions": {
+    "automation/ci-cd/github-actions": [
+      "GitHubActions从零到精通学习路线",
+      "架构事件与执行路径",
+      "Workflow语法Context与表达式",
+      "GitHubHosted自托管Runner与ARC",
+      "Cache-Artifact-Package与OCI制品",
+      "复用工作流Composite与自定义Action",
+      "权限Secret-OIDC与供应链安全",
+      "Environment审批与渐进式发布",
+      "Matrix并发取消与可靠性",
+      "日志指标成本与故障排查",
+      "Jenkins-GitLabCI与GitHubActions对比迁移",
+      "生产交付综合项目"
+    ]
+  },
+  "automation/gitlab-ci": {
+    "automation/ci-cd/gitlab-ci": [
+      "GitLab-CI从零到精通学习路线",
+      "架构Pipeline-Job与Runner",
+      "YAML-Stage-Rule与变量",
+      "Needs-DAG-Child与多项目流水线",
+      "Runner-Executor-Docker与Kubernetes",
+      "Cache-Artifact-Package与镜像",
+      "Environment-ReviewApp审批与发布",
+      "Token-OIDC-Secret与供应链安全",
+      "并发容量日志与故障排查",
+      "模板组件版本与治理",
+      "生产交付综合项目"
+    ]
+  },
+  "automation/gitlab-self-managed": {
+    "automation/repositories/gitlab-self-managed": [
+      "GitLab自建平台运维学习路线",
+      "Workhorse-Puma-Sidekiq-Gitaly与数据路径",
+      "LinuxPackage-Docker-Helm部署与基础配置",
+      "容量升级备份恢复与故障排查"
+    ]
+  },
+  "automation/go": {
+    "automation/scripting/go": [
+      "Go自动化从零到精通学习路线",
+      "工具链Module项目与依赖",
+      "类型接口错误与包边界",
+      "Goroutine-Channel与内存模型",
+      "Context并发与可靠HTTP客户端",
+      "配置CLI文件与子进程",
+      "任务队列限流幂等与恢复",
+      "REST-gRPC-SSH与系统集成",
+      "client-go-Informer-Workqueue与Controller",
+      "日志指标测试Race与Fuzz",
+      "性能构建发布与供应链",
+      "自动化Agent综合项目"
+    ]
+  },
+  "automation/harbor": {
+    "automation/repositories/harbor": [
+      "Harbor从零到精通学习路线",
+      "OCI-Registry协议与Harbor架构",
+      "生产部署高可用TLS与存储",
+      "项目RBAC机器人账户与审计",
+      "镜像推拉认证Digest与运行时",
+      "扫描SBOM签名与不可变制品",
+      "复制ProxyCache与多站点",
+      "保留策略垃圾回收与容量",
+      "备份恢复升级与故障排查",
+      "Kubernetes制品交付综合项目"
+    ]
+  },
+  "automation/jenkins": {
+    "automation/ci-cd/jenkins": [
+      "Jenkins从零到精通学习路线",
+      "架构部署与执行路径",
+      "安全域RBAC凭据与审计",
+      "Jenkinsfile-Declarative与ScriptedPipeline",
+      "Agent-Docker与Kubernetes动态执行",
+      "Workspace-Cache-Artifact与制品",
+      "SharedLibrary模板与平台接口",
+      "并发锁超时重试与可靠性",
+      "日志指标容量与故障排查",
+      "插件升级备份与灾难恢复",
+      "生产自动化流水线综合项目"
+    ]
+  },
+  "automation/kagent": {
+    "automation/platform/kagent": [
+      "kagent学习路线",
+      "架构资源模型与一次请求",
+      "部署依赖版本与身份网络",
+      "Harness模板Agent与会话版本",
+      "MCP工具发现传输与权限边界",
+      "只读诊断审批与工具审计",
+      "观测快照恢复升级与故障定位"
+    ]
+  },
+  "automation/nexus": {
+    "automation/repositories/nexus": [
+      "Nexus制品仓库学习路线",
+      "Hosted-Proxy-Group-Blob与依赖请求路径",
+      "容器部署数据库版本与安全初始化",
+      "Maven-Gradle镜像发布凭据与依赖解析",
+      "npm-PyPI-Docker-OCI接入与协议差异",
+      "角色权限凭据供应链与CI边界",
+      "容量清理Blob回收与备份恢复",
+      "监控升级高可用边界与故障排查"
+    ]
+  },
+  "automation/opa-conftest": {
+    "automation/secrets-policy/opa-conftest": [
+      "OPA-Conftest策略即代码从零到精通学习路线",
+      "策略即代码OPA架构与决策路径",
+      "Rego-v1语法规则与数据模型",
+      "Input-Data-Undefined与集合推导",
+      "测试覆盖率调试与静态检查",
+      "OPA-API-Bundle-Discovery与决策日志",
+      "Conftest解析器Namespace与输出",
+      "Terraform-OpenTofu-Plan策略",
+      "Kubernetes清单与准入策略",
+      "CI门禁等级例外与渐进上线",
+      "性能Bundle供应链与故障排查",
+      "多技术栈策略平台综合项目"
+    ]
+  },
+  "automation/operations-platform": {
+    "automation/platform/operations-platform": [
+      "运维平台学习路线",
+      "控制面架构任务模型与请求幂等",
+      "目标快照授权与资源漂移",
+      "调度租约并发与执行协议",
+      "幂等结果未知取消与恢复",
+      "执行证据状态回写与一致性",
+      "Go接口持久化恢复与契约验证"
+    ]
+  },
+  "automation/ops-agents": {
+    "automation/platform/ops-agents": [
+      "运维Agent技术学习路线",
+      "工具Schema参数授权与CLI边界",
+      "幂等任务状态租约取消与结果未知",
+      "RAG知识库版本证据与不可信输入",
+      "评估回放故障边界与可观测性"
+    ]
+  },
+  "automation/packer": {
+    "automation/infrastructure/packer": [
+      "Packer从零到精通学习路线",
+      "架构安装Plugin与执行路径",
+      "HCL-Variable-Source与Build",
+      "云镜像QEMU与虚拟化Builder",
+      "Provisioner-Ansible与配置边界",
+      "Secret安全加固与供应链",
+      "镜像测试版本复制与晋级",
+      "性能缓存与故障排查",
+      "Golden-Image综合项目"
+    ]
+  },
+  "automation/powershell": {
+    "automation/scripting/powershell": [
+      "PowerShell学习路线",
+      "对象管道类型作用域与函数",
+      "错误处理文件编码与原生命令",
+      "模块WinRM-SSH凭据与最小权限",
+      "有界并发API分页与可测试脚本"
+    ]
+  },
+  "automation/python": {
+    "automation/scripting/python": [
+      "Python自动化从零到精通学习路线"
+    ]
+  },
+  "automation/python/language-project": {
+    "automation/scripting/python/language-project": [
+      "解释器虚拟环境项目与依赖",
+      "类型数据模型函数类与模块",
+      "异常上下文管理与资源生命周期",
+      "文件配置JSON-YAML与Secret"
+    ]
+  },
+  "automation/python/cli-api-remote": {
+    "automation/scripting/python/cli-api-remote": [
+      "Python-CLI与可测试命令行工程",
+      "HTTP-API客户端与可靠调用",
+      "SSH-SFTP-WinRM与远程执行",
+      "Python调用Kubernetes与Prometheus-API"
+    ]
+  },
+  "automation/python/concurrency-quality": {
+    "automation/scripting/python/concurrency-quality": [
+      "线程进程asyncio与有界并发",
+      "日志指标追踪与审计证据",
+      "pytest-Mock契约测试与故障注入"
+    ]
+  },
+  "automation/python/framework-delivery": {
+    "automation/scripting/python/framework-delivery": [
+      "插件任务执行器与工作流内核",
+      "性能打包发布与供应链安全",
+      "多数据源巡检工具综合项目"
+    ]
+  },
+  "automation/rundeck": {
+    "automation/workflows/rundeck": [
+      "Rundeck从零到精通学习路线",
+      "定位架构部署与执行路径",
+      "Project-Node与资源模型",
+      "NodeExecutor-FileCopier与远程执行",
+      "Job-Workflow-Step-Option与Context",
+      "Schedule-Webhook-API与事件触发",
+      "重试超时并发错误处理与幂等",
+      "认证ACL-KeyStorage与审计",
+      "Ansible-Kubernetes通知与插件集成",
+      "日志指标容量与故障排查",
+      "高可用备份升级与灾难恢复",
+      "生产自助运维综合项目"
+    ]
+  },
+  "automation/salt": {
+    "automation/infrastructure/salt": [
+      "Salt学习路线",
+      "Master-Minion密钥Grains-Pillar与执行",
+      "State-SLS-Jinja依赖幂等与测试",
+      "事件Reactor编排权限升级与排障"
+    ]
+  },
+  "automation/shell": {
+    "automation/scripting/shell": [
+      "Shell自动化从零到精通学习路线",
+      "Bash执行模型环境与兼容边界",
+      "变量引用展开与数组",
+      "条件循环函数与数据流",
+      "重定向管道子Shell与进程替换",
+      "错误处理Trap信号与资源清理",
+      "参数配置日志与退出码接口",
+      "临时文件文件锁与原子更新",
+      "进程并发超时与任务收敛",
+      "SSH远程执行与批量操作边界",
+      "输入权限Secret与注入防护",
+      "ShellCheck-shfmt-Bats与测试",
+      "安全配置发布综合项目"
+    ]
+  },
+  "automation/sops-external-secrets": {
+    "automation/secrets-policy/sops-external-secrets": [
+      "SOPS-ExternalSecrets从零到精通学习路线",
+      "Secret生命周期与方案边界",
+      "SOPS信封加密Metadata与MAC",
+      "KMS-age-PGP与KeyGroup",
+      "SOPS编辑加解密与轮换",
+      "SOPS-GitOps-CI与供应链安全",
+      "ESO架构与Reconcile路径",
+      "SecretStore身份与多租户",
+      "ExternalSecret映射模板与刷新",
+      "Kubernetes工作负载轮换与一致性",
+      "可观测容量与故障排查",
+      "生产Secret交付综合项目"
+    ]
+  },
+  "automation/temporal": {
+    "automation/workflows/temporal": [
+      "Temporal从零到精通学习路线",
+      "定位架构与任务执行路径",
+      "Workflow确定性EventHistory与Replay",
+      "Activity超时重试Heartbeat与幂等",
+      "Signal-Query-Update与消息顺序",
+      "Timer-Child-ContinueAsNew与Schedule",
+      "Worker-TaskQueue路由与并发容量",
+      "数据PayloadCodec身份与安全",
+      "测试时间跳跃与故障注入",
+      "Workflow版本演进与兼容发布",
+      "可观测容量历史与故障排查",
+      "部署高可用备份与灾难恢复",
+      "AI-Infra持久化运维工作流综合项目"
+    ]
+  },
+  "automation/terraform-opentofu": {
+    "automation/infrastructure/terraform-opentofu": [
+      "Terraform-OpenTofu从零到精通学习路线",
+      "IaC定位架构与工具边界",
+      "安装CLI-Provider与Init",
+      "HCL类型变量Local与Output",
+      "Resource-Data依赖图与生命周期",
+      "Plan-Apply-Refresh与Destroy",
+      "State-Backend锁与恢复",
+      "Module环境版本与复用",
+      "Import-Moved重构与漂移",
+      "测试CI-Policy与安全",
+      "性能升级与故障排查",
+      "Terraform-Ansible-Kubernetes综合项目"
+    ]
+  },
+  "automation/vault": {
+    "automation/secrets-policy/vault": [
+      "Vault从零到精通学习路线",
+      "架构Barrier-Seal与请求路径",
+      "生产部署IntegratedStorage与高可用",
+      "认证Token-Policy与Identity",
+      "KV-Secret版本删除与恢复",
+      "数据库动态凭据与轮换",
+      "PKI证书与SSH凭据",
+      "Kubernetes-Auth-Agent与CSI",
+      "Lease-Renew-Revoke与故障语义",
+      "Transit加密即服务",
+      "审计指标容量与故障排查",
+      "备份恢复升级与灾难恢复",
+      "生产Secret平台综合项目"
+    ]
+  },
+  "cloud-native/kubernetes/extensions/ecosystem": {
+    "cloud-native/kubernetes/ecosystem": [
+      "Gateway-API-Inference-Extension",
+      "LeaderWorkerSet插件"
+    ],
+    "cloud-native/kubernetes/ecosystem/agones": [
+      "Agones游戏服务器与对局分配",
+      "Agones安装升级与分配验收",
+      "游戏主循环SDK与健康检查",
+      "匹配服务与可靠分配",
+      "玩家连接路径与分区选服",
+      "房间席位与弹性容量",
+      "滚动发布复用与中断保护",
+      "分配高可用与跨集群选服",
+      "分配失败与连接故障定位",
+      "平台差异与多语言接入",
+      "控制器扩展与版本演进"
+    ]
+  },
+  "data-systems/databases/postgresql/ha-dr/repmgr-pgpool": {
+    "data-systems/databases/postgresql/repmgr-pgpool": [
+      "repmgr与Pgpool-II学习路线",
+      "复制管理接入代理与请求路径",
+      "故障检测主备切换旧主隔离与重新加入",
+      "Kubernetes配置日志备份与分层排障"
+    ]
+  },
+  "gpu/labs": {
+    "gpu/performance": [
+      "NUMA-PCIe与中断亲和性实验"
+    ]
+  },
+  "linux": {
+    "operating-systems/linux/commands": [
+      "Linux命令参考库学习路线"
+    ],
+    "operating-systems/linux": [
+      "Linux学习地图"
+    ]
+  },
+  "linux/commands/shell-help-automation": {
+    "operating-systems/linux/commands/shell-help-automation": [
+      "Shell帮助与安全自动化命令导读",
+      "bash命令详解",
+      "help命令详解",
+      "type命令详解",
+      "command命令详解",
+      "printf命令详解",
+      "read命令详解",
+      "mapfile命令详解",
+      "declare命令详解",
+      "export命令详解",
+      "readonly-unset命令详解",
+      "set命令详解",
+      "shopt命令详解",
+      "test条件判断详解",
+      "getopts-shift命令详解",
+      "trap命令详解",
+      "source命令详解",
+      "exec命令详解",
+      "env命令详解",
+      "xargs命令详解",
+      "tee命令详解"
+    ]
+  },
+  "linux/commands/files-directories": {
+    "operating-systems/linux/commands/files-directories": [
+      "文件与目录命令导读",
+      "pwd命令详解",
+      "ls命令详解",
+      "mkdir命令详解",
+      "rmdir命令详解",
+      "touch命令详解",
+      "mktemp命令详解",
+      "cd命令详解",
+      "cp命令详解",
+      "mv命令详解",
+      "rm命令详解",
+      "ln命令详解",
+      "stat命令详解",
+      "readlink命令详解",
+      "realpath命令详解",
+      "basename命令详解",
+      "dirname命令详解",
+      "find命令详解",
+      "install命令详解",
+      "unlink命令详解",
+      "file命令详解",
+      "tar命令详解",
+      "gzip命令详解",
+      "sha256sum命令详解",
+      "rsync命令详解"
+    ]
+  },
+  "linux/commands/file-content-text": {
+    "operating-systems/linux/commands/file-content-text": [
+      "文件内容与文本处理命令导读",
+      "cat命令详解",
+      "tac命令详解",
+      "nl命令详解",
+      "head命令详解",
+      "tail命令详解",
+      "wc命令详解",
+      "cut命令详解",
+      "paste命令详解",
+      "sort命令详解",
+      "uniq命令详解",
+      "comm命令详解",
+      "join命令详解",
+      "tr命令详解",
+      "expand命令详解",
+      "unexpand命令详解",
+      "fold命令详解",
+      "fmt命令详解",
+      "pr命令详解",
+      "split命令详解",
+      "csplit命令详解",
+      "od命令详解",
+      "base64命令详解",
+      "grep命令详解",
+      "sed命令详解",
+      "awk命令详解",
+      "jq命令详解"
+    ]
+  },
+  "linux/commands/users-permissions": {
+    "operating-systems/linux/commands/users-permissions": [
+      "用户用户组与权限命令导读",
+      "id命令详解",
+      "whoami命令详解",
+      "groups命令详解",
+      "getent命令详解",
+      "useradd命令详解",
+      "usermod命令详解",
+      "userdel命令详解",
+      "groupadd命令详解",
+      "groupmod命令详解",
+      "groupdel命令详解",
+      "passwd命令详解",
+      "chage命令详解",
+      "su命令详解",
+      "runuser命令详解",
+      "sudo命令详解",
+      "visudo命令详解",
+      "chmod命令详解",
+      "chown命令详解",
+      "chgrp命令详解",
+      "umask命令详解",
+      "getfacl命令详解",
+      "setfacl命令详解"
+    ]
+  },
+  "linux/commands/processes-signals": {
+    "operating-systems/linux/commands/processes-signals": [
+      "进程线程作业与信号命令导读",
+      "ps命令详解",
+      "pgrep命令详解",
+      "pidof命令详解",
+      "pstree命令详解",
+      "jobs命令详解",
+      "bg命令详解",
+      "fg命令详解",
+      "disown命令详解",
+      "wait命令详解",
+      "kill命令详解",
+      "pkill命令详解",
+      "killall命令详解",
+      "pidwait命令详解",
+      "nice命令详解",
+      "renice命令详解",
+      "nohup命令详解",
+      "setsid命令详解",
+      "timeout命令详解",
+      "sleep命令详解"
+    ]
+  },
+  "linux/commands/cpu-memory-load-proc": {
+    "operating-systems/linux/commands/cpu-memory-load-proc": [
+      "CPU内存负载与procfs命令导读",
+      "uptime命令详解",
+      "nproc命令详解",
+      "lscpu命令详解",
+      "top命令详解",
+      "free命令详解",
+      "vmstat命令详解",
+      "mpstat命令详解",
+      "pidstat命令详解",
+      "sar命令详解",
+      "time命令详解",
+      "pmap命令详解",
+      "slabtop命令详解",
+      "prlimit命令详解",
+      "ulimit命令详解",
+      "sysctl命令详解"
+    ]
+  },
+  "linux/commands/systemd-services-boot-journal": {
+    "operating-systems/linux/commands/systemd-services-boot-journal": [
+      "systemd服务启动与日志命令导读",
+      "systemctl命令详解",
+      "journalctl命令详解",
+      "systemd-analyze命令详解",
+      "systemd-run命令详解",
+      "systemd-cat命令详解",
+      "loginctl命令详解",
+      "coredumpctl命令详解",
+      "systemd-delta命令详解",
+      "systemd-escape命令详解",
+      "systemd-notify命令详解",
+      "systemd-inhibit命令详解",
+      "bootctl命令详解"
+    ]
+  },
+  "linux/commands/lsm-capabilities-audit": {
+    "operating-systems/linux/commands/lsm-capabilities-audit": [
+      "LSM-capabilities与审计命令导读",
+      "getenforce命令详解",
+      "sestatus命令详解",
+      "setenforce命令详解",
+      "chcon命令详解",
+      "restorecon命令详解",
+      "semanage命令详解",
+      "getsebool命令详解",
+      "setsebool命令详解",
+      "aa-status命令详解",
+      "apparmor_parser命令详解",
+      "aa-enforce命令详解",
+      "aa-complain命令详解",
+      "getcap命令详解",
+      "setcap命令详解",
+      "capsh命令详解",
+      "auditctl命令详解",
+      "augenrules命令详解",
+      "ausearch命令详解",
+      "aureport命令详解"
+    ]
+  },
+  "linux/commands/kernel-hardware-topology": {
+    "operating-systems/linux/commands/kernel-hardware-topology": [
+      "内核硬件拓扑与中断命令导读",
+      "uname命令详解",
+      "dmesg命令详解",
+      "lsmod命令详解",
+      "modinfo命令详解",
+      "modprobe命令详解",
+      "insmod命令详解",
+      "rmmod命令详解",
+      "depmod命令详解",
+      "lspci命令详解",
+      "setpci命令详解",
+      "dmidecode命令详解",
+      "lshw命令详解",
+      "udevadm命令详解",
+      "numactl命令详解",
+      "numastat命令详解",
+      "taskset命令详解",
+      "chrt命令详解",
+      "lsirq命令详解",
+      "irqtop命令详解",
+      "lstopo命令详解"
+    ]
+  },
+  "linux/commands/namespaces-cgroups-container": {
+    "operating-systems/linux/commands/namespaces-cgroups-container": [
+      "Namespace-cgroup与容器现场命令导读",
+      "lsns命令详解",
+      "nsenter命令详解",
+      "unshare命令详解",
+      "newuidmap命令详解",
+      "newgidmap命令详解",
+      "setpriv命令详解",
+      "chroot命令详解",
+      "pivot_root命令详解",
+      "switch_root命令详解",
+      "ipcs命令详解",
+      "systemd-cgls命令详解",
+      "systemd-cgtop命令详解",
+      "machinectl命令详解",
+      "libcgroup-cgcreate-cgexec命令详解",
+      "cgroup-v2原生文件接口实战"
+    ]
+  },
+  "linux/commands/deep-diagnostics": {
+    "operating-systems/linux/commands/deep-diagnostics": [
+      "深度性能与故障诊断命令导读",
+      "lsof命令详解",
+      "fuser命令详解",
+      "strace命令详解",
+      "ltrace命令详解",
+      "perf-stat命令详解",
+      "perf-record-report命令详解",
+      "perf-top命令详解",
+      "perf-sched-trace命令详解",
+      "trace-cmd命令详解",
+      "bpftrace命令详解",
+      "bpftool命令详解"
+    ]
+  },
+  "linux/commands/scheduling-logrotation": {
+    "operating-systems/linux/commands/scheduling-logrotation": [
+      "定时任务与日志轮转命令导读",
+      "crontab与crond命令详解",
+      "logrotate命令详解"
+    ]
+  },
+  "linux/system-internals": {
+    "operating-systems/linux/system-internals": [
+      "Linux系统原理学习路线"
+    ]
+  },
+  "linux/system-internals/kernel-architecture": {
+    "operating-systems/linux/system-internals/kernel-architecture": [
+      "内核架构导读",
+      "Linux内核与发行版",
+      "用户态内核态与系统调用",
+      "中断异常与陷阱",
+      "内核源码对象与接口",
+      "一次read的完整路径"
+    ]
+  },
+  "linux/system-internals/boot-system": {
+    "operating-systems/linux/system-internals/boot-system": [
+      "Linux系统启动导读",
+      "固件UEFI与Bootloader",
+      "内核早期初始化",
+      "initramfs与根文件系统切换",
+      "PID1与systemd",
+      "启动失败与安全恢复"
+    ]
+  },
+  "linux/system-internals/process-scheduling": {
+    "operating-systems/linux/system-internals/process-scheduling": [
+      "进程与调度导读",
+      "进程线程与task_struct",
+      "fork-clone与Copy-on-Write",
+      "execve-ELF与动态链接",
+      "进程状态退出与僵尸进程",
+      "Linux信号机制",
+      "上下文切换与调度延迟",
+      "CFS-EEVDF与实时调度",
+      "SMP亲和性与cgroup-CPU"
+    ]
+  },
+  "linux/system-internals/memory-management": {
+    "operating-systems/linux/system-internals/memory-management": [
+      "Linux内存管理导读",
+      "虚拟地址页表TLB与缺页异常",
+      "进程地址空间-brk-mmap与malloc",
+      "物理内存-Zone-Buddy与SLUB",
+      "Page-Cache-mmap与共享内存",
+      "内存回收-Swap与抖动",
+      "HugePage-THP碎片与Compaction",
+      "NUMA内存局部性",
+      "cgroup内存与OOM",
+      "Linux内存指标与故障排查"
+    ]
+  },
+  "linux/system-internals/filesystem-vfs": {
+    "operating-systems/linux/system-internals/filesystem-vfs": [
+      "文件系统与VFS导读",
+      "VFS核心对象",
+      "路径解析-dcache与符号链接",
+      "文件描述符与打开文件生命周期",
+      "inode权限链接与时间戳",
+      "Buffered-Read与预读",
+      "Buffered-Write回写与fsync",
+      "mmap-Direct-IO与稀疏文件",
+      "挂载-Mount-Namespace与传播",
+      "ext4-XFS日志与崩溃一致性",
+      "删除文件锁与空间异常"
+    ]
+  },
+  "linux/system-internals/block-io": {
+    "operating-systems/linux/system-internals/block-io": [
+      "块设备与Linux-IO导读",
+      "块设备扇区与对齐",
+      "bio-request与blk-mq",
+      "IO合并队列深度与调度器",
+      "DMA中断与IO完成",
+      "同步异步IO与io_uring",
+      "SCSI-SATA与NVMe",
+      "Device-Mapper-LVM-RAID与Multipath",
+      "IOPS吞吐延迟与iostat",
+      "D状态-IO-Hang与块层故障排查"
+    ]
+  },
+  "linux/system-internals/network-stack": {
+    "operating-systems/linux/system-internals/network-stack": [
+      "Linux网络栈导读"
+    ]
+  },
+  "linux/system-internals/network-stack/packet-path": {
+    "operating-systems/linux/system-internals/network-stack": [
+      "Socket对象与缓冲区",
+      "发送路径-send到NIC-TX",
+      "接收路径-DMA-IRQ-NAPI",
+      "sk_buff生命周期"
+    ]
+  },
+  "linux/system-internals/network-stack/routing-transport": {
+    "operating-systems/linux/system-internals/network-stack": [
+      "路由策略路由与邻居子系统",
+      "TCP连接生命周期",
+      "TCP可靠性流控与拥塞控制",
+      "UDP分片与ICMP错误"
+    ]
+  },
+  "linux/system-internals/network-stack/netfilter-queues": {
+    "operating-systems/linux/system-internals/network-stack": [
+      "Netfilter-Conntrack与NAT",
+      "网络队列与Backlog",
+      "qdisc与流量控制",
+      "多队列RSS-RPS-XPS与卸载"
+    ]
+  },
+  "linux/system-internals/network-stack/virtual-troubleshooting": {
+    "operating-systems/linux/system-internals/network-stack": [
+      "Network-Namespace-veth-Bridge与VXLAN",
+      "丢包重传与延迟分层排查"
+    ]
+  },
+  "linux/system-internals/interrupts-concurrency": {
+    "operating-systems/linux/system-internals/interrupts-concurrency": [
+      "中断时间与内核并发导读",
+      "IRQ异常IPI与中断控制器",
+      "Softirq-Tasklet-NAPI与Workqueue",
+      "内核抢占临界区与执行上下文",
+      "原子操作内存屏障与可见性",
+      "Spinlock-Mutex-Semaphore与完成量",
+      "RCU引用计数与对象生命周期",
+      "内核时间-Clocksource-Timer与Hrtimer",
+      "死锁活锁竞争与Lockdep排查"
+    ]
+  },
+  "linux/system-internals/devices-drivers": {
+    "operating-systems/linux/system-internals/devices-drivers": [
+      "设备模型与驱动导读",
+      "Linux设备模型-sysfs与uevent",
+      "ACPI-DeviceTree与平台设备",
+      "PCIe枚举-BAR拓扑与资源分配",
+      "内核模块符号依赖与驱动绑定",
+      "MMIO-PIO-DMA与IOMMU",
+      "字符块与网络设备接口",
+      "MSI-X中断亲和性与多队列设备",
+      "固件热插拔电源管理与驱动故障"
+    ]
+  },
+  "linux/system-internals/isolation-containers": {
+    "operating-systems/linux/system-internals/isolation-containers": [
+      "Namespace-cgroup与容器原理导读",
+      "Namespace对象-clone与nsfs",
+      "PID-Namespace-PID1与信号语义",
+      "Mount-Namespace-rootfs与pivot-root",
+      "User-Namespace-ID映射与Rootless",
+      "其他Namespace及其边界",
+      "cgroup-v2层级控制器与委派",
+      "cgroup资源控制与压力",
+      "OCI镜像-Bundle与容器创建链路",
+      "Kubernetes-Pod节点运行原理",
+      "容器边界误区与现场排查"
+    ]
+  },
+  "linux/system-internals/security": {
+    "operating-systems/linux/system-internals/security": [
+      "Linux安全机制导读",
+      "进程凭据-UID-GID-DAC与ACL",
+      "Linux-Capability与特权拆分",
+      "LSM-Hook与安全决策链",
+      "SELinux标签类型强制与排障",
+      "AppArmor路径策略与排障",
+      "seccomp-BPF与系统调用边界",
+      "可信启动模块签名与文件完整性",
+      "Linux-Audit与安全事件证据链",
+      "最小权限容器加固与安全排查"
+    ]
+  },
+  "linux/system-internals/observability": {
+    "operating-systems/linux/system-internals/observability": [
+      "Linux可观测性导读",
+      "指标日志Trace与Profile的边界",
+      "procfs-sysfs-debugfs与tracefs",
+      "strace从系统调用定位等待点",
+      "perf-PMU采样与火焰图原理",
+      "ftrace-Tracepoint-Kprobe与Uprobe",
+      "eBPF执行模型-Verifier与观测边界",
+      "Core-Dump-SysRq-pstore与崩溃证据",
+      "时间同步关联标识与证据可信度",
+      "从现象到根因的分层观测方法"
+    ]
+  },
+  "linux/system-internals/performance-reliability": {
+    "operating-systems/linux/system-internals/performance-reliability": [
+      "性能工程与可靠性导读",
+      "性能分析方法-基线假设与验证",
+      "吞吐延迟并发与排队论直觉",
+      "USE-RED饱和与压力指标",
+      "CPU性能-利用率之外的瓶颈",
+      "内存性能-带宽延迟局部性与回收",
+      "存储与网络长尾的联合分析",
+      "容量规划压测与拐点识别",
+      "超时重试背压与过载保护",
+      "故障注入恢复演练与可靠性验证",
+      "Linux主机核心监控指标与告警"
+    ]
+  },
+  "linux/system-internals/source-labs": {
+    "operating-systems/linux/system-internals/source-labs": [
+      "内核源码与实验导读",
+      "内核源码树-Kconfig-Kbuild与版本对应",
+      "用Git符号与调用关系阅读内核源码",
+      "编译内核模块与最小配置",
+      "QEMU-initramfs与可回滚实验环境",
+      "GDB与KGDB内核调试",
+      "系统调用追踪实验",
+      "最小内核模块与设备接口实验",
+      "eBPF观测实验与结果校验",
+      "kdump-vmcore与crash崩溃分析",
+      "内核实验报告与证据复现模板"
+    ]
+  },
+  "linux/troubleshooting": {
+    "operating-systems/linux/troubleshooting": [
+      "Linux场景排障学习路线",
+      "故障分流只读取证与诊断边界",
+      "SSH连接认证与会话故障排查",
+      "systemd服务启动失败与反复重启排查"
+    ]
+  },
+  "linux/windows": {
+    "operating-systems/windows": [
+      "Windows系统管理学习路线",
+      "启动进程服务注册表与驱动",
+      "SID访问令牌ACL-UAC与远程身份",
+      "内存存储网络与性能计数器",
+      "事件日志补丁备份与故障证据"
+    ]
+  },
+  "sre/performance": {
+    "gpu/performance": [
+      "Nsight-Systems端到端时间线分析",
+      "Nsight-Compute-CUDA-Kernel分析"
+    ]
+  }
+}

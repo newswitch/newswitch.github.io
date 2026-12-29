@@ -2,5 +2,8 @@
   "label": "Ceph 集群项目",
   "position": 8,
   "collapsed": true,
-  "link": null
+  "link": {
+    "type": "doc",
+    "id": "projects/ceph-cluster/十台2TB服务器完整建设案例"
+  }
 }

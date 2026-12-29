@@ -1,5 +1,10 @@
 {
   "label": "90. 模板与附录",
   "position": 90,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "90. 模板与附录",
+    "slug": "/topics/projects/heterogeneous-cluster/90-appendix"
+  }
 }

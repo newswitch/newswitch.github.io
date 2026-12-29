@@ -1,5 +1,10 @@
 {
   "label": "04. 安全、性能与生产运维",
   "position": 4,
-  "collapsed": true
+  "collapsed": true,
+  "link": {
+    "type": "generated-index",
+    "title": "04. 安全、性能与生产运维",
+    "slug": "/topics/networking/load-balancing-proxy/nginx/04-production"
+  }
 }
