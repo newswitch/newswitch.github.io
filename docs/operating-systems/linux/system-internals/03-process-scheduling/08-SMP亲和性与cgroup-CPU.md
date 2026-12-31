@@ -121,4 +121,4 @@ load average 是全局趋势，不按 CPU 数自动归一化，也不直接等�
 
 答案：局部 CPU 集合过载、cgroup 节流、单核热点或任务限制都可能使部分任务等待，而系统其他 CPU 空闲。
 
-下一模块：[Linux 内存管理导读](../04-memory-management/00-Linux内存管理导读.md)
+下一篇：[线程被唤醒后，Linux 怎样选中一颗 CPU](./09-Linux如何为唤醒的线程选择CPU.md)。沿同一线程的调度统计区分执行、排队和睡眠，再进入[内存管理](../04-memory-management/00-Linux内存管理导读.md)。

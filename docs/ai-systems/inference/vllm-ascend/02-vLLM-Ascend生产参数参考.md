@@ -186,7 +186,7 @@ vllm serve /models/Qwen \
 | `refresh` | bool | 刷新全局 Ascend 配置，通常用于测试/RLHF |
 | `dump_config` | dict | 内联 msprobe Dump 配置 |
 | `dump_config_path` | string | 旧式 msprobe 配置文件路径 |
-| `enable_cpu_binding` | bool | Ascend ARM Server CPU 绑定；默认策略按版本确认 |
+| `enable_cpu_binding` | bool | 本文 v0.30.0 配套在 ARM 主机默认开启；不代表每一步都生效 |
 | `enable_sleep_mode_extra_cleanup` | bool | Sleep 时释放 HCCL/Graph 等额外资源，Wake 需要恢复 |
 | `pa_shape_list` | list | Page Attention 自定义 Shape 列表 |
 
@@ -273,7 +273,7 @@ Xlite 与 ACLGraph、Eager、Speculative Decoding 等组合受模型和版本限
 | `PYTORCH_NPU_ALLOC_CONF` | torch_npu 分配器策略 | 碎片/OOM 与版本支持 |
 | `LD_PRELOAD` jemalloc 等 | 主机分配器优化 | 需要基线对照与故障回滚 |
 
-CPU Binding 错误可能让所有 NPU 周期性等待。容器的 CPU Request/Limit、cpuset 和 NUMA 必须与绑定策略一致。
+以 v0.30.0 为例，框架读的是允许 CPU 列表和设备映射，不能用 CPU Limit 除以 TP 推算每个 Worker 的绑核数量。`--numa-bind-cpus` 与 `--numa-bind-nodes` 不会在此路径指定 NPU Worker 的范围。先核对设备，再比较预热后的计划、每个 TID 的实际范围和主存驻留。详见[从参数到 A2/A3 绑核源码](./15-vLLM-Ascend绑核源码与设备映射.md)。
 
 ## 13. Fine-Grained TP
 

@@ -38,6 +38,7 @@ vLLM-Ascend 不是一套与 vLLM 毫无关系的新引擎，也不是把 `cuda` 
 | 16 | [四大推理框架对比与选型](/docs/ai-systems/inference/vLLM-vLLM-Ascend-SGLang-MindIE框架对比与选型) | 判断业务应该选择 vLLM、vLLM-Ascend、SGLang 还是 MindIE |
 | 17 | [启动画像、融合 Pass 与算子加载](./14-启动画像融合Pass与算子加载链路.md) | 把 Worker、profile_run、虚拟前向、编译和设备代码准备串成调用链 |
 | 18 | [PyTorch 算子到 AI Core/AICPU](../../../gpu/ascend-npu/06-PyTorch算子到AI-Core-AICPU的选择加载与执行.md) | 区分算子语义、执行资源、Host 动态链接与设备侧加载 |
+| 19 | [vLLM-Ascend 绑核源码与设备映射](./15-vLLM-Ascend绑核源码与设备映射.md) | 从 Worker 调用时机和本地 Rank 推算 A2、A3 的 CPU 池，校验线程和页位置 |
 
 如果目标是读懂启动日志，可先读整体架构，再按“启动画像 → 图编译与融合 → AI Core/AICPU 算子加载 → 异步错误 → 具体案例”的顺序学习；遇到缺库消息时，不先套用 UCE 硬件排查结论。
 

@@ -159,6 +159,8 @@ journalctl -u kubelet --since '2026-07-18 02:14:00 UTC' \
 | 页实际在哪里 | [numa_maps 与进程统计](../../../operating-systems/linux/system-internals/04-memory-management/07-NUMA内存局部性.md) | 每次读写的远端比例 |
 | 拿到了哪张卡 | [设备分配记录](../ai-native/12-设备插件.md)、UUID、PCI 地址与 NUMA 对照 | 哪两张卡之间带宽最高 |
 
+同一个应用在两台机器上都能启动，却只有一台有独占 CPU？先用[时间预算](./18-容器CPU请求与时间配额.md)排除把配额看成编号，再按[独占分配记录与线程掩码](./19-CPU独占分配与NUMA对齐验证.md)核实。准入成功只说明满足该节点已启用的约束，未参与协调的设备位置仍需单独检查。
+
 ## 6. 自检与答案
 
 **问题：** 设备插件没上报 GPU 拓扑，Pod 通过了单域策略，能证明 CPU 和 GPU 在同一域吗？
